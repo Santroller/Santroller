@@ -2,12 +2,22 @@
 
 .program spi_combined_loop
 .side_set 1 opt pindirs
+; Each clock edge is only taken once the clock is still at its new level a while later (the jmp pin is the
+; clock), so a spike on it (eg crosstalk from CMD changing next to it) isn't counted as another bit. The
+; clock's half period is 1us or more, so the holdoff of ~130ns leaves plenty of time.
 wait_falling:
-wait 0 gpio PIN_SCK_PLACEHOLDER   ; Wait for falling clock edge
+wait 0 gpio PIN_SCK_PLACEHOLDER [7]   ; Wait for falling clock edge
+nop [7]
+jmp pin wait_falling    ; Back high already, so that was a spike
 initial_loop:
 pull ifempty noblock    ; Pull if there is data
 out pins 1      ; Write CIPO
-wait 1 gpio PIN_SCK_PLACEHOLDER    ; Wait for rising clock edge
+wait_rising:
+wait 1 gpio PIN_SCK_PLACEHOLDER [7]    ; Wait for rising clock edge
+nop [7]
+jmp pin sample          ; Still high, so a real edge
+jmp wait_rising         ; Back low already, so that was a spike
+sample:
 in pins 1       ; Read COPI
 push iffull noblock ; Push if we've read 8 bits, but don't block if fifo is full
 .wrap

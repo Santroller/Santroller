@@ -17,19 +17,23 @@ static pio_program_t fixPio(pio_program_t program, uint16_t *data, int sck_pin)
     // because of this, we need to encode the pin into the pio instructions
     // which is easiest done by just replacing the instructions
     memcpy(data, program.instructions, program.length * sizeof(uint16_t));
+    // The delay / side set bits are left as they are, only the pin changes
+    const uint16_t delay_side_set = 0x1f00;
     uint16_t prevClk0 = pio_encode_wait_gpio(false, PIN_SCK_PLACEHOLDER);
     uint16_t prevClk1 = pio_encode_wait_gpio(true, PIN_SCK_PLACEHOLDER);
     uint16_t newClk0 = pio_encode_wait_gpio(false, sck_pin);
     uint16_t newClk1 = pio_encode_wait_gpio(true, sck_pin);
     for (int i = 0; i < program.length; i++)
     {
-        if (program.instructions[i] == prevClk0)
+        uint16_t instruction = program.instructions[i] & ~delay_side_set;
+        uint16_t extra = program.instructions[i] & delay_side_set;
+        if (instruction == prevClk0)
         {
-            data[i] = newClk0;
+            data[i] = newClk0 | extra;
         }
-        if (program.instructions[i] == prevClk1)
+        if (instruction == prevClk1)
         {
-            data[i] = newClk1;
+            data[i] = newClk1 | extra;
         }
     }
     program.instructions = data;
@@ -60,6 +64,47 @@ static void inline __attribute__((always_inline)) psx_spi_watchdog_reset(pio_spi
     spi->protocol.locked = false;
     spi->watchdog_active = false;
 }
+
+#if PSX_SPI_DEBUG_LOGGING
+static void dump_config_index_trace(pio_spi_t *spi)
+{
+    for (uint8_t i = 0; i < spi->config_index_trace_idx; ++i)
+    {
+        printf("\r\n  INDEX[%u] reg=%02X fifo=%08lX value=%02X",
+               i,
+               spi->config_index_trace_reg[i],
+               (unsigned long)spi->config_index_trace_word[i],
+               spi->config_index_trace_value[i]);
+    }
+}
+
+static void dump_timing_trace(pio_spi_t *spi)
+{
+    printf("SPI timing trace:");
+    for (uint8_t i = 0; i < spi->timing_prepare_idx; ++i)
+    {
+        printf("\r\n  PREP[%u] t=%lu len=%u hdr=%02X cfg=%u analog=%u",
+               i,
+               (unsigned long)spi->timing_prepare_us[i],
+               spi->timing_prepare_len[i],
+               spi->timing_prepare_header[i],
+               spi->timing_prepare_config[i],
+               spi->timing_prepare_analog[i]);
+    }
+    for (uint8_t i = 0; i < spi->timing_send_idx; ++i)
+    {
+        printf("\r\n  SEND[%u] t=%lu %u->%u",
+               i,
+               (unsigned long)spi->timing_send_us[i],
+               spi->timing_send_old_len[i],
+               spi->timing_send_new_len[i]);
+    }
+    if (spi->timing_prepare_overflow || spi->timing_send_overflow)
+        printf("\r\n  TRACE OVERFLOW");
+    printf("\r\n");
+}
+
+#endif
 
 void pio_spi_watchdog_tick(pio_spi_t *spi)
 {
@@ -143,11 +188,13 @@ static void setup_cs_sm(PIO pio, uint sm, int cipo_pin, int cs_pin, uint offset)
     pio_sm_init(pio, sm, offset, &c);
 }
 
-static void setup_read_initial_sm(PIO pio, uint sm, int copi_pin, int ack_pin, uint offset)
+static void setup_read_initial_sm(PIO pio, uint sm, int copi_pin, int sck_pin, int ack_pin, uint offset)
 {
     pio_sm_config c = pio_get_default_sm_config();
     sm_config_set_wrap(&c, offset + spi_combined_loop_offset_initial_check, offset + spi_combined_loop_wrap);
     sm_config_set_in_pins(&c, copi_pin);
+    // The program checks the clock is still at its new level after each edge
+    sm_config_set_jmp_pin(&c, sck_pin);
 
     sm_config_set_in_shift(
         &c,
@@ -159,11 +206,12 @@ static void setup_read_initial_sm(PIO pio, uint sm, int copi_pin, int ack_pin, u
     pio_sm_init(pio, sm, offset, &c);
 }
 
-static void setup_combined_sm(PIO pio, uint sm, int cipo_pin, int copi_pin, int ack_pin, uint offset)
+static void setup_combined_sm(PIO pio, uint sm, int cipo_pin, int copi_pin, int sck_pin, int ack_pin, uint offset)
 {
     pio_sm_config c = spi_combined_loop_program_get_default_config(offset);
     sm_config_set_in_pins(&c, copi_pin);
     sm_config_set_out_pins(&c, cipo_pin, 1);
+    sm_config_set_jmp_pin(&c, sck_pin);
     sm_config_set_sideset_pins(&c, ack_pin);
     pio_gpio_init(pio, cipo_pin);
     pio_gpio_init(pio, ack_pin);
@@ -671,12 +719,12 @@ pio_spi_t *pio_spi_init(const pio_spi_config_t *config)
     gpio_set_pulls(config->ack_pin, false, false);
     gpio_set_pulls(config->copi_pin, false, false);
     gpio_set_pulls(config->cipo_pin, false, false);
-    setup_combined_sm(spi->pio, spi->config.combined_sm, spi->config.cipo_pin, spi->config.copi_pin, spi->config.ack_pin, spi->offset_combined);
+    setup_combined_sm(spi->pio, spi->config.combined_sm, spi->config.cipo_pin, spi->config.copi_pin, spi->config.sck_pin, spi->config.ack_pin, spi->offset_combined);
     configure_write_dma(spi->pio, spi->config.combined_sm, spi->channel_write);
 
     configure_read_dma(spi->pio, spi->config.combined_sm, spi->channel_read);
 
-    setup_read_initial_sm(spi->pio, spi->config.initial_sm, spi->config.copi_pin, spi->config.ack_pin, spi->offset_combined);
+    setup_read_initial_sm(spi->pio, spi->config.initial_sm, spi->config.copi_pin, spi->config.sck_pin, spi->config.ack_pin, spi->offset_combined);
 
     setup_cs_sm(spi->pio, spi->config.cs_sm, spi->config.cipo_pin, spi->config.cs_pin, spi->offset_cs);
 

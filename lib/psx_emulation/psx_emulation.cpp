@@ -251,47 +251,6 @@ void PSXEmulation::sendData(uint8_t len, uint8_t *data)
     sent = false;
 }
 
-#if PSX_SPI_DEBUG_LOGGING
-static void dump_config_index_trace(pio_spi_t *spi)
-{
-    for (uint8_t i = 0; i < spi->config_index_trace_idx; ++i)
-    {
-        printf("\\r\\n  INDEX[%u] reg=%02X fifo=%08lX value=%02X",
-               i,
-               spi->config_index_trace_reg[i],
-               (unsigned long)spi->config_index_trace_word[i],
-               spi->config_index_trace_value[i]);
-    }
-}
-
-static void dump_timing_trace(pio_spi_t *spi)
-{
-    printf("SPI timing trace:");
-    for (uint8_t i = 0; i < spi->timing_prepare_idx; ++i)
-    {
-        printf("\r\n  PREP[%u] t=%lu len=%u hdr=%02X cfg=%u analog=%u",
-               i,
-               (unsigned long)spi->timing_prepare_us[i],
-               spi->timing_prepare_len[i],
-               spi->timing_prepare_header[i],
-               spi->timing_prepare_config[i],
-               spi->timing_prepare_analog[i]);
-    }
-    for (uint8_t i = 0; i < spi->timing_send_idx; ++i)
-    {
-        printf("\r\n  SEND[%u] t=%lu %u->%u",
-               i,
-               (unsigned long)spi->timing_send_us[i],
-               spi->timing_send_old_len[i],
-               spi->timing_send_new_len[i]);
-    }
-    if (spi->timing_prepare_overflow || spi->timing_send_overflow)
-        printf("\r\n  TRACE OVERFLOW");
-    printf("\r\n");
-}
-
-#endif
-
 uint8_t last_lastcmd = 0;
 PsxReportFormat_t PSXEmulation::getReportFormat()
 {

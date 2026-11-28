@@ -117,6 +117,15 @@ bool ActivationTriggerList::validate_triggers(bool claim_devices, bool full_poll
     {
         return matched;
     }
+    // A profile earlier in the order can already hold what this list matched (eg PS2 emulation), which the
+    // checks above don't look at, as a list that has claimed it matches the same way
+    for (auto &trigger : triggers)
+    {
+        if (!skipped(trigger) && !trigger->claim_available())
+        {
+            return false;
+        }
+    }
     for (auto &trigger : triggers)
     {
         if (!skipped(trigger) && !trigger->validate(true, full_poll, send_events))

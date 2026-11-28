@@ -37,6 +37,7 @@ public:
     ~WiiExtensionEmulationActivationTrigger() {}
     bool validate(bool claim_device, bool full_poll, bool send_events);
     int assignedDevices() { return AssignWiimoteExtension; }
+    bool claim_available() const override;
 
 private:
     proto_WiimoteAssignment m_config;
@@ -49,6 +50,7 @@ public:
     ~PS2ControllerEmulationActivationTrigger() {}
     bool validate(bool claim_device, bool full_poll, bool send_events);
     int assignedDevices() { return AssignPsx; }
+    bool claim_available() const override;
 
 private:
     proto_PSXAssignment m_config;
@@ -61,6 +63,7 @@ public:
     ~JoybusEmulationActivationTrigger() {}
     bool validate(bool claim_device, bool full_poll, bool send_events);
     int assignedDevices() { return AssignJoybus; }
+    bool claim_available() const override;
 
 private:
     proto_JoybusAssignment m_config;
@@ -73,6 +76,7 @@ public:
     ~SNESEmulationActivationTrigger() {}
     bool validate(bool claim_device, bool full_poll, bool send_events);
     int assignedDevices() { return AssignSnes; }
+    bool claim_available() const override;
 
 private:
     proto_SNESAssignment m_config;

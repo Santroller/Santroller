@@ -157,7 +157,7 @@ bool WiiExtensionEmulationActivationTrigger::validate(bool claim_device, bool fu
     {
         return false;
     }
-    if (claim_device && ConfigManager::instance().has_seen_assignment(AssignWiimoteExtension))
+    if (claim_device && !claim_available())
     {
         return false;
     }
@@ -180,7 +180,7 @@ bool PS2ControllerEmulationActivationTrigger::validate(bool claim_device, bool f
     {
         return false;
     }
-    if (claim_device && ConfigManager::instance().has_seen_assignment(AssignPsx))
+    if (claim_device && !claim_available())
     {
         return false;
     }
@@ -203,7 +203,7 @@ bool JoybusEmulationActivationTrigger::validate(bool claim_device, bool full_pol
     {
         return false;
     }
-    if (claim_device && ConfigManager::instance().has_seen_assignment(AssignJoybus))
+    if (claim_device && !claim_available())
     {
         return false;
     }
@@ -226,7 +226,7 @@ bool SNESEmulationActivationTrigger::validate(bool claim_device, bool full_poll,
     {
         return false;
     }
-    if (claim_device && ConfigManager::instance().has_seen_assignment(AssignSnes))
+    if (claim_device && !claim_available())
     {
         return false;
     }
@@ -308,4 +308,24 @@ bool XboxOneAuthActivationTrigger::validate(bool claim_device, bool full_poll, b
     }
     m_last_val = matched;
     return matched;
+}
+
+bool WiiExtensionEmulationActivationTrigger::claim_available() const
+{
+    return !ConfigManager::instance().has_seen_assignment(AssignWiimoteExtension);
+}
+
+bool PS2ControllerEmulationActivationTrigger::claim_available() const
+{
+    return !ConfigManager::instance().has_seen_assignment(AssignPsx);
+}
+
+bool JoybusEmulationActivationTrigger::claim_available() const
+{
+    return !ConfigManager::instance().has_seen_assignment(AssignJoybus);
+}
+
+bool SNESEmulationActivationTrigger::claim_available() const
+{
+    return !ConfigManager::instance().has_seen_assignment(AssignSnes);
 }

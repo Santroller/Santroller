@@ -593,6 +593,32 @@ TEST_F(DeviceTriggerTest, UsbModeNeedsAHost)
     EXPECT_FALSE(HIDConfigDevice::sent_events[0].event.trigger.state);
 }
 
+// Two profiles matching PS2 emulation (eg one with a USB guitar, one without): once the first has it, the
+// second neither matches nor claims the rest of what it matched
+TEST_F(DeviceTriggerTest, Ps2EmulationTakenByAnEarlierProfileClaimsNothing)
+{
+    auto other = make_profile();
+    other->profile_id = 2;
+    fake_devices::psx_communicating = true;
+    auto guitar = plug_in(10);
+    guitar->usb_type = GuitarHeroGuitar;
+    proto_PSXAssignment config = proto_PSXAssignment_init_default;
+
+    ActivationTriggerList first;
+    first.triggers.emplace_back(new PS2ControllerEmulationActivationTrigger(config, profile, 1, 0));
+    ASSERT_TRUE(first.validate(true, false, false));
+    // What assigning the first profile's PS2 instance does
+    ConfigManager::instance().mark_seen_assignment(AssignPsx);
+
+    // The USB trigger comes first, so it would claim the guitar before the PS2 trigger failed
+    ActivationTriggerList second;
+    second.triggers.emplace_back(new UsbTypeActivationTrigger(GuitarHeroGuitar, other, 1, 1, 0));
+    second.triggers.emplace_back(new PS2ControllerEmulationActivationTrigger(config, other, 2, 0));
+    EXPECT_FALSE(second.validate(true, false, false));
+    EXPECT_EQ(other->get_claimed_device(DeviceSlotKind::USB, 1), nullptr);
+    EXPECT_NE(DeviceManager::instance().find_assignable_device_if([](const auto &device) { return device->is_usb_type(GuitarHeroGuitar); }), nullptr);
+}
+
 TEST_F(DeviceTriggerTest, LocalInputsGoToTheFirstProfileThatClaimsThem)
 {
     auto other = make_profile();

@@ -27,6 +27,9 @@ public:
     virtual bool holds_xbox_one_auth() const { return false; }
     // Matches a controller plugged into this device, which Xbox One auth can stand in for
     virtual bool claims_device() const { return false; }
+    // Whether what this trigger claims is still free. Checked for the whole list before it claims anything,
+    // so a list that can't get everything it matched doesn't claim part of it
+    virtual bool claim_available() const { return true; }
     void set_reads_claimed(bool reads_claimed) { m_reads_claimed = reads_claimed; }
     // Matched with a device another profile has claimed, so the list can't claim it until a reload
     bool matched_claimed() const { return m_matched_claimed; }

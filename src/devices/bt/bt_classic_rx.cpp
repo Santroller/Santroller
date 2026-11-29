@@ -27,6 +27,7 @@ extern "C"
 #include "devices/bluetooth.hpp"
 #include "devices/bt/bluetooth_stack.hpp"
 #include "emulation/usb/usb_devices.h"
+#include "emulation/usb/usb_descriptors.h"
 
 // ---------------------------------------------------------------------------
 // Global state
@@ -611,8 +612,40 @@ static int classic_connection_filter(bd_addr_t addr, hci_link_type_t link_type)
 static bd_addr_t s_wii_role_pending_addr;
 static bool s_wii_role_pending = false;
 
+// A DualSense reconnecting by itself opens SDP before anything else, and hangs up (0x13) when the PSM is
+// refused, as it was outside Wiimote emulation (the only thing that ran an SDP server). So keep one up
+// for the HID host, with a Device ID record like BlueZ has. That record is taken down while the Wiimote
+// emulator runs: hosts identify a Wiimote by its own PnP record, so there must only be the one.
+static uint8_t s_host_did_record[100];
+static uint32_t s_host_did_handle;
+static bool s_host_sdp_ready;
+static bool s_host_did_wanted = true;
+
+static void apply_host_did_record()
+{
+    if (!s_host_sdp_ready)
+        return;
+    if (s_host_did_wanted && !s_host_did_handle)
+    {
+        // the emulator's sdp_init() can run in between, which resets the handle counter, so ask each time
+        s_host_did_handle = sdp_create_service_record_handle();
+        device_id_create_sdp_record(s_host_did_record, s_host_did_handle, DEVICE_ID_VENDOR_ID_SOURCE_USB,
+                                    USB_VID, USB_PID, 0x0100);
+        btstack_assert(de_get_len(s_host_did_record) <= sizeof(s_host_did_record));
+        sdp_register_service(s_host_did_record);
+    }
+    else if (!s_host_did_wanted && s_host_did_handle)
+    {
+        sdp_unregister_service(s_host_did_handle);
+        s_host_did_handle = 0;
+    }
+}
+
 static void hid_host_setup(void)
 {
+    sdp_init();
+    s_host_sdp_ready = true;
+    apply_host_did_record();
 #ifdef ENABLE_BLE
     sm_init();
 #endif
@@ -1440,44 +1473,6 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                         report++;
                         report_len--;
                     }
-                    // TEMP: everything a Switch controller sends before it's in full report mode
-                    {
-                        static uint16_t logged;
-                        if (report_len > 0 && report[0] != 0x30 && report[0] != 0x31 && report[0] != 0x33 && logged < 80)
-                        {
-                            logged++;
-                            printf("RX cid=0x%04x t=%lums id=0x%02x len=%u b1=%02x b2=%02x\r\n", cid,
-                                   (unsigned long)(time_us_32() / 1000), report[0], report_len,
-                                   report_len > 1 ? report[1] : 0, report_len > 2 ? report[2] : 0);
-                        }
-                    }
-                    // TEMP: Joy-Con arrival vs its own timer byte, to spot buffering (bursts) or drops
-                    if (report_len > 2 && report[0] == 0x30)
-                    {
-                        static uint32_t last_us, window_us, count, bursts, max_gap, skipped;
-                        static uint8_t last_timer;
-                        uint32_t now_us = time_us_32();
-                        uint32_t gap = now_us - last_us;
-                        if (count)
-                        {
-                            if (gap < 2000)
-                                bursts++;
-                            if (gap > max_gap)
-                                max_gap = gap;
-                            skipped += (uint8_t)(report[1] - last_timer) - 1;
-                        }
-                        else
-                            window_us = now_us;
-                        last_us = now_us;
-                        last_timer = report[1];
-                        count++;
-                        if (now_us - window_us > 5000000u)
-                        {
-                            printf("JoyCon: %lu reports/5s, %lu arrived <2ms after the last, max gap %luus, %lu timer steps skipped\r\n",
-                                   (unsigned long)count, (unsigned long)bursts, (unsigned long)max_gap, (unsigned long)skipped);
-                            count = bursts = max_gap = skipped = 0;
-                        }
-                    }
                     // The host is only created later from btc_tick(), and controllers like the
                     // DS5 start streaming as soon as the channel opens, so it can still be null.
                     if (slot->host)
@@ -1591,6 +1586,9 @@ void btstack_classic_set_accept_incoming(bool accept)
 {
     BtStackLock lock;
     hid_host_set_accept_incoming(accept);
+    // only turned off for the Wiimote emulator
+    s_host_did_wanted = accept;
+    apply_host_did_record();
 }
 bool btc_inquiry_active()
 {

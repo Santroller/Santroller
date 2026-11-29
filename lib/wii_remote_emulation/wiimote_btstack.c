@@ -513,7 +513,7 @@ void wiimote_emulator_shutdown(void)
     hid_device_register_report_data_callback(NULL);
     hid_device_register_packet_handler(NULL);
     hci_remove_event_handler(&hci_event_callback_registration);
-    l2cap_unregister_service(BLUETOOTH_PSM_SDP);
+    // SDP itself stays up, the HID host needs it too (a DualSense reconnecting queries it first)
     if (hid_service_handle)
     {
         sdp_unregister_service(hid_service_handle);
@@ -524,7 +524,6 @@ void wiimote_emulator_shutdown(void)
         sdp_unregister_service(pnp_service_handle);
         pnp_service_handle = 0;
     }
-    sdp_deinit();
     hid_device_deinit();
     wiimote_destroy(&wiimote);
     sdp_server_l2cap_cid = 0;

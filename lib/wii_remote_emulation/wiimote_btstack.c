@@ -33,6 +33,8 @@ static int set_iac_lap = 0;
 // that connection alone: as the stack's default it also applied to the controllers the host side connects
 // to, and those slowly stopped getting their reports through.
 static hci_con_handle_t console_link_policy_handle = HCI_CON_HANDLE_INVALID;
+// The console's ACL link, so shutting down can drop it and not just the HID channels on it
+static hci_con_handle_t console_con_handle = HCI_CON_HANDLE_INVALID;
 
 // Address of a previously-bonded console to actively reconnect to once the stack is up.
 static bd_addr_t pending_reconnect_addr;
@@ -258,6 +260,7 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
                         hid_cid = hid_subevent_connection_opened_get_hid_cid(packet);
                         hid_subevent_connection_opened_get_bd_addr(packet, wii_baddr);
                         console_link_policy_handle = hid_subevent_connection_opened_get_con_handle(packet);
+                        console_con_handle = console_link_policy_handle;
                         printf("Connected to %s\n", bd_addr_to_str(wii_baddr));
                         if (connection_established_callback) {
                             connection_established_callback(wii_baddr);
@@ -273,6 +276,7 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
                     case HID_SUBEVENT_CONNECTION_CLOSED:
                         printf("HID Disconnected\n");
                         hid_cid = 0;
+                        console_con_handle = HCI_CON_HANDLE_INVALID;
                         // Stop wiimote process
                         btstack_run_loop_remove_timer(&loop_wii);
                         // Start led timer
@@ -509,6 +513,24 @@ void wiimote_emulator_shutdown(void)
         hid_device_disconnect(hid_cid);
         hid_cid = 0;
     }
+    // Closing the HID channels leaves the ACL link up, and the console keeps it (and keeps reconnecting)
+    if (console_con_handle != HCI_CON_HANDLE_INVALID)
+    {
+        gap_disconnect(console_con_handle);
+        console_con_handle = HCI_CON_HANDLE_INVALID;
+    }
+    console_link_policy_handle = HCI_CON_HANDLE_INVALID;
+    has_pending_reconnect = false;
+    set_iac_lap = 0;
+
+    // Undo the GAP settings the emulator made, back to BTstack's defaults (which the Classic host side runs
+    // with), so the board stops showing up as a discoverable Wii Remote once it isn't one. The host side
+    // keeps itself connectable, so that's left alone.
+    gap_discoverable_control(0);
+    gap_ssp_set_enable(1);
+    gap_set_bondable_mode(1);
+    gap_set_local_name("BTstack 00:00:00:00:00:00");
+    gap_set_class_of_device(0x007a020c);
 
     hid_device_register_report_data_callback(NULL);
     hid_device_register_packet_handler(NULL);

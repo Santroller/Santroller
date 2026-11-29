@@ -35,6 +35,16 @@ void wiimote_led_on()
 {
 }
 
+// Classic Secure Connections stays off. Nothing classic we talk to needs it (Wii Remotes, DS3s and Switch
+// controllers all predate it), and with it on, the CYW43 still encrypts links with E0 after a Secure
+// Connections pairing, which Linux 7.3 and later drops as a downgrade ("Invalid security: Missing AES-CCM
+// usage"), breaking the emulated Wii Remote. It only reaches the controller during HCI init, so it's set
+// after hci_init() and before the first power on. LE pairing is separate (the Security Manager in ble_rx).
+void disable_classic_secure_connections()
+{
+    gap_secure_connections_enable(false);
+}
+
 void wiimote_led_off()
 {
 }
@@ -170,6 +180,7 @@ bool BluetoothStack::begin()
         s_context = cyw43_arch_async_context();
         {
             BtStackLock lock;
+            disable_classic_secure_connections();
             cyw43_err = hci_power_control(HCI_POWER_ON);
         }
         if (cyw43_err == 0)
@@ -210,6 +221,7 @@ bool BluetoothStack::begin()
         btstack_memory_init();
         btstack_run_loop_init(btstack_run_loop_async_context_get_instance(s_context));
         hci_init(usb_dongle_transport_instance(), NULL);
+        disable_classic_secure_connections();
         // BTstack's own hardware error handling leaves HCI off, so restart it properly instead
         hci_set_hardware_error_callback(usb_dongle_hardware_error);
     }

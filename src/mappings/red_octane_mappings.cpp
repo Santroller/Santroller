@@ -1536,7 +1536,8 @@ void LiveGuitarAxisMapping::update_xinput(uint8_t *buf)
     switch (m_mapping.mapping.mapping.ghlAxis)
     {
     case GuitarHeroLiveGuitar_Whammy:
-        report->whammy = m_calibrated_value - 32768;
+        // A real Xbox 360 GHL guitar's whammy rests at 0 and goes up to INT16_MAX
+        report->whammy = m_calibrated_value >> 1;
         break;
     case GuitarHeroLiveGuitar_Tilt:
         report->tilt = m_calibrated_value - 32768;

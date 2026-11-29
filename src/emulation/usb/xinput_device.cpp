@@ -93,7 +93,8 @@ void XInputGamepadDevice::initialize()
     }
     case LiveGuitar: {
         XInputGHLGuitar_Data_t *report = (XInputGHLGuitar_Data_t *)&m_initial_report;
-        report->whammy = INT16_MIN;
+        // A real Xbox 360 GHL guitar's whammy rests at 0
+        report->whammy = 0;
         break;
     }
     case GuitarHeroDrums: {

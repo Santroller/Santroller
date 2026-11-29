@@ -409,7 +409,8 @@ uint16_t xinput_tick_analog_impl(const uint8_t *ep_in_buf, SubType subtype, prot
             switch (type.mapping.ghlAxis)
             {
             case GuitarHeroLiveGuitar_Whammy:
-                return (uint16_t)data->whammy ^ 0x8000;
+                // Rests at 0 and goes up to INT16_MAX
+                return data->whammy <= 0 ? 0 : (uint16_t)(data->whammy << 1);
             case GuitarHeroLiveGuitar_Tilt:
                 return (uint16_t)data->tilt ^ 0x8000;
             default:

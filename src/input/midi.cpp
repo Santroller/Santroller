@@ -113,3 +113,33 @@ uint16_t MidiProGuitarAxisInput::tick_analog()
 void MidiProGuitarAxisInput::setup()
 {
 }
+
+MidiPassthroughInput::MidiPassthroughInput(proto_MidiInput input, std::shared_ptr<MidiDevice> device, Profile *profile) : m_device(device), m_profile(profile), m_device_id(input.deviceid), m_slot_kind(midi_input_slot_kind(input))
+{
+}
+bool MidiPassthroughInput::tick_digital_raw()
+{
+    return m_device && m_device->midi_state().any_note_held();
+}
+uint16_t MidiPassthroughInput::tick_analog()
+{
+    return tick_digital_raw() ? 65535 : 0;
+}
+uint8_t MidiPassthroughInput::next_midi_message(uint8_t *data)
+{
+    if (!m_device)
+    {
+        return 0;
+    }
+    const MidiMessageRing &ring = m_device->raw_messages();
+    if (m_reading_serial != m_device->m_serial)
+    {
+        // only what it sends from now on
+        m_reading_serial = m_device->m_serial;
+        m_cursor = ring.head();
+    }
+    return ring.read(m_cursor, data);
+}
+void MidiPassthroughInput::setup()
+{
+}

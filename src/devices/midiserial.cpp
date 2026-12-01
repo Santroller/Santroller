@@ -64,13 +64,24 @@ void MidiSerialDevice::send_output()
 {
     uint64_t now = time_us_64();
     m_state.clear_all();
-    ProfileManager::instance().for_each_instance([this](const std::shared_ptr<Instance> &instance) {
+    const MidiMessageRing *passthrough = nullptr;
+    ProfileManager::instance().for_each_instance([this, &passthrough](const std::shared_ptr<Instance> &instance) {
                                                      const MidiState *state = instance->midi_output_state();
                                                      if (state)
                                                      {
                                                          m_state.merge(*state);
+                                                     }
+                                                     // There's only ever one MIDI instance
+                                                     if (!passthrough)
+                                                     {
+                                                         passthrough = instance->midi_passthrough_ring();
                                                      } });
     m_output.collect(m_state, now);
+    if (passthrough != m_passthrough)
+    {
+        m_passthrough = passthrough;
+        m_passthrough_cursor = passthrough ? passthrough->head() : 0;
+    }
 
     if (now - m_last_tx_us > MIDI_RUNNING_STATUS_TIMEOUT_US)
     {
@@ -78,6 +89,37 @@ void MidiSerialDevice::send_output()
     }
     while (serial.writable())
     {
+        if (m_tx_pos == m_tx_len && m_passthrough)
+        {
+            // passed on messages go first, as they're already late
+            uint8_t raw[MIDI_RAW_MESSAGE_MAX];
+            uint8_t raw_len = m_passthrough->read(m_passthrough_cursor, raw);
+            if (raw_len)
+            {
+                m_tx_len = 0;
+                m_tx_pos = 0;
+                uint8_t status = raw[0];
+                // realtime bytes don't touch running status, anything else that isn't channel voice ends it
+                if (status < MIDI_STATUS_SYSEX_START)
+                {
+                    if (status != m_running_status)
+                    {
+                        m_tx[m_tx_len++] = status;
+                        m_running_status = status;
+                    }
+                }
+                else
+                {
+                    if (status < MIDI_STATUS_SYSREAL_TIMING_CLOCK)
+                    {
+                        m_running_status = 0;
+                    }
+                    m_tx[m_tx_len++] = status;
+                }
+                memcpy(m_tx + m_tx_len, raw + 1, raw_len - 1);
+                m_tx_len += raw_len - 1;
+            }
+        }
         if (m_tx_pos == m_tx_len)
         {
             MidiMessage message;

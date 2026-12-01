@@ -232,6 +232,8 @@ std::unique_ptr<Mapping> MappingFactory::create_mapping(
 
     case proto_Output_keyboardPassthrough_tag:
         return std::make_unique<KeyboardPassthroughMapping>(proto_mapping, std::move(input), mapping_id, profile);
+    case proto_Output_midiPassthrough_tag:
+        return std::make_unique<MidiPassthroughMapping>(proto_mapping, std::move(input), mapping_id, profile);
 
     case proto_Output_proKeySingle_tag:
     case proto_Output_proKeyMultiple_tag:

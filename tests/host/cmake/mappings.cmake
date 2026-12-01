@@ -28,6 +28,7 @@ add_executable(mappings_tests
   ${CMAKE_CURRENT_SOURCE_DIR}/mappings/gamepad_mapping_test.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/mappings/guitar_mapping_test.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/mappings/drums_mapping_test.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/mappings/pro_keys_mapping_test.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/mappings/arcade_mapping_test.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/mappings/wheel_mapping_test.cpp
 )

@@ -8,6 +8,7 @@
 #include "class/midi/midi.h"
 #include "protocols/controller_reports.hpp"
 #include "protocols/midi_input.hpp"
+#include "protocols/midi_output.hpp"
 #include <memory>
 #include <vector>
 
@@ -76,6 +77,8 @@ public:
         }
         return false;
     }
+    // Every complete message received from now on, for MIDI passthroughs. Only kept once something asks for it
+    const MidiMessageRing &raw_messages();
     bool is_assignable() const override { return true; }
     bool is_midi_device() const override { return true; }
     static constexpr DeviceSlotKind SLOT_KIND = DeviceSlotKind::MIDI;
@@ -89,6 +92,10 @@ protected:
     void preset_channel_seen(uint8_t channel) { m_midi.set_channel_seen(channel); }
     // Whether data arrives as 4 byte USB MIDI packets rather than a plain MIDI byte stream
     void set_usb_packets(bool usb_packets) { m_midi.set_usb_packets(usb_packets); }
+    // For a device that makes up MIDI from something else: whether a passthrough is reading what it sends,
+    // and adding a message to that, bypassing the parser
+    bool raw_messages_wanted() const { return m_raw != nullptr; }
+    void emit_raw(const uint8_t *data, uint8_t size);
 
 private:
     // Endpoint stream
@@ -100,5 +107,6 @@ private:
 
     // Parser and state for everything received
     MidiInput m_midi;
+    std::unique_ptr<MidiMessageRing> m_raw;
     bool usbBased;
 };

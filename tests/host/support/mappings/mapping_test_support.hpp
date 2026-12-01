@@ -20,9 +20,16 @@ public:
     uint16_t analog = 0;
     bool is_valid = true;
     bool independent_analog = false;
+    // reads as a MIDI pitch bend, like MidiPitchBendInput
+    bool midi_pitch_bend = false;
 
     bool tick_digital_raw() override { return digital; }
     uint16_t tick_analog() override { return analog; }
+    bool midi_slot_read(MidiSlotRead &read) const override
+    {
+        read = {0, 0, 0xE0, 0, 0};
+        return midi_pitch_bend;
+    }
     void setup() override {}
     bool valid() const override { return is_valid; }
     bool has_independent_analog_value() const override

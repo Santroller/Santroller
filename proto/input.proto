@@ -195,6 +195,9 @@ message MidiProGuitarButtonInput {
 message MidiProGuitarAxisInput {
   required ProGuitarAxisType axis = 2;
 }
+// Every message the MIDI device sends, for a MIDI passthrough output
+message MidiPassthroughInput {
+}
 enum MidiInputSourceType {
   MidiInputSourceType_Auto = 0;
   MidiInputSourceType_MIDI = 1;
@@ -220,6 +223,7 @@ message MidiInput {
     MidiPitchBendInput midiPitchBend = 6;
     MidiProGuitarButtonInput midiProGuitarButton = 22;
     MidiProGuitarAxisInput midiProGuitarAxis = 23;
+    MidiPassthroughInput midiPassthrough = 24;
   }
 }
 
@@ -375,6 +379,9 @@ message Output {
     TurnOffControllerOutput turnOffController = 42;
     WheelAxisType wheelAxis = 43;
     WheelButtonType wheelButton = 44;
+    // Every message the MIDI device the input reads from sends, as it was sent (sysex included), apart from
+    // the notes, control changes and pitch bends other mappings read from it. Always true
+    bool midiPassthrough = 45;
   }
 }
 

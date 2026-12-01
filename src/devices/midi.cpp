@@ -92,12 +92,48 @@ struct MidiEndpointStream
     uint32_t read(void *buffer, uint32_t len) { return tu_edpt_stream_read(s, buffer, len); }
 };
 
+// A sysex that ended without its F7 (another status byte cut it off) gets one, so whatever it is passed on
+// to still sees it end
+static void push_raw(MidiMessageRing &ring, const uint8_t *data, uint8_t size)
+{
+    if (data[0] != MIDI_STATUS_SYSEX_START || data[size - 1] == MIDI_STATUS_SYSEX_END || size >= MIDI_RAW_MESSAGE_MAX)
+    {
+        ring.push(data, size);
+        return;
+    }
+    uint8_t terminated[MIDI_RAW_MESSAGE_MAX];
+    memcpy(terminated, data, size);
+    terminated[size] = MIDI_STATUS_SYSEX_END;
+    ring.push(terminated, size + 1);
+}
+
+void MidiDevice::emit_raw(const uint8_t *data, uint8_t size)
+{
+    if (m_raw && size)
+    {
+        push_raw(*m_raw, data, size);
+    }
+}
+
+const MidiMessageRing &MidiDevice::raw_messages()
+{
+    if (!m_raw)
+    {
+        m_raw = std::make_unique<MidiMessageRing>();
+    }
+    return *m_raw;
+}
+
 void MidiDevice::update(bool full_poll, bool send_events)
 {
     MidiEndpointStream stream = {&ep_stream.rx};
     m_midi.parse(
         stream,
-        [](const uint8_t *data, uint8_t size) {
+        [this](const uint8_t *data, uint8_t size) {
+            if (m_raw)
+            {
+                push_raw(*m_raw, data, size);
+            }
             // timing clock and active sensing are sent continuously and would otherwise flood the monitor
             if (data[0] != MIDI_STATUS_SYSREAL_TIMING_CLOCK &&
                 data[0] != MIDI_STATUS_SYSREAL_ACTIVE_SENSING)

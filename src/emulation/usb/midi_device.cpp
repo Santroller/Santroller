@@ -20,6 +20,7 @@ void UsbMidiDevice::initialize()
     ProfileManager::instance().map_usb_instance_epout(m_epout, interface_id);
     m_state.clear_all();
     m_output.reset();
+    m_passthrough_cursor = m_passthrough.head();
 }
 
 void UsbMidiDevice::process_suspended(bool full_poll, bool send_events)
@@ -27,6 +28,16 @@ void UsbMidiDevice::process_suspended(bool full_poll, bool send_events)
     // Nothing is played while the host sleeps, so a MIDI out jack doesn't hold the last notes
     m_state.clear_all();
     UsbDevice::process_suspended(full_poll, send_events);
+    for (const auto &profile : profiles)
+    {
+        for (const auto &mapping : profile->mappings)
+        {
+            if (auto *passthrough = mapping->as_midi_passthrough())
+            {
+                passthrough->release(m_passthrough);
+            }
+        }
+    }
 }
 
 void UsbMidiDevice::process(bool full_poll, bool send_events)
@@ -41,6 +52,10 @@ void UsbMidiDevice::process(bool full_poll, bool send_events)
         {
             mapping->update(full_poll, send_events);
             mapping->update_hid(m_scratch_report);
+            if (auto *passthrough = mapping->as_midi_passthrough())
+            {
+                passthrough->forward(m_passthrough);
+            }
         }
         for (const auto &led : profile->leds)
         {
@@ -58,19 +73,35 @@ void UsbMidiDevice::process(bool full_poll, bool send_events)
 
 void UsbMidiDevice::send_pending()
 {
+    uint8_t raw[MIDI_RAW_MESSAGE_MAX];
+    uint32_t next;
     MidiMessage message;
-    if (!m_output.pending(message) || !usbd_edpt_claim(TUD_OPT_RHPORT, m_epin))
+    if ((!m_passthrough.peek(m_passthrough_cursor, raw, next) && !m_output.pending(message)) ||
+        !usbd_edpt_claim(TUD_OPT_RHPORT, m_epin))
     {
         return;
     }
-    // as many messages as fit in one packet
+    // as many messages as fit in one packet, passed on ones first as they're already late
     uint16_t len = 0;
-    do
+    uint8_t raw_len;
+    while ((raw_len = m_passthrough.peek(m_passthrough_cursor, raw, next)))
+    {
+        uint8_t packets[(MIDI_RAW_MESSAGE_MAX / 3 + 1) * 4];
+        uint8_t packets_len = midi_usb_packets(raw, raw_len, 0, packets);
+        if (len + packets_len > sizeof(m_epin_buf))
+        {
+            break;
+        }
+        memcpy(m_epin_buf + len, packets, packets_len);
+        len += packets_len;
+        m_passthrough_cursor = next;
+    }
+    while (len < sizeof(m_epin_buf) && m_output.pending(message))
     {
         midi_usb_packet(message, 0, m_epin_buf + len);
         len += 4;
         m_output.sent(message);
-    } while (len < sizeof(m_epin_buf) && m_output.pending(message));
+    }
     usbd_edpt_xfer(TUD_OPT_RHPORT, m_epin, m_epin_buf, len, false);
 }
 

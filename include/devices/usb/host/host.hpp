@@ -9,6 +9,7 @@
 #include <array>
 
 #include "protocols/stagekit.hpp"
+#include "protocols/pro_instrument_midi.hpp"
 class KeyboardHost;
 class UsbHostInterface : public MidiDevice
 {
@@ -108,6 +109,15 @@ protected:
     uint8_t m_dev_addr;
     uint8_t m_interface;
     SubType m_subtype = SubType_Gamepad;
+
+private:
+    // A Pro Keys or Pro Guitar plays the MIDI its own MIDI out would, while a MIDI passthrough reads it
+    void update_pro_instrument_midi();
+    std::unique_ptr<ProInstrumentMidi> m_pro_midi;
+    SubType m_pro_midi_subtype = SubType_Gamepad;
+    uint32_t m_pro_midi_refreshed = 0;
+
+protected:
     bool m_sent_type = false;
     bool m_has_name = false;
     bool m_delayed_init = false;

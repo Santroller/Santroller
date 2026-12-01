@@ -40,6 +40,11 @@ public:
     uint8_t channel() const { return m_input.channel; }
     uint8_t note() const { return m_input.note; }
     std::shared_ptr<MidiDevice> device() const { return m_device; }
+    bool midi_slot_read(MidiSlotRead &read) const override
+    {
+        read = {m_device_id, static_cast<uint8_t>(m_slot_kind), 0x90, static_cast<uint8_t>(m_input.channel - 1), static_cast<uint8_t>(m_input.note)};
+        return true;
+    }
     uint64_t hardware_id() const override { return (static_cast<uint64_t>(InputHw_MidiNote) << 56) | (static_cast<uint64_t>(m_device ? m_device->m_id : 0) << 16) | (static_cast<uint64_t>(m_input.channel) << 8) | static_cast<uint64_t>(m_input.note); }
     void link_device(bool claim_devices) override
     {
@@ -66,6 +71,11 @@ public:
     bool tick_digital_raw() override;
     uint16_t tick_analog();
     bool has_independent_analog_value() const override { return true; }
+    bool midi_slot_read(MidiSlotRead &read) const override
+    {
+        read = {m_device_id, static_cast<uint8_t>(m_slot_kind), 0xB0, static_cast<uint8_t>(m_input.channel - 1), static_cast<uint8_t>(m_input.cc)};
+        return true;
+    }
     void link_device(bool claim_devices) override
     {
         auto device = m_profile->get_midi_source_device(m_device_id, m_slot_kind, !claim_devices);
@@ -89,6 +99,11 @@ public:
     bool tick_digital_raw() override;
     uint16_t tick_analog();
     bool has_independent_analog_value() const override { return true; }
+    bool midi_slot_read(MidiSlotRead &read) const override
+    {
+        read = {m_device_id, static_cast<uint8_t>(m_slot_kind), 0xE0, static_cast<uint8_t>(m_input.channel - 1), 0};
+        return true;
+    }
     void link_device(bool claim_devices) override
     {
         auto device = m_profile->get_midi_source_device(m_device_id, m_slot_kind, !claim_devices);
@@ -149,4 +164,36 @@ private:
     Profile *m_profile;
     uint32_t m_device_id;
     DeviceSlotKind m_slot_kind;
+};
+
+// Everything a MIDI device sends, for a MIDI passthrough output. Held while any note is
+class MidiPassthroughInput : public Input
+{
+public:
+    MidiPassthroughInput(proto_MidiInput input, std::shared_ptr<MidiDevice> device, Profile *profile);
+    bool tick_digital_raw() override;
+    uint16_t tick_analog();
+    bool midi_slot_read(MidiSlotRead &read) const override
+    {
+        read = {m_device_id, static_cast<uint8_t>(m_slot_kind), 0, 0, 0};
+        return true;
+    }
+    uint8_t next_midi_message(uint8_t *data) override;
+    void link_device(bool claim_devices) override
+    {
+        auto device = m_profile->get_midi_source_device(m_device_id, m_slot_kind, !claim_devices);
+        m_device = device_cast<MidiDevice>(device);
+    };
+    bool valid() const override { return m_device != nullptr && m_device->valid(); }
+    uint32_t linked_device_serial() const override { return m_device ? m_device->m_serial : 0; }
+
+private:
+    void setup();
+    std::shared_ptr<MidiDevice> m_device;
+    Profile *m_profile;
+    uint32_t m_device_id;
+    DeviceSlotKind m_slot_kind;
+    // the device the cursor is reading, by serial, as a device that replaces it starts its own messages
+    uint32_t m_reading_serial = 0;
+    uint32_t m_cursor = 0;
 };

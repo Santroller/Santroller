@@ -29,8 +29,11 @@ private:
     MidiStaticBuffers<32, 0, 32, 1> m_midi_buffers;
     MidiState m_state;
     MidiOutput m_output;
+    // Where it's up to in the passthrough ring of the instance it last read one from
+    const MidiMessageRing *m_passthrough = nullptr;
+    uint32_t m_passthrough_cursor = 0;
     // The message being written out, a byte at a time as the TX FIFO has room
-    uint8_t m_tx[3] = {};
+    uint8_t m_tx[MIDI_RAW_MESSAGE_MAX] = {};
     uint8_t m_tx_len = 0;
     uint8_t m_tx_pos = 0;
     // 0 when the next message has to send its status byte

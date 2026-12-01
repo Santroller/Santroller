@@ -149,6 +149,10 @@ public:
     void update_xinput(uint8_t *report);
     void update_ogxbox(uint8_t *report);
     void update_xboxone(uint8_t *report);
+
+private:
+    // The touch strip, 0 untouched, otherwise 0x05 - 0x75 along it
+    uint8_t touch_pad();
 };
 
 class ProKeysKeyMapping : public Mapping

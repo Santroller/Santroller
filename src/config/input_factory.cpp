@@ -170,6 +170,8 @@ std::unique_ptr<Input> InputFactory::create_input(
             return create_midi_input<MidiProGuitarButtonInput, MidiDevice>(profile, source_kind, proto_input.input.midi);
         case proto_MidiInput_midiProGuitarAxis_tag:
             return create_midi_input<MidiProGuitarAxisInput, MidiDevice>(profile, source_kind, proto_input.input.midi);
+        case proto_MidiInput_midiPassthrough_tag:
+            return create_midi_input<MidiPassthroughInput, MidiDevice>(profile, source_kind, proto_input.input.midi);
         }
         return nullptr;
     }

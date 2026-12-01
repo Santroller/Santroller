@@ -100,3 +100,30 @@ public:
 private:
     uint16_t m_value = MIDI_OUTPUT_PITCH_BEND_CENTER;
 };
+
+// Passes on every message a MIDI device sends as it was sent, apart from the notes, control changes and
+// pitch bends other mappings read from it (see Profile::resolve_midi_passthrough), so those can be
+// remapped. The instance sending MIDI calls forward() each report, as these don't fit in a MidiState.
+class MidiPassthroughMapping : public ButtonMapping
+{
+public:
+    ~MidiPassthroughMapping() {}
+    MidiPassthroughMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile);
+    MidiPassthroughMapping *as_midi_passthrough() override { return this; }
+    void clear_masked() { m_masked.clear(); }
+    void mask(uint8_t status, uint8_t channel, uint8_t number);
+    // Everything the device sent since the last call
+    void forward(MidiMessageRing &out);
+    // Note offs for every note this sent a note on for, and drops whatever the device sent meanwhile, for
+    // while nothing can be played (the host is asleep)
+    void release(MidiMessageRing &out);
+
+private:
+    bool masked(const uint8_t *data) const;
+    void release_notes(MidiMessageRing &out);
+    // status << 16 | channel << 8 | number, for each note, control change or pitch bend left out
+    std::vector<uint32_t> m_masked;
+    // notes a note on went out for and their note off hasn't, by channel
+    uint32_t m_sounding[MIDI_OUTPUT_CHANNELS][4] = {};
+    uint32_t m_device_serial = 0;
+};

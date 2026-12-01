@@ -71,6 +71,31 @@ void Profile::resolve_keyboard_passthrough()
     }
 }
 
+void Profile::resolve_midi_passthrough()
+{
+    for (auto &mapping : mappings)
+    {
+        auto *passthrough = mapping ? mapping->as_midi_passthrough() : nullptr;
+        MidiSlotRead source;
+        if (!passthrough || !mapping->get_input() || !mapping->get_input()->midi_slot_read(source))
+        {
+            continue;
+        }
+        passthrough->clear_masked();
+        // Inputs naming the same slot read the same device
+        for (auto &other : mappings)
+        {
+            MidiSlotRead read;
+            if (!other || other.get() == mapping.get() || !other->get_input() || !other->get_input()->midi_slot_read(read) ||
+                !read.status || read.device_id != source.device_id || read.slot_kind != source.slot_kind)
+            {
+                continue;
+            }
+            passthrough->mask(read.status, read.channel, read.number);
+        }
+    }
+}
+
 void Profile::resolve_shortcuts()
 {
     for (auto &mapping : mappings)

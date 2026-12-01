@@ -23,6 +23,8 @@ public:
     virtual bool restarts_with_usb() const { return true; }
     // What a MIDI instrument played on its last process, for MIDI out jacks to send as well
     virtual const MidiState *midi_output_state() const { return nullptr; }
+    // And what its MIDI passthroughs passed on, for MIDI out jacks to read from as well
+    virtual const MidiMessageRing *midi_passthrough_ring() const { return nullptr; }
     virtual void process(bool full_poll, bool send_events) = 0;
     // While the USB host is suspended, ProfileManager calls process_suspended instead of process for
     // instances that sleep along with it

@@ -690,11 +690,139 @@ void UsbHostInterface::update(bool full_poll, bool send_events)
 {
     still_connected = true;
     MidiDevice::update(full_poll, send_events);
+    update_pro_instrument_midi();
     if (send_events && full_poll)
     {
         m_sent_type = true;
         send_hotplug_event(true);
     }
+}
+
+static proto_Output pro_output(pb_size_t tag, int32_t value)
+{
+    proto_Output output = {};
+    output.which_mapping = tag;
+    switch (tag)
+    {
+    case proto_Output_proKeySingle_tag:
+        output.mapping.proKeySingle = value;
+        break;
+    case proto_Output_proKeyboardAxis_tag:
+        output.mapping.proKeyboardAxis = (ProKeyboardAxisType)value;
+        break;
+    case proto_Output_proAxis_tag:
+        output.mapping.proAxis = (ProGuitarAxisType)value;
+        break;
+    case proto_Output_proButton_tag:
+        output.mapping.proButton = (ProGuitarButtonType)value;
+        break;
+    default:
+        output.mapping.gamepadButton = (GamepadButtonType)value;
+        break;
+    }
+    return output;
+}
+
+void UsbHostInterface::update_pro_instrument_midi()
+{
+    bool keys = m_subtype == ProKeys;
+    bool guitar = m_subtype == ProGuitarMustang || m_subtype == ProGuitarSquier;
+    auto emit = [this](const uint8_t *data, uint8_t size) { emit_raw(data, size); };
+    if (m_pro_midi && m_pro_midi_subtype != m_subtype)
+    {
+        // a wireless receiver slot can link a different controller
+        m_pro_midi->release_all(emit);
+        m_pro_midi.reset();
+    }
+    if ((!keys && !guitar) || !raw_messages_wanted())
+    {
+        m_pro_midi.reset();
+        return;
+    }
+    if (!m_pro_midi)
+    {
+        m_pro_midi = std::make_unique<ProInstrumentMidi>();
+        m_pro_midi_subtype = m_subtype;
+        m_pro_midi_refreshed = millis();
+    }
+    // for anything that started listening since (like RPCS3 when a game starts)
+    if (millis() - m_pro_midi_refreshed >= 500)
+    {
+        m_pro_midi_refreshed = millis();
+        m_pro_midi->refresh(emit);
+    }
+    if (keys)
+    {
+        ProInstrumentMidi::ProKeys state = {};
+        for (uint8_t key = 0; key < ProInstrumentMidi::KEYS; key++)
+        {
+            proto_Output output = pro_output(proto_Output_proKeySingle_tag, key + 1);
+            if (tick_digital(output))
+            {
+                state.keys |= 1u << key;
+                state.velocities[key] = tick_button_pressure(output) >> 9;
+            }
+        }
+        proto_Output pedal = pro_output(proto_Output_proKeyboardAxis_tag, ProKeyboardPedal);
+        proto_Output touch = pro_output(proto_Output_proKeyboardAxis_tag, ProKeyboardTouchPad);
+        state.pedal = tick_analog(pedal);
+        state.touch = tick_analog(touch) >> 9;
+        proto_Output overdrive = {};
+        overdrive.which_mapping = proto_Output_proKeyboardButton_tag;
+        overdrive.mapping.proKeyboardButton = ProKeyboardOverdrive;
+        auto button = [this](GamepadButtonType type) {
+            proto_Output output = pro_output(proto_Output_gamepadButton_tag, type);
+            return tick_digital(output);
+        };
+        using M = ProInstrumentMidi;
+        const std::pair<GamepadButtonType, uint16_t> buttons[] = {
+            {Gamepad_Back, M::KeysSelect},      {Gamepad_Y, M::KeysTriangle},      {Gamepad_DpadLeft, M::KeysDpadLeft},
+            {Gamepad_X, M::KeysSquare},         {Gamepad_DpadRight, M::KeysDpadRight}, {Gamepad_DpadUp, M::KeysDpadUp},
+            {Gamepad_B, M::KeysCircle},         {Gamepad_DpadDown, M::KeysDpadDown}, {Gamepad_A, M::KeysCross},
+            {Gamepad_Start, M::KeysStart},
+        };
+        for (const auto &[type, bit] : buttons)
+        {
+            if (button(type))
+            {
+                state.buttons |= bit;
+            }
+        }
+        if (tick_digital(overdrive))
+        {
+            state.buttons |= M::KeysOverdrive;
+        }
+        m_pro_midi->update(state, emit);
+        return;
+    }
+    ProInstrumentMidi::ProGuitar state = {};
+    // the axes go low E first, the MIDI from high E
+    static constexpr ProGuitarAxisType frets[] = {ProGuitar_HighEFret, ProGuitar_BFret, ProGuitar_GFret,
+                                                  ProGuitar_DFret, ProGuitar_AFret, ProGuitar_LowEFret};
+    static constexpr ProGuitarAxisType velocities[] = {ProGuitar_HighEFretVelocity, ProGuitar_BFretVelocity,
+                                                       ProGuitar_GFretVelocity, ProGuitar_DFretVelocity,
+                                                       ProGuitar_AFretVelocity, ProGuitar_LowEFretVelocity};
+    for (uint8_t string = 0; string < ProInstrumentMidi::STRINGS; string++)
+    {
+        proto_Output fret = pro_output(proto_Output_proAxis_tag, frets[string]);
+        proto_Output velocity = pro_output(proto_Output_proAxis_tag, velocities[string]);
+        state.frets[string] = tick_analog(fret) >> 11;
+        state.velocities[string] = tick_analog(velocity) >> 9;
+    }
+    auto button = [this](GamepadButtonType type) {
+        proto_Output output = pro_output(proto_Output_gamepadButton_tag, type);
+        return tick_digital(output);
+    };
+    proto_Output tilt = pro_output(proto_Output_proAxis_tag, ProGuitar_Tilt);
+    proto_Output pedal = pro_output(proto_Output_proButton_tag, ProGuitar_Pedal);
+    ProInstrumentMidi::guitar_buttons(state.buttons, button(Gamepad_A), button(Gamepad_B), button(Gamepad_X),
+                                      button(Gamepad_Y), button(Gamepad_Back), button(Gamepad_Start),
+                                      button(Gamepad_Guide), button(Gamepad_DpadUp), button(Gamepad_DpadDown),
+                                      button(Gamepad_DpadLeft), button(Gamepad_DpadRight),
+                                      tick_analog(tilt) > 0xC000);
+    state.pedal = tick_digital(pedal);
+    state.squier = m_subtype == ProGuitarSquier;
+    m_pro_midi->update(state, emit);
 }
 
 void UsbHostInterface::send_hotplug_event(bool connected)

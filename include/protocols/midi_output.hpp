@@ -34,6 +34,126 @@ static inline void midi_usb_packet(const MidiMessage &message, uint8_t cable, ui
     packet[3] = message.data2;
 }
 
+// The longest message a MIDI passthrough forwards: MidiInput keeps sysex up to 32 bytes, plus the F7 that
+// ends it
+#define MIDI_RAW_MESSAGE_MAX 33
+
+// A whole MIDI message (any kind, sysex included) as USB MIDI event packets. Returns how many bytes of
+// packets that took, at most MIDI_RAW_MESSAGE_MAX / 3 + 1 packets.
+static inline uint8_t midi_usb_packets(const uint8_t *data, uint8_t len, uint8_t cable, uint8_t *packets)
+{
+    if (!len)
+    {
+        return 0;
+    }
+    cable <<= 4;
+    uint8_t status = data[0];
+    if (status == 0xF0)
+    {
+        // three bytes a packet, the last one saying how many bytes the sysex ends with
+        uint8_t out = 0;
+        for (uint8_t pos = 0; pos < len; pos += 3)
+        {
+            uint8_t chunk = len - pos < 3 ? len - pos : 3;
+            bool last = pos + chunk >= len;
+            uint8_t *packet = packets + out;
+            // CIN 4 continues a sysex, 5 - 7 end it with 1 - 3 bytes
+            packet[0] = cable | (last ? 0x04 + chunk : 0x04);
+            for (uint8_t i = 0; i < 3; i++)
+            {
+                packet[i + 1] = i < chunk ? data[pos + i] : 0;
+            }
+            out += 4;
+        }
+        return out;
+    }
+    uint8_t cin;
+    if (status < 0xF0)
+    {
+        cin = status >> 4;
+    }
+    else if (status >= 0xF8 || status == 0xF6)
+    {
+        // realtime is CIN F, a tune request is a one byte system common
+        cin = status >= 0xF8 ? 0x0F : 0x05;
+    }
+    else
+    {
+        cin = len == 2 ? 0x02 : 0x03;
+    }
+    packets[0] = cable | cin;
+    for (uint8_t i = 0; i < 3; i++)
+    {
+        packets[i + 1] = i < len ? data[i] : 0;
+    }
+    return 4;
+}
+
+// Complete MIDI messages, each kept as its length and then its bytes, for any number of readers that each
+// keep their own position (start one at head()). A reader that falls a whole buffer behind skips ahead to
+// what is being written now rather than reading messages that have been written over, so a reader that
+// stops reading (a host that isn't polling) loses that backlog instead of playing it late.
+class MidiMessageRing
+{
+public:
+    static constexpr uint16_t SIZE = 256;
+    static_assert((SIZE & (SIZE - 1)) == 0, "the ring size must be a power of two");
+
+    uint32_t head() const { return m_head; }
+
+    void push(const uint8_t *data, uint8_t len)
+    {
+        if (!len || len > MIDI_RAW_MESSAGE_MAX)
+        {
+            return;
+        }
+        m_buf[m_head++ & MASK] = len;
+        for (uint8_t i = 0; i < len; i++)
+        {
+            m_buf[m_head++ & MASK] = data[i];
+        }
+    }
+
+    // Copies the message at cursor into data (MIDI_RAW_MESSAGE_MAX bytes long), returning its length or 0
+    // when there isn't one. next is where the message after it starts, so a reader can leave cursor where
+    // it is when there's no room to send this one yet.
+    uint8_t peek(uint32_t &cursor, uint8_t *data, uint32_t &next) const
+    {
+        if (m_head - cursor > SIZE)
+        {
+            cursor = m_head;
+        }
+        if (cursor == m_head)
+        {
+            return 0;
+        }
+        uint8_t len = m_buf[cursor & MASK];
+        for (uint8_t i = 0; i < len; i++)
+        {
+            data[i] = m_buf[(cursor + 1 + i) & MASK];
+        }
+        next = cursor + 1 + len;
+        return len;
+    }
+
+    uint8_t read(uint32_t &cursor, uint8_t *data) const
+    {
+        uint32_t next;
+        uint8_t len = peek(cursor, data, next);
+        if (len)
+        {
+            cursor = next;
+        }
+        return len;
+    }
+
+private:
+    static constexpr uint16_t MASK = SIZE - 1;
+    uint8_t m_buf[SIZE] = {};
+    // how many bytes have ever been written
+    uint32_t m_head = 0;
+};
+
 // Scale a 0 - 65535 value to a `bits` wide MIDI value, holding on to `last` (the value sent last) until
 // the input moves at least a quarter of a step, and at least 64, past its edges, so a noisy analog input
 // doesn't flood the host with changes. The ends, and the centre a stick rests at, go straight through, so

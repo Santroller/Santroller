@@ -268,3 +268,118 @@ void MidiPitchBendMapping::update_hid(uint8_t *buf)
     m_value = midi_scale(m_calibrated_value, m_value, 14);
     m_profile->midi_state.set_pitch_bend(m_mapping.mapping.mapping.midiPitchBend - 1, m_value);
 }
+
+MidiPassthroughMapping::MidiPassthroughMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile) : ButtonMapping(mapping, std::move(input), id, profile)
+{
+}
+
+void MidiPassthroughMapping::mask(uint8_t status, uint8_t channel, uint8_t number)
+{
+    m_masked.push_back(((uint32_t)status << 16) | ((uint32_t)(channel & 0x0F) << 8) | (number & 0x7F));
+}
+
+bool MidiPassthroughMapping::masked(const uint8_t *data) const
+{
+    if (m_masked.empty() || data[0] >= 0xF0)
+    {
+        return false;
+    }
+    uint8_t type = data[0] & 0xF0;
+    uint8_t channel = data[0] & 0x0F;
+    uint8_t number = data[1];
+    // a note mapping reads the note's on, off and aftertouch, and a pitch bend mapping the whole channel
+    if (type == MIDI_STATUS_NOTE_OFF || type == 0xA0)
+    {
+        type = MIDI_STATUS_NOTE_ON;
+    }
+    else if (type == MIDI_STATUS_PITCH_BEND)
+    {
+        number = 0;
+    }
+    else if (type != MIDI_STATUS_NOTE_ON && type != MIDI_STATUS_CONTROL_CHANGE)
+    {
+        return false;
+    }
+    uint32_t key = ((uint32_t)type << 16) | ((uint32_t)channel << 8) | number;
+    for (uint32_t masked : m_masked)
+    {
+        if (masked == key)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void MidiPassthroughMapping::release_notes(MidiMessageRing &out)
+{
+    for (uint8_t channel = 0; channel < MIDI_OUTPUT_CHANNELS; channel++)
+    {
+        for (uint8_t word = 0; word < 4; word++)
+        {
+            uint32_t bits = m_sounding[channel][word];
+            while (bits)
+            {
+                uint8_t bit = __builtin_ctz(bits);
+                bits &= bits - 1;
+                uint8_t message[3] = {(uint8_t)(MIDI_STATUS_NOTE_OFF | channel), (uint8_t)(word * 32 + bit), 0};
+                out.push(message, sizeof(message));
+            }
+            m_sounding[channel][word] = 0;
+        }
+    }
+}
+
+void MidiPassthroughMapping::forward(MidiMessageRing &out)
+{
+    // a device that went away can't send the note offs for what it was playing
+    uint32_t serial = m_input->linked_device_serial();
+    if (serial != m_device_serial)
+    {
+        release_notes(out);
+        m_device_serial = serial;
+    }
+    uint8_t data[MIDI_RAW_MESSAGE_MAX];
+    uint8_t len;
+    while ((len = m_input->next_midi_message(data)))
+    {
+        if (masked(data))
+        {
+            continue;
+        }
+        uint8_t type = data[0] & 0xF0;
+        if (data[0] < 0xF0 && (type == MIDI_STATUS_NOTE_ON || type == MIDI_STATUS_NOTE_OFF) && len == 3)
+        {
+            uint8_t channel = data[0] & 0x0F;
+            uint32_t bit = 1u << (data[1] & 31);
+            uint32_t &word = m_sounding[channel][(data[1] >> 5) & 3];
+            if (type == MIDI_STATUS_NOTE_ON && data[2])
+            {
+                // a shortcut holding this mapping back stops new notes, but lets the held ones go
+                if (is_suppressed())
+                {
+                    continue;
+                }
+                word |= bit;
+            }
+            else
+            {
+                word &= ~bit;
+            }
+        }
+        else if (is_suppressed())
+        {
+            continue;
+        }
+        out.push(data, len);
+    }
+}
+
+void MidiPassthroughMapping::release(MidiMessageRing &out)
+{
+    release_notes(out);
+    uint8_t data[MIDI_RAW_MESSAGE_MAX];
+    while (m_input->next_midi_message(data))
+    {
+    }
+}

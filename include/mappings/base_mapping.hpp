@@ -60,6 +60,7 @@ struct MappingConfig
 
 class ButtonMapping;
 class KeyboardPassthroughMapping;
+class MidiPassthroughMapping;
 
 class Mapping
 {
@@ -117,6 +118,7 @@ public:
     {
         return nullptr;
     }
+    virtual MidiPassthroughMapping *as_midi_passthrough() { return nullptr; }
     void update_digital(bool full_poll);
     uint16_t sample_ui_event();
     uint16_t calibrate(float val, float max, float min, float deadzone,

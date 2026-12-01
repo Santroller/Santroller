@@ -29,6 +29,8 @@ public:
     void resolve_shortcuts();
     // Leaves the keys other mappings read out of the keyboard passthroughs reading the same keyboard
     void resolve_keyboard_passthrough();
+    // Leaves what other mappings read from a MIDI device out of the MIDI passthroughs reading it
+    void resolve_midi_passthrough();
     // Drop mappings and LEDs, leaving just what is needed to notice the profile activating
     void release_to_triggers();
     void reset_drum_state();

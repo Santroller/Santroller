@@ -189,6 +189,9 @@ public:
     const MidiChange &last_control_change() const { return lastControlChange; }
     const MidiChange &last_pitch_bend() const { return lastPitchBend; }
 
+    // Whether any note is held, on any channel
+    bool any_note_held() const { return heldNotes != 0; }
+
     // Channels 0 - 15, then the Pro Guitar pseudo channels
     bool has_midi_channel(uint8_t channel) const { return seenChannels[channel]; }
     // Returns false if the channel had already been seen
@@ -269,6 +272,8 @@ private:
     uint8_t midiNoteEventCount = 0;
     uint16_t midiNoteEventSequence = 0;
     uint16_t midiPitchWheel[16];
+    // how many notes are held, on any channel
+    uint16_t heldNotes = 0;
     MidiChange lastControlChange = {};
     MidiChange lastPitchBend = {};
     uint8_t *midiControlChanges[16] = {};
@@ -280,6 +285,15 @@ private:
     bool usbPackets;
     cable_state_t *cable_status = nullptr;
     uint8_t m_max_cables = 1;
+
+    void release_note(uint8_t channel, uint8_t note)
+    {
+        if (midiNoteVelocity[channel] && midiNoteVelocity[channel][note])
+        {
+            midiNoteVelocity[channel][note] = 0;
+            heldNotes--;
+        }
+    }
 
     void push_midi_note_event(uint8_t channel, uint8_t note, uint8_t velocity)
     {
@@ -459,10 +473,7 @@ private:
         switch (status)
         {
         case MIDI_CIN_NOTE_OFF:
-            if (midiNoteVelocity[channel])
-            {
-                midiNoteVelocity[channel][data[1]] = 0;
-            }
+            release_note(channel, data[1]);
             break;
         case MIDI_CIN_NOTE_ON:
             if (data[2] != 0)
@@ -471,15 +482,16 @@ private:
                 {
                     midiNoteVelocity[channel] = new uint8_t[128]();
                 }
+                if (!midiNoteVelocity[channel][data[1]])
+                {
+                    heldNotes++;
+                }
                 midiNoteVelocity[channel][data[1]] = data[2];
                 push_midi_note_event(channel, data[1], data[2]);
             }
             else
             {
-                if (midiNoteVelocity[channel])
-                {
-                    midiNoteVelocity[channel][data[1]] = 0;
-                }
+                release_note(channel, data[1]);
             }
             break;
         case MIDI_CIN_CONTROL_CHANGE:

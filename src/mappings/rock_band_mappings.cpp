@@ -1922,6 +1922,27 @@ ProKeysAxisMapping::ProKeysAxisMapping(const proto_Mapping &mapping, std::unique
 {
 }
 
+uint8_t ProKeysAxisMapping::touch_pad()
+{
+    MidiSlotRead read;
+    if (m_input->midi_slot_read(read) && read.status == MIDI_STATUS_PITCH_BEND)
+    {
+        // Over MIDI the strip is a pitch bend, and the MIDI Pro Adapter reads how far it is from the middle
+        // (in steps of 64, so 0 - 255 here) as where the strip is touched, the middle being untouched
+        int32_t position = static_cast<int32_t>(m_calibrated_value >> 8) - 0x80;
+        if (position < 0)
+        {
+            position = -position;
+        }
+        if (position < 5)
+        {
+            return 0;
+        }
+        return position > 0x75 ? 0x75 : static_cast<uint8_t>(position);
+    }
+    return m_calibrated_value >> 9;
+}
+
 void ProKeysAxisMapping::update_hid(uint8_t *buf)
 {
     return update_xinput(buf);
@@ -1946,7 +1967,7 @@ void ProKeysAxisMapping::update_ps3(uint8_t *buf)
         report->pedalConnection = true;
         break;
     case ProKeyboardTouchPad:
-        report->touchPad = m_calibrated_value >> 9;
+        report->touchPad = touch_pad();
         break;
     default:
         break;
@@ -1969,7 +1990,7 @@ void ProKeysAxisMapping::update_xinput(uint8_t *buf)
         report->pedalConnection = true;
         break;
     case ProKeyboardTouchPad:
-        report->touchPad = m_calibrated_value >> 9;
+        report->touchPad = touch_pad();
         break;
     default:
         break;

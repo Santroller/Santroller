@@ -33,6 +33,17 @@ enum InputHardwareType : uint8_t
     InputHw_JoybusButton = 23,
 };
 
+// For a MIDI passthrough: the MIDI slot an input reads, and what it reads from it. status is the message type
+// (note on, control change or pitch bend, on channel 0 - 15), or 0 for a passthrough, which reads everything
+struct MidiSlotRead
+{
+    uint32_t device_id;
+    uint8_t slot_kind;
+    uint8_t status;
+    uint8_t channel;
+    uint8_t number;
+};
+
 class Input
 {
 public:
@@ -115,6 +126,18 @@ public:
     {
         (void)keycode;
         return false;
+    }
+    virtual bool midi_slot_read(MidiSlotRead &read) const
+    {
+        (void)read;
+        return false;
+    }
+    // For a MIDI passthrough, the next message the MIDI device the input reads from sent since the last
+    // call, copied into data (MIDI_RAW_MESSAGE_MAX bytes long). Returns its length, or 0 once there are none.
+    virtual uint8_t next_midi_message(uint8_t *data)
+    {
+        (void)data;
+        return 0;
     }
     virtual void link_device(bool claim_devices) {}
     // The Device::m_serial of what link_device() picked out of the profile's

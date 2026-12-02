@@ -98,6 +98,7 @@ protected:
     {
         gip_fake::reset();
         ConfigManager::instance().set_xbox_one_legacy_adapter(false);
+        ConfigManager::instance().set_xbox_one_legacy_adapter_gamepad(false);
         // ConfigManager is a singleton, so a forced mode would carry over into the next test
         ConfigManager::instance().set_mode_from_profile(false);
     }
@@ -106,6 +107,7 @@ protected:
         dev.reset();
         gip_fake::reset();
         ConfigManager::instance().set_xbox_one_legacy_adapter(false);
+        ConfigManager::instance().set_xbox_one_legacy_adapter_gamepad(false);
         // ConfigManager is a singleton, so a forced mode would carry over into the next test
         ConfigManager::instance().set_mode_from_profile(false);
     }
@@ -326,9 +328,10 @@ TEST_F(XoneDevice, SendsItsMetadata)
         EXPECT_EQ(h.sequence, headers.front().sequence);
 }
 
-TEST_F(XoneDevice, LegacyAdapterAlwaysAdvertisesGamepadAndGuitarSupport)
+TEST_F(XoneDevice, LegacyAdapterAdvertisesGamepadIdsWhenEnabled)
 {
     ConfigManager::instance().set_xbox_one_legacy_adapter(true);
+    ConfigManager::instance().set_xbox_one_legacy_adapter_gamepad(true);
     plug(Gamepad);
     run(600);
     from_console(packet(GIP_DEVICE_DESCRIPTOR, FLAG_SYSTEM, next_seq(), {}));
@@ -356,6 +359,127 @@ TEST_F(XoneDevice, LegacyAdapterAlwaysAdvertisesGamepadAndGuitarSupport)
     const std::string metadata(reassembled.begin(), reassembled.end());
     EXPECT_NE(metadata.find("Windows.Xbox.Input.Gamepad"), std::string::npos);
     EXPECT_NE(metadata.find("Activision.Xbox.Input.GH7"), std::string::npos);
+}
+
+TEST_F(XoneDevice, LegacyAdapterOmitsGamepadIdsByDefault)
+{
+    ConfigManager::instance().set_xbox_one_legacy_adapter(true);
+    plug(RockBandGuitar);
+    run(600);
+    from_console(packet(GIP_DEVICE_DESCRIPTOR, FLAG_SYSTEM, next_seq(), {}));
+    Bytes expected = firmware_table(SOURCE, "xb1_descriptor_legacy_adapter");
+    Bytes reassembled;
+    bool complete = false;
+    for (int round = 0; round < 50 && !complete; ++round)
+    {
+        for (const auto &p : of_type(run(40), GIP_DEVICE_DESCRIPTOR))
+        {
+            Header h = decode(p);
+            if (h.length == 0)
+            {
+                complete = true;
+                break;
+            }
+            Bytes payload = payload_of(p);
+            reassembled.insert(reassembled.end(), payload.begin(), payload.end());
+            if (h.flags & FLAG_ACME)
+                from_console(ack(GIP_DEVICE_DESCRIPTOR, h.sequence, reassembled.size(), expected.size() - reassembled.size()));
+        }
+    }
+    ASSERT_TRUE(complete);
+    EXPECT_EQ(reassembled, expected);
+    const std::string metadata(reassembled.begin(), reassembled.end());
+    EXPECT_EQ(metadata.find("Windows.Xbox.Input.Gamepad"), std::string::npos);
+    EXPECT_NE(metadata.find("MadCatz.Xbox.Module.Brangus"), std::string::npos);
+    EXPECT_NE(metadata.find("Activision.Xbox.Input.GH7"), std::string::npos);
+    EXPECT_NE(metadata.find("Windows.Xbox.Input.NavigationController"), std::string::npos);
+}
+
+TEST_F(XoneDevice, LegacyAdapterWithoutGamepadReportsInstrumentsAndNavigationOutsideRb4)
+{
+    ConfigManager::instance().set_xbox_one_legacy_adapter(true);
+    plug(Gamepad);
+    mapping->bytes = {0x42, 0x01, 0xff, 0x03, 0x00, 0x00, 0xff, 0x7f}; // X + Guide + D-pad Up + trigger/stick.
+    auto guitar = std::make_shared<Profile>();
+    guitar->subtype = RockBandGuitar;
+    auto guitar_mapping = std::make_shared<FakeXboxOneMapping>();
+    guitar_mapping->bytes = {0x10};
+    guitar->mappings.push_back(guitar_mapping);
+    dev->profiles.push_back(guitar);
+
+    run(600);
+    from_console(packet(GIP_SET_STATE, FLAG_SYSTEM, next_seq(), {GIP_STATE_START}));
+    auto sent = run(100);
+    auto infos = of_type(sent, GIP_LEGACY_DEVICE_INFO);
+    ASSERT_EQ(infos.size(), 1u);
+    EXPECT_EQ(payload_of(infos[0])[0], 0);    // Guitar takes WLA slot 0 even after Gamepad.
+    EXPECT_EQ(payload_of(infos[0])[1], 0x01); // Guitar.
+    EXPECT_FALSE(of_type(sent, GIP_VIRTUAL_KEYCODE).empty());
+
+    auto reports = of_type(sent, GIP_INPUT_REPORT);
+    ASSERT_EQ(reports.size(), 2u);
+    bool saw_guitar = false;
+    bool saw_nav = false;
+    for (const auto &report : reports)
+    {
+        auto payload = payload_of(report);
+        ASSERT_EQ(payload.size(), sizeof(GipLegacyWirelessReport_t));
+        if (payload[3] == 0x01)
+        {
+            saw_guitar = true;
+            EXPECT_EQ(payload[0], 0x10);
+            EXPECT_EQ(payload[2], 0);
+        }
+        else
+        {
+            saw_nav = true;
+            // NavigationController: buttons only (bytes 0..1), bytes 2..13 stay zero (device_type == 0).
+            EXPECT_EQ(payload[0], 0x40);
+            EXPECT_EQ(payload[1], 0x01);
+            EXPECT_EQ(Bytes(payload.begin() + 2, payload.end()), Bytes(12, 0));
+        }
+    }
+    EXPECT_TRUE(saw_guitar);
+    EXPECT_TRUE(saw_nav);
+
+    // RB4 device-info request drops gamepad navigation reports until QUIESCE.
+    from_console(packet(GIP_LEGACY_REQUEST_DEVICE_INFO, 0, next_seq()));
+    mapping->bytes = {0x80, 0x02}; // Y + D-pad Down.
+    guitar_mapping->bytes = {0x20};
+    sent = run(100);
+    reports = of_type(sent, GIP_INPUT_REPORT);
+    ASSERT_EQ(reports.size(), 1u);
+    EXPECT_EQ(payload_of(reports[0])[0], 0x20);
+    EXPECT_EQ(payload_of(reports[0])[2], 0);
+    EXPECT_EQ(payload_of(reports[0])[3], 0x01);
+
+    // QUIESCE keeps WLA layout for the guitar and restores gamepad NavigationController buttons.
+    from_console(packet(GIP_SET_STATE, FLAG_SYSTEM, next_seq(), {GIP_STATE_QUIESCE}));
+    sent = run(100);
+    reports = of_type(sent, GIP_INPUT_REPORT);
+    ASSERT_EQ(reports.size(), 2u);
+    saw_guitar = false;
+    saw_nav = false;
+    for (const auto &report : reports)
+    {
+        auto payload = payload_of(report);
+        ASSERT_EQ(payload.size(), sizeof(GipLegacyWirelessReport_t));
+        if (payload[3] == 0x01)
+        {
+            saw_guitar = true;
+            EXPECT_EQ(payload[0], 0x20);
+            EXPECT_EQ(payload[2], 0);
+        }
+        else
+        {
+            saw_nav = true;
+            EXPECT_EQ(payload[0], 0x80);
+            EXPECT_EQ(payload[1], 0x02);
+            EXPECT_EQ(Bytes(payload.begin() + 2, payload.end()), Bytes(12, 0));
+        }
+    }
+    EXPECT_TRUE(saw_guitar);
+    EXPECT_TRUE(saw_nav);
 }
 
 TEST_F(XoneDevice, ForcedModeUsesNativeGuitarIdentityEvenWithWlaEnabledAndMultiplePlayers)
@@ -702,6 +826,7 @@ TEST_F(XoneDevice, LegacyGhlSendsGuidePressAndReleaseWhileFocused)
 TEST_F(XoneDevice, LegacyGhlNavigationMatchesTheStockGuitarLayout)
 {
     ConfigManager::instance().set_xbox_one_legacy_adapter(true);
+    ConfigManager::instance().set_xbox_one_legacy_adapter_gamepad(true);
     plug(LiveGuitar);
     run(600);
     start();
@@ -847,6 +972,26 @@ TEST_F(XoneDevice, LegacyGhlAlwaysStartsWithGamepadNavigation)
     auto navigation = of_type(sent, GIP_INPUT_REPORT);
     ASSERT_EQ(navigation.size(), 1u);
     EXPECT_EQ(payload_of(navigation[0])[0], 0x10);
+    EXPECT_TRUE(of_type(sent, GIP_VIRTUAL_KEYCODE).empty());
+}
+
+TEST_F(XoneDevice, LegacyGhlWithoutGamepadDescriptorSendsNavigationButtonsOnly)
+{
+    ConfigManager::instance().set_xbox_one_legacy_adapter(true);
+    plug(LiveGuitar);
+    run(600);
+    start();
+    mapping->bytes = {0x3f, 0x07, 0x05}; // All frets, Pause, Hero Power, GHTV, up-left.
+    mapping->strum = 0x00;               // Strum would map to leftStickY when gamepad support is enabled.
+    auto sent = run(100);
+    EXPECT_TRUE(of_type(sent, GHL_HID_REPORT).empty());
+    EXPECT_TRUE(of_type(sent, GIP_LEGACY_DEVICE_INFO).empty());
+    auto navigation = of_type(sent, GIP_INPUT_REPORT);
+    ASSERT_EQ(navigation.size(), 1u);
+    Bytes expected(14, 0);
+    expected[0] = 0xfc;
+    expected[1] = 0x05;
+    EXPECT_EQ(payload_of(navigation[0]), expected);
     EXPECT_TRUE(of_type(sent, GIP_VIRTUAL_KEYCODE).empty());
 }
 

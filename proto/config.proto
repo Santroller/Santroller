@@ -436,9 +436,13 @@ message Config {
   // more than one player. Gamepads still work outside of Rock Band 4, and players can come and go without
   // authenticating again. Supports Guitar Hero Live guitars, but not toy portals.
   optional bool xboxOneLegacyAdapter = 10;
-  // WLA gamepad support is unconditional; ignore this retired option in older configs.
+  // WLA gamepad support is opt-in (see xboxOneLegacyAdapterGamepadSupport); ignore this retired option in older configs.
   reserved 11;
   reserved "xboxOneLegacyAdapterGamepad";
+  // Include Windows.Xbox.Input.Gamepad in the Rock Band 4 wireless legacy adapter descriptor so gamepads
+  // get working sticks and triggers outside of Rock Band 4. Defaults to off, as hosts/libraries (such as
+  // Stage Tour) skip WLA enumeration when a device advertises gamepad interfaces.
+  optional bool xboxOneLegacyAdapterGamepadSupport = 12;
 }
 
 message ConfigInfo {

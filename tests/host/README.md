@@ -22,17 +22,20 @@ UBSan by default; pass `-DSANTROLLER_TESTS_SANITIZE=OFF` to turn them off. The o
 - `support/` – shared test helpers, plus fakes for SDK / TinyUSB / BTstack functions. Fakes for an area go
   in `support/<area>/` so areas don't step on each other.
 
-The Xbox One legacy adapter always supports gamepads and uses GH7 output (`0x22`) to select guitar reports
-(`0x21`) for `LiveGuitar` profiles alongside standard navigation (`0x20`) and Guide virtual-key events.
-QUIESCE stops guitar reports while keeping gamepad navigation; Rock Band 4 device-info
-requests select the legacy layout instead. GIP device tests cover these transitions and unchanged-input
+The Xbox One legacy adapter omits `Windows.Xbox.Input.Gamepad` by default (keeping `MadCatz.Xbox.Module.Brangus`,
+`Activision.Xbox.Input.GH7`, and `Windows.Xbox.Input.NavigationController`) so five-fret/pro guitars and drums
+announce device info and report the WLA layout immediately without waiting for Rock Band 4's query, while gamepads
+and `LiveGuitar` still send `NavigationController` buttons (`0x20` bytes 0–1 with bytes 2–13 zeroed) and Guide
+virtual-key events outside of Rock Band 4. GH7 output (`0x22`) selects guitar reports (`0x21`) for `LiveGuitar`
+profiles alongside navigation (`0x20`); QUIESCE stops guitar reports while keeping navigation, and Rock Band 4
+device-info requests exclude non-instruments completely. GIP device tests cover these transitions and unchanged-input
 resends. Guitar reports are polled even without input changes; navigation reports are change-only.
 Only five-fret/pro guitars and drums occupy RB4 legacy slots or send legacy device-info/input reports;
 gamepads, six-fret guitars and other unsupported profiles are excluded before the four-player limit.
-Gamepad navigation and six-fret GH7 reports remain available outside the RB4 legacy layout.
-The navigation layout follows PlasticBand's Xbox One six-fret documentation: White 2/3 and GHTV are
-excluded, and strum uses signed left-stick Y. Older configs' retired gamepad-support option is ignored;
-the adapter always advertises the gamepad-capable descriptor.
+Enabling WLA gamepad support (`xboxOneLegacyAdapterGamepadSupport`) adds `Windows.Xbox.Input.Gamepad` to the
+descriptor so gamepads get working triggers and sticks outside of Rock Band 4 (with six-fret navigation matching
+PlasticBand's stock guitar layout: White 2/3 and GHTV excluded, strum as signed left-stick Y). Older configs'
+retired field 11 option is ignored.
 When Xbox One mode is forced by a profile, it uses the native identity of the first reporting profile,
 even with WLA enabled or several players attached. This lets Fortnite Festival on PC see a standard guitar.
 Forced mode overrides sticky WLA identity; idle WLA retention remains unforced-only.

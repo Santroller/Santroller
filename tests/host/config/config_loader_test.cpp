@@ -423,8 +423,34 @@ TEST_F(ConfigLoaderTest, RetiredGamepadSupportSettingDoesNotChangeTheUsbLayout)
         auto main = encode_config(spec);
         main.insert(main.end(), {0x58, enabled}); // Retired field 11, varint.
         ASSERT_TRUE(store_and_apply(main, {}, ModeXboxOne));
+        EXPECT_FALSE(fake_loader::state.xbox_one_legacy_adapter_gamepad);
         EXPECT_EQ(fake_loader::state.reinitialize_device_stack_calls, 0);
     }
+}
+
+TEST_F(ConfigLoaderTest, EnablingLegacyAdapterGamepadReinitialisesTheDeviceStackWhenChanged)
+{
+    fake_loader::state.requested_mode = ModeXboxOne;
+    ConfigSpec spec;
+    spec.xbox_one_legacy_adapter = true;
+    spec.xbox_one_legacy_adapter_gamepad_support = true;
+
+    // Initial load applies the setting without forcing a second reinit.
+    ASSERT_TRUE(store_and_apply(encode_config(spec), {}, ModeXboxOne));
+    EXPECT_TRUE(fake_loader::state.xbox_one_legacy_adapter_gamepad);
+    EXPECT_EQ(fake_loader::state.reinitialize_device_stack_calls, 0);
+
+    // Reloading with the same value does not reinitialise the USB stack.
+    fake_loader::state.loaded_any = true;
+    ASSERT_TRUE(store_and_apply(encode_config(spec), {}, ModeXboxOne));
+    EXPECT_TRUE(fake_loader::state.xbox_one_legacy_adapter_gamepad);
+    EXPECT_EQ(fake_loader::state.reinitialize_device_stack_calls, 0);
+
+    // Turning gamepad support back off changes the WLA descriptor, so the stack reinitialises.
+    spec.xbox_one_legacy_adapter_gamepad_support = false;
+    ASSERT_TRUE(store_and_apply(encode_config(spec), {}, ModeXboxOne));
+    EXPECT_FALSE(fake_loader::state.xbox_one_legacy_adapter_gamepad);
+    EXPECT_EQ(fake_loader::state.reinitialize_device_stack_calls, 1);
 }
 
 TEST_F(ConfigLoaderTest, ForcedModeDoesNotRetainAnIdleLegacyAdapter)

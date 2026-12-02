@@ -76,6 +76,32 @@ static GipLegacyWirelessDeviceType get_legacy_wireless_device_type(SubType subty
 const uint8_t announce_legacy_adapter[] = {
     0x7e, 0xed, 0x81, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x38, 0x07, 0x64, 0x41,
     0x01, 0x00, 0x00, 0x00, 0x6f, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00};
+// Without Windows.Xbox.Input.Gamepad, as the adapter has. 7A34CE77-7DE2-45C6-8CA4-0042C08BD94A opts out of
+// Windows authenticating it, which nothing could answer without an Xbox One controller to pass it through
+const uint8_t xb1_descriptor_legacy_adapter[] = {
+    0x10, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x70, 0x01,
+    0xEC, 0x00, 0x16, 0x00, 0x1B, 0x00, 0x1C, 0x00, 0x23, 0x00, 0x29, 0x00, 0x8B, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x06, 0x01, 0x02, 0x03,
+    0x04, 0x06, 0x07, 0x05, 0x01, 0x04, 0x05, 0x06, 0x0A, 0x03, 0x1B, 0x00, 0x4D, 0x61, 0x64, 0x43,
+    0x61, 0x74, 0x7A, 0x2E, 0x58, 0x62, 0x6F, 0x78, 0x2E, 0x4D, 0x6F, 0x64, 0x75, 0x6C, 0x65, 0x2E,
+    0x42, 0x72, 0x61, 0x6E, 0x67, 0x75, 0x73, 0x19, 0x00, 0x41, 0x63, 0x74, 0x69, 0x76, 0x69, 0x73,
+    0x69, 0x6F, 0x6E, 0x2E, 0x58, 0x62, 0x6F, 0x78, 0x2E, 0x49, 0x6E, 0x70, 0x75, 0x74, 0x2E, 0x47,
+    0x48, 0x37, 0x27, 0x00, 0x57, 0x69, 0x6E, 0x64, 0x6F, 0x77, 0x73, 0x2E, 0x58, 0x62, 0x6F, 0x78,
+    0x2E, 0x49, 0x6E, 0x70, 0x75, 0x74, 0x2E, 0x4E, 0x61, 0x76, 0x69, 0x67, 0x61, 0x74, 0x69, 0x6F,
+    0x6E, 0x43, 0x6F, 0x6E, 0x74, 0x72, 0x6F, 0x6C, 0x6C, 0x65, 0x72, 0x06, 0x0F, 0x9D, 0x25, 0xAF,
+    0xB0, 0x76, 0xDB, 0x4C, 0xBF, 0xD1, 0xCE, 0xA8, 0xC0, 0xA8, 0xF5, 0xEE, 0xD9, 0xFD, 0x12, 0xFD,
+    0x73, 0x8E, 0xC7, 0x47, 0xA2, 0x31, 0x96, 0x26, 0x8C, 0x38, 0x00, 0x9A, 0xE7, 0x1F, 0xF3, 0xB8,
+    0x86, 0x73, 0xE9, 0x40, 0xA9, 0xF8, 0x2F, 0x21, 0x26, 0x3A, 0xCF, 0xB7, 0x56, 0xFF, 0x76, 0x97,
+    0xFD, 0x9B, 0x81, 0x45, 0xAD, 0x45, 0xB6, 0x45, 0xBB, 0xA5, 0x26, 0xD6, 0x77, 0xCE, 0x34, 0x7A,
+    0xE2, 0x7D, 0xC6, 0x45, 0x8C, 0xA4, 0x00, 0x42, 0xC0, 0x8B, 0xD9, 0x4A, 0xFE, 0xD2, 0xDD, 0xEC,
+    0x87, 0xD3, 0x94, 0x42, 0xBD, 0x96, 0x1A, 0x71, 0x2E, 0x3D, 0xC7, 0x7D, 0x05, 0x17, 0x00, 0x20,
+    0x36, 0x00, 0x01, 0x00, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x17, 0x00, 0x21, 0x20, 0x00, 0x01, 0x00, 0x1C, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x17, 0x00, 0x22, 0x02, 0x01,
+    0x01, 0x00, 0x1C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x17, 0x00, 0x23, 0x05, 0x00, 0x01, 0x00, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x17, 0x00, 0x24, 0x04, 0x00, 0x01, 0x00,
+    0x0C, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 // With Windows.Xbox.Input.Gamepad as well, so the sticks and triggers work outside of Rock Band 4. The report
 // swaps between the gamepad and legacy adapter layouts, see legacy_game_active
 const uint8_t xb1_descriptor_legacy_adapter_gamepad[] = {
@@ -402,11 +428,17 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
 
             const uint8_t *xboxOneDescriptor = nullptr;
             uint16_t len = 0;
-            if (is_legacy_adapter())
+            if (is_legacy_adapter() && legacy_gamepad())
             {
                 xboxOneDescriptor = xb1_descriptor_legacy_adapter_gamepad;
                 len = sizeof(xb1_descriptor_legacy_adapter_gamepad);
                 printf("Using legacy adapter descriptor with gamepad\n");
+            }
+            else if (is_legacy_adapter())
+            {
+                xboxOneDescriptor = xb1_descriptor_legacy_adapter;
+                len = sizeof(xb1_descriptor_legacy_adapter);
+                printf("Using legacy adapter descriptor\n");
             }
             else
             {
@@ -503,7 +535,7 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
                 // An app started or exited
                 wheel_capabilities_due = subtype == Wheel;
                 wheel_app_event_time = to_ms_since_boot(get_absolute_time());
-                // Return to standard gamepad navigation when a game loses focus.
+                // Only matters with the gamepad descriptor, see legacy_wla_layout
                 legacy_game_active = false;
                 legacy_ghl_active = false;
                 legacy_ghl_report_valid = false;
@@ -595,6 +627,10 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
             {
                 legacy_ghl_report_valid = false;
                 legacy_ghl_navigation_pending = false;
+            }
+            if (legacy_game_active)
+            {
+                memset(legacy_report_valid, 0, sizeof(legacy_report_valid));
             }
             legacy_ghl_active = true;
             legacy_game_active = false;
@@ -749,6 +785,11 @@ void XboxOneGamepadDevice::process_auth_device_connection(uint32_t now)
     printf("Xbox One auth device connected; scheduling USB re-enumeration\r\n");
     config_mgr.request_device_stack_reinit();
     config_mgr.schedule_reinit(now);
+}
+
+bool XboxOneGamepadDevice::legacy_gamepad() const
+{
+    return ConfigManager::instance().xbox_one_legacy_adapter_gamepad();
 }
 
 size_t XboxOneGamepadDevice::players(Profile **out, size_t max, bool instruments_only) const
@@ -986,7 +1027,7 @@ void XboxOneGamepadDevice::process(bool full_poll, bool send_events)
     if (is_legacy_adapter())
     {
         Profile *legacy_players[MAX_LEGACY_PLAYERS];
-        // Rock Band 4 asks for device info and disconnects whenever it gains focus, so
+        // With the gamepad descriptor, Rock Band 4 asks for device info and disconnects whenever it gains focus, so
         // they would otherwise only reach whatever else does have focus, eg Guitar Hero Live
         bool wla_layout = legacy_wla_layout();
         size_t count = wla_layout ? players(legacy_players, MAX_LEGACY_PLAYERS, true) : 0;
@@ -1250,6 +1291,48 @@ void XboxOneGamepadDevice::send_legacy_disconnection(uint8_t user_index)
     printf("Sent legacy disconnection for user_index %d\n", user_index);
 }
 
+bool XboxOneGamepadDevice::send_legacy_ghl_report(uint8_t (&profile_buf)[sizeof(XboxOneRockBandGuitar_Data_t)], uint8_t &counter, bool ghl_navigation)
+{
+    static_assert(sizeof(XboxOneGHLGuitar_Data_t) <= sizeof(profile_buf));
+    auto &guitar = reinterpret_cast<XboxOneGHLGuitar_Data_t *>(profile_buf)->report;
+    const bool up = guitar.dpadUp && !guitar.dpadDown;
+    const bool down = guitar.dpadDown && !guitar.dpadUp;
+    const bool left = guitar.dpadLeft && !guitar.dpadRight;
+    const bool right = guitar.dpadRight && !guitar.dpadLeft;
+    profile_buf[2] = up      ? (right ? 1 : left ? 7
+                                                 : 0)
+                     : down  ? (right ? 3 : left ? 5
+                                                 : 4)
+                     : right ? 2
+                     : left  ? 6
+                             : 0x0f;
+    guitar.tilt2 = guitar.tilt == 0 ? 0x00 : guitar.tilt >= 0xff ? 0xff
+                                                                 : 0x80;
+    guitar.unused4[0] = guitar.tilt2 == 0x80 ? 0x180 : 0x200;
+    guitar.unused4[1] = 0x200;
+    guitar.unused4[2] = 0x200;
+    if (!report_queue_count && (!ghl_navigation || !legacy_ghl_navigation_pending))
+    {
+        outgoingXGIP.reset();
+        outgoingXGIP.setAttributes(GHL_HID_REPORT, counter, 0, 0, 0);
+        outgoingXGIP.setData(profile_buf, sizeof(XboxOneGHLGuitar_Data_t));
+        uint8_t *packet = outgoingXGIP.generatePacket();
+        if (send_xbone_usb(packet, outgoingXGIP.getPacketLength()))
+        {
+            xone_debug.ghl_input_sent++;
+            memcpy(legacy_ghl_last_report, profile_buf, sizeof(legacy_ghl_last_report));
+            legacy_ghl_report_valid = true;
+            counter++;
+            if (counter == 0)
+                counter = 1;
+            // Give navigation the next available transfer even if guitar inputs keep changing.
+            legacy_ghl_navigation_pending = ghl_navigation;
+            return true;
+        }
+    }
+    return false;
+}
+
 void XboxOneGamepadDevice::process_legacy_adapter(bool full_poll, bool send_events)
 {
     uint32_t now = to_ms_since_boot(get_absolute_time());
@@ -1269,11 +1352,44 @@ void XboxOneGamepadDevice::process_legacy_adapter(bool full_poll, bool send_even
         return;
     }
 
+    const bool wla_layout = legacy_wla_layout();
+    const bool gamepad_enabled = legacy_gamepad();
+    Profile *legacy_players[MAX_LEGACY_PLAYERS];
+    size_t num_profiles = 0;
+    if (legacy_game_active)
+    {
+        num_profiles = players(legacy_players, MAX_LEGACY_PLAYERS, true);
+    }
+    else if (!gamepad_enabled)
+    {
+        // Keep RB4 instruments at slots 0..count-1 matching GIP_LEGACY_DEVICE_INFO, while still polling
+        // gamepads / LiveGuitar for NavigationController input outside of Rock Band 4.
+        num_profiles = players(legacy_players, MAX_LEGACY_PLAYERS, true);
+        for (const auto &profile : profiles)
+        {
+            if (num_profiles < MAX_LEGACY_PLAYERS && !profile->xbox_one_auth_held &&
+                !is_guitar_subtype(profile->subtype) && !is_drum_subtype(profile->subtype))
+            {
+                legacy_players[num_profiles++] = profile.get();
+            }
+        }
+    }
+    else
+    {
+        num_profiles = players(legacy_players, MAX_LEGACY_PLAYERS, false);
+    }
     for (const auto &profile : profiles)
     {
-        const bool excluded_from_rb4 = legacy_wla_layout() &&
-                                       !is_guitar_subtype(profile->subtype) && !is_drum_subtype(profile->subtype);
-        if (profile->xbox_one_auth_held || excluded_from_rb4)
+        bool active = false;
+        for (size_t i = 0; i < num_profiles; i++)
+        {
+            if (legacy_players[i] == profile.get())
+            {
+                active = true;
+                break;
+            }
+        }
+        if (!active)
         {
             if (!profile->xbox_one_auth_held)
             {
@@ -1288,8 +1404,6 @@ void XboxOneGamepadDevice::process_legacy_adapter(bool full_poll, bool send_even
             }
         }
     }
-    Profile *legacy_players[MAX_LEGACY_PLAYERS];
-    size_t num_profiles = players(legacy_players, MAX_LEGACY_PLAYERS, legacy_wla_layout());
     if (num_profiles == 0)
     {
         return;
@@ -1303,7 +1417,8 @@ void XboxOneGamepadDevice::process_legacy_adapter(bool full_poll, bool send_even
         size_t i = (legacy_poll_start_player + p) % num_profiles;
         Profile *profile = legacy_players[i];
         bool is_drums = is_drum_subtype(profile->subtype);
-        bool is_gamepad = !is_drums && !is_guitar_subtype(profile->subtype);
+        bool is_wla_instrument = is_drums || is_guitar_subtype(profile->subtype);
+        bool is_gamepad = !is_wla_instrument;
         bool ghl_navigation = profile->subtype == LiveGuitar;
 
         // Buffer to accumulate mapping outputs for this profile
@@ -1341,42 +1456,7 @@ void XboxOneGamepadDevice::process_legacy_adapter(bool full_poll, bool send_even
 
         if (ghl_navigation && legacy_ghl_active)
         {
-            static_assert(sizeof(XboxOneGHLGuitar_Data_t) <= sizeof(profile_buf));
-            auto &guitar = reinterpret_cast<XboxOneGHLGuitar_Data_t *>(profile_buf)->report;
-            const bool up = guitar.dpadUp && !guitar.dpadDown;
-            const bool down = guitar.dpadDown && !guitar.dpadUp;
-            const bool left = guitar.dpadLeft && !guitar.dpadRight;
-            const bool right = guitar.dpadRight && !guitar.dpadLeft;
-            profile_buf[2] = up      ? (right ? 1 : left ? 7
-                                                         : 0)
-                             : down  ? (right ? 3 : left ? 5
-                                                         : 4)
-                             : right ? 2
-                             : left  ? 6
-                                     : 0x0f;
-            guitar.tilt2 = guitar.tilt == 0 ? 0x00 : guitar.tilt >= 0xff ? 0xff
-                                                                         : 0x80;
-            guitar.unused4[0] = guitar.tilt2 == 0x80 ? 0x180 : 0x200;
-            guitar.unused4[1] = 0x200;
-            guitar.unused4[2] = 0x200;
-            if (!report_queue_count && !legacy_ghl_navigation_pending)
-            {
-                outgoingXGIP.reset();
-                outgoingXGIP.setAttributes(GHL_HID_REPORT, legacy_report_counter[i], 0, 0, 0);
-                outgoingXGIP.setData(profile_buf, sizeof(XboxOneGHLGuitar_Data_t));
-                uint8_t *packet = outgoingXGIP.generatePacket();
-                if (send_xbone_usb(packet, outgoingXGIP.getPacketLength()))
-                {
-                    xone_debug.ghl_input_sent++;
-                    memcpy(legacy_ghl_last_report, profile_buf, sizeof(legacy_ghl_last_report));
-                    legacy_ghl_report_valid = true;
-                    legacy_report_counter[i]++;
-                    if (legacy_report_counter[i] == 0)
-                        legacy_report_counter[i] = 1;
-                    // Give navigation the next available transfer even if guitar inputs keep changing.
-                    legacy_ghl_navigation_pending = true;
-                }
-            }
+            send_legacy_ghl_report(profile_buf, legacy_report_counter[i], true);
         }
 
         if (ghl_navigation)
@@ -1430,18 +1510,7 @@ void XboxOneGamepadDevice::process_legacy_adapter(bool full_poll, bool send_even
         uint16_t buttons = *(uint16_t *)profile_buf;
         legacy_report.buttons = buttons;
 
-        if (!legacy_wla_layout())
-        {
-            // Outside of RB4 the report is read by Windows.Xbox.Input.Gamepad, which shares only the buttons
-            // with the legacy layout. Instruments just send their buttons, their axes would otherwise land on
-            // the triggers and sticks
-            static_assert(sizeof(legacy_report) == offsetof(XboxOneGamepad_Data_t, consoleFunctions));
-            if (is_gamepad || ghl_navigation)
-            {
-                memcpy(&legacy_report, profile_buf, sizeof(legacy_report));
-            }
-        }
-        else
+        if (wla_layout && is_wla_instrument)
         {
             legacy_report.user_index = (uint8_t)i;
             legacy_report.device_type = static_cast<uint8_t>(get_legacy_wireless_device_type(profile->subtype));
@@ -1453,6 +1522,14 @@ void XboxOneGamepadDevice::process_legacy_adapter(bool full_poll, bool send_even
             {
                 memcpy(legacy_report.guitar_data, profile_buf, sizeof(legacy_report.guitar_data));
             }
+        }
+        else if (!wla_layout && gamepad_enabled && (is_gamepad || ghl_navigation))
+        {
+            // Outside of RB4 with Windows.Xbox.Input.Gamepad, copy triggers and sticks too. Without the
+            // gamepad descriptor, non-instruments send buttons only for Windows.Xbox.Input.NavigationController,
+            // keeping bytes 2..13 zero so device_type stays 0.
+            static_assert(sizeof(legacy_report) == offsetof(XboxOneGamepad_Data_t, consoleFunctions));
+            memcpy(&legacy_report, profile_buf, sizeof(legacy_report));
         }
 
         // Send report if inputs changed. Device info and disconnects are queued, and input mustn't overtake them,

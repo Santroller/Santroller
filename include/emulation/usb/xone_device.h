@@ -108,13 +108,15 @@ private:
     bool legacy_guide_pressed[MAX_LEGACY_PLAYERS] = {};
     size_t legacy_poll_start_player = 0;
     // RB4 requests device info whenever it gains focus, and the console quiesces devices whenever focus changes.
-    // The input report uses the legacy adapter layout while it is set and the standard
+    // With the gamepad descriptor, the input report uses the legacy adapter layout while it is set and the standard
     // gamepad layout otherwise
     bool legacy_game_active = false;
     // GH7 output selects guitar input until QUIESCE returns the adapter to gamepad navigation.
     bool legacy_ghl_active = false;
+    // The descriptor has Windows.Xbox.Input.Gamepad (Config.xboxOneLegacyAdapterGamepadSupport)
+    bool legacy_gamepad() const;
     // Input uses the legacy adapter layout, and device info and disconnects are sent
-    bool legacy_wla_layout() const { return !legacy_ghl_active && legacy_game_active; }
+    bool legacy_wla_layout() const { return !legacy_ghl_active && (legacy_game_active || !legacy_gamepad()); }
     static constexpr uint32_t LEGACY_INFO_REQUEST_INTERVAL = 100;
     bool legacy_info_requested = false;
     uint32_t legacy_info_request_time = 0;
@@ -125,6 +127,7 @@ private:
 
     void send_legacy_device_info(uint8_t user_index, GipLegacyWirelessDeviceType dev_type);
     void send_legacy_disconnection(uint8_t user_index);
+    bool send_legacy_ghl_report(uint8_t (&profile_buf)[sizeof(XboxOneRockBandGuitar_Data_t)], uint8_t &counter, bool ghl_navigation);
     void process_legacy_adapter(bool full_poll, bool send_events);
     void process_auth_device_connection(uint32_t now);
     // Wheels answer the console's capability query, and send their capabilities unasked once a little

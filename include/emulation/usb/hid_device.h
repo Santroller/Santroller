@@ -11,6 +11,19 @@
 
 #include "tusb.h"
 
+// TUD_HID_INOUT_DESCRIPTOR with the IN endpoint first, as real controllers have it. Some hosts take the first
+// endpoint as the IN one: GHL's own PS3 driver never configures the dongle otherwise.
+#define TUD_HID_INOUT_DESCRIPTOR_IN_FIRST(_itfnum, _stridx, _boot_protocol, _report_desc_len, _epout, _epin, _epsize, _ep_interval) \
+    /* Interface */                                                                                                            \
+    9, TUSB_DESC_INTERFACE, _itfnum, 0, 2, TUSB_CLASS_HID,                                                                     \
+        (uint8_t)((_boot_protocol != HID_ITF_PROTOCOL_NONE) ? (uint8_t)HID_SUBCLASS_BOOT : 0u), _boot_protocol, _stridx,       \
+        /* HID descriptor */                                                                                                   \
+        9, HID_DESC_TYPE_HID, U16_TO_U8S_LE(0x0111), 0, 1, HID_DESC_TYPE_REPORT, U16_TO_U8S_LE(_report_desc_len),              \
+        /* Endpoint In */                                                                                                      \
+        7, TUSB_DESC_ENDPOINT, _epin, TUSB_XFER_INTERRUPT, U16_TO_U8S_LE(_epsize), _ep_interval,                               \
+        /* Endpoint Out */                                                                                                     \
+        7, TUSB_DESC_ENDPOINT, _epout, TUSB_XFER_INTERRUPT, U16_TO_U8S_LE(_epsize), _ep_interval
+
 //--------------------------------------------------------------------+
 // Class Driver Default Configure & Validation
 //--------------------------------------------------------------------+

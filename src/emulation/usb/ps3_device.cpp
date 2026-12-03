@@ -493,28 +493,14 @@ size_t PS3GamepadDevice::compatible_section_descriptor(uint8_t *dest, size_t rem
 
 size_t PS3GamepadDevice::config_descriptor(uint8_t *dest, size_t remaining)
 {
-    if (subtype == Wheel)
-    {
-        uint8_t desc[] = {TUD_HID_INOUT_DESCRIPTOR(interface_id, 0, HID_ITF_PROTOCOL_NONE, sizeof(desc_hid_report_g27), m_epout, m_epin, CFG_TUD_HID_EP_BUFSIZE, 1)};
-        assert(sizeof(desc) <= remaining);
-        memcpy(dest, desc, sizeof(desc));
-        return sizeof(desc);
-    }
-    if (uses_ps3_gamepad_report(subtype))
-    {
-
-        uint8_t desc[] = {TUD_HID_INOUT_DESCRIPTOR(interface_id, 0, HID_ITF_PROTOCOL_NONE, sizeof(desc_hid_report_ps3_gamepad), m_epout, m_epin, CFG_TUD_HID_EP_BUFSIZE, 1)};
-        assert(sizeof(desc) <= remaining);
-        memcpy(dest, desc, sizeof(desc));
-        return sizeof(desc);
-    }
-    else
-    {
-        uint8_t desc[] = {TUD_HID_INOUT_DESCRIPTOR(interface_id, m_strid, HID_ITF_PROTOCOL_NONE, sizeof(desc_hid_report_ps3_thirdparty), m_epout, m_epin, CFG_TUD_HID_EP_BUFSIZE, 1)};
-        assert(sizeof(desc) <= remaining);
-        memcpy(dest, desc, sizeof(desc));
-        return sizeof(desc);
-    }
+    // IN endpoint first, as on the real controllers: games that claim a device with their own driver rather than the
+    // PS3's (GHL does) may only configure it that way. The wheel and DS3 layouts have no interface string.
+    const bool gamepad_report = subtype == Wheel || uses_ps3_gamepad_report(subtype);
+    uint8_t desc[] = {TUD_HID_INOUT_DESCRIPTOR_IN_FIRST(interface_id, (uint8_t)(gamepad_report ? 0 : m_strid), HID_ITF_PROTOCOL_NONE,
+                                                        report_desc_len(), m_epout, m_epin, CFG_TUD_HID_EP_BUFSIZE, 1)};
+    assert(sizeof(desc) <= remaining);
+    memcpy(dest, desc, sizeof(desc));
+    return sizeof(desc);
 }
 
 size_t PS3GamepadDevice::device_name(uint8_t idx, char *desc)

@@ -219,6 +219,7 @@ private:
     volatile bool m_transfer_done = false;
     volatile bool m_transfer_ok = false;
     bool m_last_failed = false;
+    uint8_t m_fail_streak = 0;
     bool m_config_dirty = false;
     // Some slot lost its last user, see unregister_input
     bool m_prune_inputs = false;

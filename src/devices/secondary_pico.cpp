@@ -338,6 +338,10 @@ void SecondaryPicoDevice::transfer_failed(Transfer transfer)
 {
     m_last_failed = true;
     m_last_poll = millis();
+    // It NACKs while it reboots, which can be over before the disconnect timeout, and it comes back
+    // without its config. A run of failures like that has its version checked again, which sends it
+    if (m_fail_streak < 255 && ++m_fail_streak == 20)
+        m_version_checked = false;
     // Config and OTA steps are retried as they were never marked done
     if (transfer == Transfer::Config)
         m_config_dirty = true;
@@ -377,6 +381,7 @@ void SecondaryPicoDevice::transfer_failed(Transfer transfer)
 void SecondaryPicoDevice::transfer_succeeded(Transfer transfer)
 {
     m_last_failed = false;
+    m_fail_streak = 0;
     m_last_recv = millis();
     if (!m_connected)
     {

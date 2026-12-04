@@ -149,7 +149,8 @@ bool AuthBroker::has_auth_source(ConsoleMode mode) const
 
 uint32_t AuthBroker::auth_source_modes() const
 {
-    return has_auth_source(ModePs4) ? (1u << ModePs4) : 0;
+    // An Xbox One controller signs through its handler (see the secondary pico's Xbox One relay)
+    return (has_auth_source(ModePs4) ? (1u << ModePs4) : 0) | (has_handler(ModeXboxOne) ? (1u << ModeXboxOne) : 0);
 }
 
 void AuthBroker::task()

@@ -52,6 +52,17 @@
 #define SECONDARY_PICO_AUTH_OK 2
 #define SECONDARY_PICO_AUTH_FAILED 3
 
+// Xbox One auth messages are passed through whole, in pieces. To the secondary:
+// [cmd, GIP header (4), total length (2), offset (2), data...]. From it, written [cmd, done id, offset (2)]
+// and read [id, GIP header (4), total length (2), data...], id 0 when there's nothing, and done id the
+// last one taken whole. Keep in sync with lib/secondary_pico/secondary_pico.cpp
+#define SLAVE_CMD_XB1_AUTH_TO 0x06
+#define SLAVE_CMD_XB1_AUTH_FROM 0x07
+#define SECONDARY_PICO_XB1_PIECE 240
+#define SECONDARY_PICO_XB1_TO_HEADER 9
+#define SECONDARY_PICO_XB1_FROM_HEADER 7
+#define SECONDARY_PICO_XB1_MAX 1024
+
 class SecondaryPicoDevice;
 
 // Something plugged into a secondary pico that signs console auth challenges, reached over I2C
@@ -89,7 +100,8 @@ class SecondaryPicoDevice : public Device, public I2CDMAInterface
 {
 public:
     SecondaryPicoDevice(proto_PeripheralDevice device, uint16_t id);
-    ~SecondaryPicoDevice() {}
+    // The Xbox One auth handler points back at this
+    ~SecondaryPicoDevice() { set_auth_modes(0); }
 
     void begin();
     void end(bool full);
@@ -139,6 +151,8 @@ private:
         Host,
         AuthRequest,
         AuthResult,
+        Xb1To,
+        Xb1From,
     };
     enum class OtaStage : uint8_t
     {
@@ -168,6 +182,10 @@ private:
     void finish_auth(bool ok);
     // The modes the secondary pico can sign for changed (1 << ConsoleMode)
     void set_auth_modes(uint32_t modes);
+    // Sends the next piece of the Xbox One auth message for the secondary, or asks it for what its
+    // controller answered while the console is authenticating
+    bool xb1_step(uint32_t now);
+    void xb1_received();
 
     I2CMasterInterface interface;
     proto_PeripheralDevice m_device;
@@ -230,4 +248,21 @@ private:
     uint8_t m_auth_tx[SECONDARY_PICO_AUTH_REQUEST_HEADER + ::AuthRequest::MAX_LEN];
     uint8_t m_auth_cmd[1] = {SLAVE_CMD_AUTH_RESULT};
     uint8_t m_auth_rx[SECONDARY_PICO_AUTH_RESULT_HEADER + ::AuthRequest::MAX_LEN];
+
+    // Xbox One auth passed through to a controller on the secondary pico
+    bool m_xb1_registered = false;
+    uint16_t m_xb1_tx_len = 0;
+    uint16_t m_xb1_tx_off = 0;
+    bool m_xb1_tx_pending = false;
+    uint8_t m_xb1_tx_hdr[4];
+    uint8_t m_xb1_tx_data[SECONDARY_PICO_XB1_MAX];
+    uint8_t m_xb1_tx[SECONDARY_PICO_XB1_TO_HEADER + SECONDARY_PICO_XB1_PIECE];
+    uint32_t m_xb1_active = 0;
+    uint32_t m_xb1_last_poll = 0;
+    uint8_t m_xb1_cmd[4];
+    uint8_t m_xb1_rx[SECONDARY_PICO_XB1_FROM_HEADER + SECONDARY_PICO_XB1_PIECE];
+    uint8_t m_xb1_rx_id = 0;
+    uint8_t m_xb1_done = 0;
+    uint16_t m_xb1_rx_off = 0;
+    uint8_t m_xb1_rx_data[SECONDARY_PICO_XB1_MAX];
 };

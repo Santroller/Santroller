@@ -9,6 +9,7 @@
 #include <mbedtls/sha256.h>
 #include <mbedtls/version.h>
 #include "usb/auth_broker.h"
+#include "xgip_protocol.h"
 
 // Each slot's input, already encoded
 static bool encode_inputs_callback(pb_ostream_t *stream, const pb_field_t *field, void *const *arg)
@@ -402,6 +403,13 @@ void SecondaryPicoDevice::transfer_succeeded(Transfer transfer)
     case Transfer::AuthResult:
         auth_result_received();
         break;
+    case Transfer::Xb1To:
+        m_xb1_tx_off += SECONDARY_PICO_XB1_PIECE;
+        m_xb1_tx_pending = m_xb1_tx_off < m_xb1_tx_len;
+        break;
+    case Transfer::Xb1From:
+        xb1_received();
+        break;
     case Transfer::OtaBegin:
         m_ota_stage = OtaStage::Chunks;
         break;
@@ -432,6 +440,14 @@ void SecondaryPicoDevice::transfer_succeeded(Transfer transfer)
 
 void SecondaryPicoDevice::version_received()
 {
+    // Right after it boots it can answer before it's ready (ff 00 00...), which would look like a
+    // different version and start an update for nothing, so anything but a hash is asked again
+    for (uint8_t i = 0; i < SECONDARY_PICO_VERSION_HASH_SIZE; i++)
+    {
+        uint8_t const c = m_version_rx_buf[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c == 0 && i > 0)))
+            return;
+    }
     m_version_checked = true;
     static const char main_ver[] = GIT_HASH;
     bool mismatch = memcmp(m_version_rx_buf, main_ver, std::min<size_t>(SECONDARY_PICO_VERSION_HASH_SIZE, strlen(main_ver))) != 0;
@@ -718,7 +734,7 @@ void SecondaryPicoDevice::update(bool full_poll, bool send_events)
     }
 
     // A console is waiting on this, so it goes before anything else
-    if (auth_step(now))
+    if (auth_step(now) || xb1_step(now))
         return;
 
     if (m_version_checked && m_config_dirty)
@@ -734,6 +750,7 @@ void SecondaryPicoDevice::update(bool full_poll, bool send_events)
     if (!m_version_checked)
     {
         m_version_cmd_buf[0] = SLAVE_CMD_GET_VERSION;
+        memset(m_version_rx_buf, 0, sizeof(m_version_rx_buf));
         start_transfer(Transfer::Version, m_version_cmd_buf, 1, m_version_rx_buf, SECONDARY_PICO_VERSION_SIZE);
         return;
     }
@@ -812,6 +829,93 @@ void SecondaryPicoDevice::set_auth_modes(uint32_t modes)
         m_ps4_auth_source->fail_all();
         m_ps4_auth_source.reset();
     }
+    // An Xbox One controller there signs for the console here, as if it was on this pico's USB host
+    bool const xb1 = modes & (1u << ModeXboxOne);
+    if (xb1 && !m_xb1_registered && !auth_broker.has_handler(ModeXboxOne))
+    {
+        auth_broker.register_handler(ModeXboxOne, [this](XGIPProtocol *packet) {
+            uint16_t const len = std::min<uint16_t>(packet->getDataLength(), SECONDARY_PICO_XB1_MAX);
+            memcpy(m_xb1_tx_hdr, &packet->getHeader(), sizeof(m_xb1_tx_hdr));
+            memcpy(m_xb1_tx_data, packet->getData(), len);
+            m_xb1_tx_len = len;
+            m_xb1_tx_off = 0;
+            m_xb1_tx_pending = true;
+            m_xb1_active = millis();
+        });
+        m_xb1_registered = true;
+    }
+    else if (!xb1 && m_xb1_registered)
+    {
+        auth_broker.unregister_handler(ModeXboxOne);
+        m_xb1_registered = false;
+        m_xb1_tx_pending = false;
+        // Its ids start again when it comes back
+        m_xb1_done = 0;
+        m_xb1_rx_id = 0;
+        m_xb1_rx_off = 0;
+    }
+}
+
+// What came back from the secondary, built here for the emulated controller to send on
+static XGIPProtocol s_xb1_packet;
+
+bool SecondaryPicoDevice::xb1_step(uint32_t now)
+{
+    if (!m_xb1_registered || !m_connected)
+        return false;
+    if (m_xb1_tx_pending)
+    {
+        uint16_t const piece = std::min<uint16_t>(m_xb1_tx_len - m_xb1_tx_off, SECONDARY_PICO_XB1_PIECE);
+        m_xb1_tx[0] = SLAVE_CMD_XB1_AUTH_TO;
+        memcpy(m_xb1_tx + 1, m_xb1_tx_hdr, 4);
+        memcpy(m_xb1_tx + 5, &m_xb1_tx_len, 2);
+        memcpy(m_xb1_tx + 7, &m_xb1_tx_off, 2);
+        memcpy(m_xb1_tx + SECONDARY_PICO_XB1_TO_HEADER, m_xb1_tx_data + m_xb1_tx_off, piece);
+        return start_transfer(Transfer::Xb1To, m_xb1_tx, SECONDARY_PICO_XB1_TO_HEADER + piece, nullptr, 0);
+    }
+    // The controller only answers the console, so it's only asked while the console is talking to it
+    if (now - m_xb1_active > 5000 || now - m_xb1_last_poll < 2)
+        return false;
+    m_xb1_last_poll = now;
+    m_xb1_cmd[0] = SLAVE_CMD_XB1_AUTH_FROM;
+    m_xb1_cmd[1] = m_xb1_done;
+    memcpy(m_xb1_cmd + 2, &m_xb1_rx_off, 2);
+    memset(m_xb1_rx, 0, sizeof(m_xb1_rx));
+    return start_transfer(Transfer::Xb1From, m_xb1_cmd, sizeof(m_xb1_cmd), m_xb1_rx, sizeof(m_xb1_rx));
+}
+
+void SecondaryPicoDevice::xb1_received()
+{
+    uint8_t const id = m_xb1_rx[0];
+    if (!id || id == m_xb1_done)
+        return;
+    if (id != m_xb1_rx_id)
+    {
+        // A new message, which is only taken from its start
+        m_xb1_rx_id = id;
+        bool const from_start = m_xb1_rx_off == 0;
+        m_xb1_rx_off = 0;
+        if (!from_start)
+            return;
+    }
+    uint16_t total;
+    memcpy(&total, m_xb1_rx + 5, 2);
+    total = std::min<uint16_t>(total, SECONDARY_PICO_XB1_MAX);
+    uint16_t const piece = std::min<uint16_t>(total - m_xb1_rx_off, SECONDARY_PICO_XB1_PIECE);
+    memcpy(m_xb1_rx_data + m_xb1_rx_off, m_xb1_rx + SECONDARY_PICO_XB1_FROM_HEADER, piece);
+    m_xb1_rx_off += piece;
+    m_xb1_active = millis();
+    if (m_xb1_rx_off < total)
+        return;
+    GipHeader_t header;
+    memcpy(&header, m_xb1_rx + 1, sizeof(header));
+    XGIPProtocol &packet = s_xb1_packet;
+    packet.reset();
+    packet.setHeader(header);
+    packet.setData(m_xb1_rx_data, total);
+    m_xb1_done = id;
+    m_xb1_rx_off = 0;
+    auth_broker.forward_auth_response(ModeXboxOne, &packet);
 }
 
 void SecondaryPicoDevice::start_auth(uint8_t mode, AuthRequest &request)

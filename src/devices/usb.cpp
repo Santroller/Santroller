@@ -5,6 +5,7 @@
 #include "tusb.h"
 #include "pio_usb.h"
 #include "host/usbh_pvt.h"
+#include "host/hcd.h"
 #include "devices/usb/host/xinput_host.h"
 #include "devices/usb/host/hid/hid_host.h"
 #include "devices/usb/host/midi_host.h"
@@ -43,6 +44,8 @@ static bool m_initialized = false;
 static const USBHostHardwareDevice *s_host_owner = nullptr;
 static int8_t m_last_first_pin = -1;
 static bool m_last_dp_first = false;
+static int8_t m_last_second_pin = -1;
+static bool m_last_second_dm_first = false;
 static volatile uint32_t m_devices_changed = 0;
 enum class GameSirResetStage : uint8_t
 {
@@ -59,6 +62,25 @@ static uint32_t gamesir_reset_at = 0;
 static bool gamesir_hub_retry_used = false;
 static std::array<bool, 127> gamesir_reset_attempted = {};
 std::array<std::shared_ptr<UsbHostDevice>, 127> host_devices;
+
+static int8_t second_port_pin(const proto_UsbHostDevice &device)
+{
+    return device.has_secondFirstPin ? (int8_t)device.secondFirstPin : -1;
+}
+
+// tuh_rhport_reset_bus() only takes the port usbh was initialised on, but a second PIO-USB port is a root port of
+// that same controller, so reset it through the HCD directly
+static void root_port_reset(uint8_t rhport, bool active)
+{
+    if (active)
+    {
+        hcd_port_reset(rhport);
+    }
+    else
+    {
+        hcd_port_reset_end(rhport);
+    }
+}
 
 // SOF is sent from a hardware alarm with its own handler in RAM, rather than an alarm pool. The pool's
 // IRQ handler runs from flash, and is usually evicted from the cache by the time the next frame comes
@@ -302,7 +324,9 @@ bool USBHostHardwareDevice::matches_reload_config(const proto_Device &config) co
            m_device.dmFirst == device.dmFirst &&
            m_device.mappingMode == device.mappingMode &&
            m_device.has_noteHoldTime == device.has_noteHoldTime &&
-           (!device.has_noteHoldTime || m_device.noteHoldTime == device.noteHoldTime);
+           (!device.has_noteHoldTime || m_device.noteHoldTime == device.noteHoldTime) &&
+           second_port_pin(m_device) == second_port_pin(device) &&
+           (second_port_pin(device) < 0 || m_device.secondDmFirst == device.secondDmFirst);
 }
 
 USBHostHardwareDevice::~USBHostHardwareDevice()
@@ -331,7 +355,9 @@ void USBHostHardwareDevice::begin()
     }
     if (m_initialized)
     {
-        if (m_last_dp_first == m_device.dmFirst && m_last_first_pin == m_device.firstPin)
+        if (m_last_dp_first == m_device.dmFirst && m_last_first_pin == m_device.firstPin &&
+            m_last_second_pin == second_port_pin(m_device) &&
+            (m_last_second_pin < 0 || m_last_second_dm_first == m_device.secondDmFirst))
         {
             printf("usbhost init already done\r\n");
             s_host_owner = this;
@@ -344,6 +370,8 @@ void USBHostHardwareDevice::begin()
 
     m_last_dp_first = m_device.dmFirst;
     m_last_first_pin = m_device.firstPin;
+    m_last_second_pin = second_port_pin(m_device);
+    m_last_second_dm_first = m_device.secondDmFirst;
     if (m_device.enable5v)
     {
         // Enable 5V power for the USB host for Adafruit feathers
@@ -431,6 +459,16 @@ void USBHostHardwareDevice::begin()
     pio_sm_unclaim(pio, rx_sm);
     pio_sm_unclaim(pio, eop_sm);
     tusb_init(TUH_OPT_RHPORT, &rh_init);
+    // Before SOF starts, so no frame runs while the port is being added. Its devices show up as root port 2
+    const int8_t second_pin = second_port_pin(m_device);
+    if (second_pin >= 0 && abs(second_pin - m_device.firstPin) >= 2)
+    {
+        const PIO_USB_PINOUT second_pinout = m_device.secondDmFirst ? PIO_USB_PINOUT_DMDP : PIO_USB_PINOUT_DPDM;
+        if (pio_usb_host_add_port((uint8_t)(second_pin + m_device.secondDmFirst), second_pinout) < 0)
+        {
+            printf("USBHostHardwareDevice: second port on %d %d not added\r\n", second_pin, second_pin + 1);
+        }
+    }
     sof_alarm_start();
 }
 void usbh_close(uint8_t dev_addr);
@@ -441,7 +479,7 @@ void USBHostHardwareDevice::end(bool full)
     {
         if (gamesir_reset_stage == GameSirResetStage::ResetAsserted)
         {
-            tuh_rhport_reset_bus(gamesir_bus_info.rhport, false);
+            root_port_reset(gamesir_bus_info.rhport, false);
         }
         if (gamesir_reset_stage == GameSirResetStage::ResetAsserted ||
             gamesir_reset_stage == GameSirResetStage::VerifyPending ||
@@ -516,24 +554,12 @@ void USBHostHardwareDevice::update(bool full_poll, bool send_events)
                 gamesir_reset_at = millis() + USB_RESET_RECOVERY_MS;
                 break;
             }
-            if (!tuh_rhport_reset_bus(gamesir_bus_info.rhport, true))
-            {
-                usbh_cancel_reenumeration(gamesir_reset_dev_addr);
-                printf("Failed to reset GameSir USB root port\r\n");
-                gamesir_reset_stage = GameSirResetStage::Idle;
-                break;
-            }
+            root_port_reset(gamesir_bus_info.rhport, true);
             gamesir_reset_stage = GameSirResetStage::ResetAsserted;
             gamesir_reset_at = millis() + USB_RESET_DURATION_MS;
             break;
         case GameSirResetStage::ResetAsserted:
-            if (!tuh_rhport_reset_bus(gamesir_bus_info.rhport, false))
-            {
-                usbh_cancel_reenumeration(gamesir_reset_dev_addr);
-                printf("Failed to release GameSir USB root port reset\r\n");
-                gamesir_reset_stage = GameSirResetStage::Idle;
-                break;
-            }
+            root_port_reset(gamesir_bus_info.rhport, false);
             gamesir_reset_stage = GameSirResetStage::VerifyPending;
             gamesir_reset_at = millis() + USB_RESET_RECOVERY_MS;
             break;
@@ -592,7 +618,9 @@ void USBHostHardwareDevice::rescan(bool first)
 
 bool USBHostHardwareDevice::using_pin(uint8_t pin)
 {
-    return pin == m_device.firstPin || pin == m_device.firstPin + 1;
+    const int8_t second_pin = second_port_pin(m_device);
+    return pin == m_device.firstPin || pin == m_device.firstPin + 1 ||
+           (second_pin >= 0 && (pin == second_pin || pin == second_pin + 1));
 }
 bool usbh_init(void)
 {
@@ -1031,7 +1059,7 @@ void usbh_close(uint8_t dev_addr)
         {
             if (gamesir_reset_stage == GameSirResetStage::ResetAsserted)
             {
-                tuh_rhport_reset_bus(gamesir_bus_info.rhport, false);
+                root_port_reset(gamesir_bus_info.rhport, false);
             }
             if (gamesir_reset_stage == GameSirResetStage::ResetAsserted ||
                 gamesir_reset_stage == GameSirResetStage::VerifyPending ||

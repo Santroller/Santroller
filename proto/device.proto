@@ -114,6 +114,10 @@ message UsbHostDevice {
   required bool dmFirst = 3;
   required MappingMode mappingMode = 4;
   optional uint32 noteHoldTime = 5;
+  // A second port on its own pair of GPIOs, sharing the first port's PIO. Each port
+  // gets a share of every frame, like two ports of a hub. Unset or -1 is no second port
+  optional int32 secondFirstPin = 6;
+  optional bool secondDmFirst = 7;
 }
 // A USB hub on GPIOs (PIO-USB) for a console, with each USB profile as its own
 // device on one of its four ports. D+ needs a 1.5k pull-up to 3.3V, from

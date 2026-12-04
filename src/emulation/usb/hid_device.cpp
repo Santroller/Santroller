@@ -16,6 +16,7 @@
 #include "utils.h"
 #include "hardware/structs/usb.h"
 #include "pico/time.h"
+#include "usb/pio_hub/usb_port.hpp"
 
 // Unchanged reports are skipped, but one still goes out this often
 #define HID_IDLE_REPORT_INTERVAL_US 10000
@@ -84,7 +85,7 @@ bool HIDDevice::skip_report_this_frame()
     {
         return true;
     }
-    return m_has_unchanged_frame && (usb_hw->sof_rd & USB_SOF_RD_BITS) == m_unchanged_frame;
+    return m_has_unchanged_frame && usb_port::frame_number() == m_unchanged_frame;
 }
 bool HIDDevice::send_report_if_changed(uint8_t len, void const *report)
 {
@@ -92,7 +93,7 @@ bool HIDDevice::send_report_if_changed(uint8_t len, void const *report)
     if (m_has_last_report && now - m_last_report_us < HID_IDLE_REPORT_INTERVAL_US &&
         memcmp(m_last_report, report, len) == 0)
     {
-        m_unchanged_frame = usb_hw->sof_rd & USB_SOF_RD_BITS;
+        m_unchanged_frame = usb_port::frame_number();
         m_has_unchanged_frame = true;
         return false;
     }
@@ -121,8 +122,44 @@ bool HIDDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result, uint32_t x
     TU_VERIFY(usbd_edpt_xfer(TUD_OPT_RHPORT, m_epout, epout_buf, m_epout_xfer_len, false));
     return true;
 }
+uint16_t HIDDevice::deferred_report_done(uint8_t report_id, const AuthRequest &request, uint8_t *buffer, uint16_t reqlen)
+{
+    if (request.state != AuthRequest::State::Done)
+    {
+        return 0;
+    }
+    uint16_t const len = tu_min16(request.len, reqlen);
+    memcpy(buffer, request.data, len);
+    return len;
+}
+
+void HIDDevice::service_deferred_report()
+{
+    if (!m_deferred || !m_deferred->finished())
+    {
+        return;
+    }
+    auto request = std::move(m_deferred);
+    uint16_t const req_len = tu_min16(m_deferred_request.wLength, CFG_TUD_HID_EP_BUFSIZE);
+    uint16_t const len = deferred_report_done(tu_u16_low(m_deferred_request.wValue), *request, ctrl_buf, req_len);
+    if (!len && request->state == AuthRequest::State::Failed)
+    {
+        // Nothing to answer with. An empty reply would pass for a real one (a blank auth page, say),
+        // a stall shows the host the request failed
+        usbd_edpt_stall(TUD_OPT_RHPORT, 0x80);
+        usbd_edpt_stall(TUD_OPT_RHPORT, 0x00);
+        return;
+    }
+    tud_control_xfer(TUD_OPT_RHPORT, &m_deferred_request, ctrl_buf, len);
+}
+
 bool HIDDevice::control_transfer(uint8_t stage, tusb_control_request_t const *request)
 {
+    if (stage == CONTROL_STAGE_SETUP)
+    {
+        // A new request ends the one that was waiting, the host gave up on it
+        m_deferred.reset();
+    }
     if (request->bmRequestType_bit.recipient == TUSB_REQ_RCPT_ENDPOINT && request->bRequest == TUSB_REQ_CLEAR_FEATURE)
     {
         clearedIn |= tu_edpt_dir(request->wIndex) == TUSB_DIR_IN;
@@ -198,6 +235,16 @@ bool HIDDevice::control_transfer(uint8_t stage, tusb_control_request_t const *re
                 uint8_t *report_buf = ctrl_buf;
                 uint16_t req_len = tu_min16(request->wLength, CFG_TUD_HID_EP_BUFSIZE);
                 uint16_t xferlen = 0;
+
+                auto deferred = get_report_deferred(report_id, (hid_report_type_t)report_type, req_len);
+                if (deferred)
+                {
+                    // Nothing goes out until it finishes, so the data stage is NAKed until then
+                    m_deferred = std::move(deferred);
+                    m_deferred_request = *request;
+                    service_deferred_report();
+                    break;
+                }
 
                 xferlen += get_report(report_id, (hid_report_type_t)report_type, report_buf, req_len);
 

@@ -123,6 +123,9 @@ static void i2c_dma_pin_open_drain(uint gpio)
     gpio_set_function(gpio, GPIO_FUNC_SIO);
     gpio_set_dir(gpio, GPIO_IN);
     gpio_put(gpio, 0);
+    // Pads come out of reset pulled down, and with no external resistors that leaves a released
+    // line at half the supply, which nothing on the bus reads as high
+    gpio_pull_up(gpio);
 }
 static void __not_in_flash_func(i2c1_dma_irq_handler)(void)
 {
@@ -167,11 +170,23 @@ static void i2c_dma_unblock(i2c_dma_t *i2c_dma)
         max_tries -= 1;
         sda_high = gpio_get(i2c_dma->sda_gpio);
     } while (!sda_high && max_tries > 0);
+
+    // A stop, so a device that was partway through a transfer starts looking for its address again
+    i2c_dma_pin_od_low(i2c_dma->scl_gpio);
+    busy_wait_us(5);
+    i2c_dma_pin_od_low(i2c_dma->sda_gpio);
+    busy_wait_us(5);
+    i2c_dma_pin_od_high(i2c_dma->scl_gpio);
+    busy_wait_us(5);
+    i2c_dma_pin_od_high(i2c_dma->sda_gpio);
+    busy_wait_us(5);
 }
 static bool i2c_dma_is_blocked(i2c_dma_t *i2c_dma)
 {
     i2c_dma_pin_open_drain(i2c_dma->sda_gpio);
     i2c_dma_pin_open_drain(i2c_dma->scl_gpio);
+    // Let the lines rise through the pull-ups just set
+    busy_wait_us(10);
 
     const bool sda_high = gpio_get(i2c_dma->sda_gpio);
     const bool scl_high = gpio_get(i2c_dma->scl_gpio);

@@ -2,6 +2,8 @@
 #include "devices/usb/host/hid/hid_host.h"
 #include "protocols/ps4.hpp"
 #include <atomic>
+#include <memory>
+#include "usb/auth_source.hpp"
 
 // Shared tick implementations — callable from both USB and BT hosts
 bool ps4_tick_digital(const uint8_t *buf, SubType subtype, bool third_party, proto_Output &type, uint32_t *last_ghl_poke);
@@ -61,6 +63,8 @@ private:
     bool m_touchpad_supported;
     bool m_third_party;
     bool m_auth_registered = false;
+    // Signs the console's challenges for the emulated PS4 devices, see Ps4AuthArbiter
+    std::shared_ptr<LocalHidAuthSource> m_auth_source;
     uint32_t m_last_ghl_poke = 0;
     uint8_t m_player = 1;
     bool m_ghl_player_led_dirty = false;

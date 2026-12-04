@@ -29,9 +29,11 @@
 #include "emulation/usb/midi_device.h"
 #include "emulation/usb/mic_device.h"
 #include "emulation/usb/usb_descriptors.h"
+#include "usb/pio_hub/pio_usb_hub.hpp"
 
 static auto &profile_mgr = ProfileManager::instance();
 static auto &config_mgr = ConfigManager::instance();
+
 
 void InstanceFactory::setup_instance_from_profile(
     std::shared_ptr<Instance> instance,
@@ -162,6 +164,12 @@ std::shared_ptr<Instance> InstanceFactory::create_instance(
         {
             return nullptr;
         }
+        // With the USB hub output running, each controller is its own device on one of its ports, so none
+        // of the one controller per mode limits below apply
+        if (!microphone && PioUsbHub::instance().running() && PioUsbHub::carries_mode(usb_mode))
+        {
+            return create_hub_usb_instance(usb_mode, profile);
+        }
         // A microphone goes alongside the controller, so none of the one controller per mode limits apply
         if (usb_mode == ModeXboxOne && !microphone)
         {
@@ -257,14 +265,10 @@ std::shared_ptr<Instance> InstanceFactory::create_bt_config_instance()
     return instance;
 }
 
-std::shared_ptr<UsbDevice> InstanceFactory::create_usb_instance(
-    ConsoleMode mode,
-    SubType subtype)
+// Builds the device for a mode, without putting it anywhere
+static std::shared_ptr<UsbDevice> make_usb_instance(ConsoleMode mode, SubType subtype)
 {
     std::shared_ptr<UsbDevice> instance;
-
-    mode = usb_mode_for_subtype(mode, subtype);
-    printf("usbd new mode=%d sub=%d\r\n", mode, subtype);
     // the same audio class microphone in every mode, and never the mode's emulated controller
     if (subtype == SubType_Microphone)
     {
@@ -354,20 +358,69 @@ std::shared_ptr<UsbDevice> InstanceFactory::create_usb_instance(
         default:
             return nullptr;
         }
+    return instance;
+}
+
+std::shared_ptr<UsbDevice> InstanceFactory::create_usb_instance(
+    ConsoleMode mode,
+    SubType subtype)
+{
+    mode = usb_mode_for_subtype(mode, subtype);
+    printf("usbd new mode=%d sub=%d\r\n", mode, subtype);
+    auto instance = make_usb_instance(mode, subtype);
+    if (!instance)
+    {
+        return nullptr;
+    }
     if (subtype != SubType_Microphone && !profile_mgr.get_emulated_device(mode))
     {
         profile_mgr.set_emulated_device(mode, instance);
     }
 
+    instance->interface_id = profile_mgr.usb_instance_count();
+    for (uint8_t i = 0; i < instance->interface_count(); i++)
+    {
+        profile_mgr.set_usb_instance(instance->interface_id + i, instance);
+    }
+    profile_mgr.set_usb_reload_identity(instance->interface_id, mode, reload_subtype(mode, subtype), false);
+
+    return instance;
+}
+
+std::shared_ptr<Instance> InstanceFactory::create_hub_usb_instance(
+    ConsoleMode usb_mode,
+    std::shared_ptr<Profile> profile)
+{
+    auto &hub = PioUsbHub::instance();
+    const uint8_t port = hub.claim_port();
+    if (!port)
+    {
+        printf("The USB hub output only has %u ports\r\n", usb_port::HUB_PORTS);
+        return nullptr;
+    }
+    printf("usbd hub port=%u mode=%d sub=%d\r\n", port, usb_mode, profile->subtype);
+    std::shared_ptr<UsbDevice> instance;
+    {
+        // Its own device, so it numbers its interfaces, endpoints and strings from the start, and it isn't
+        // part of the native port's device
+        const auto native_allocation = UsbDevice::allocation_state();
+        UsbDevice::reset_ep();
+        UsbPortScope scope(port);
+        instance = make_usb_instance(usb_mode, profile->subtype);
+        if (instance)
+        {
+            instance->interface_id = 0;
+            profile_mgr.add_instance(instance);
+            setup_instance_from_profile(instance, profile);
+            // Not a native instance, so changing it doesn't restart the native port's device stack
+            profile_mgr.register_instance(instance, profile, false);
+            instance->initialize();
+        }
+        UsbDevice::restore_allocation_state(native_allocation);
+    }
     if (instance)
     {
-        instance->interface_id = profile_mgr.usb_instance_count();
-        for (uint8_t i = 0; i < instance->interface_count(); i++)
-        {
-            profile_mgr.set_usb_instance(instance->interface_id + i, instance);
-        }
-        profile_mgr.set_usb_reload_identity(instance->interface_id, mode, reload_subtype(mode, subtype), false);
+        hub.bind(port, instance);
     }
-
     return instance;
 }

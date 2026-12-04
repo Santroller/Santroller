@@ -185,7 +185,14 @@ message Event {
         LoadedEvent loaded = 22;
         InputDetectionEvent inputDetection = 23;
         PinPairEvent pinPair = 24;
+        AuthSourceEvent authSource = 25;
     };
+}
+
+// From a secondary pico to its main pico only: which modes it has something plugged in that signs
+// console auth challenges for (1 << ConsoleMode), so the main pico can send them there
+message AuthSourceEvent {
+    required uint32 modes = 1;
 }
 
 message BtDeviceHotplugEvent {

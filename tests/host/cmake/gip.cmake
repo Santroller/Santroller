@@ -13,6 +13,9 @@ add_executable(gip_tests
   ${SANTROLLER_ROOT}/lib/gip_common/gip_button_mapping.cpp
   ${SANTROLLER_ROOT}/lib/gip_common/gip_report_queue.cpp
   ${SANTROLLER_ROOT}/src/usb/auth_broker.cpp
+  ${SANTROLLER_ROOT}/src/usb/auth_source.cpp
+  ${SANTROLLER_ROOT}/src/usb/ps4_auth_arbiter.cpp
+  ${SANTROLLER_ROOT}/lib/CRC32/src/CRC32.cpp
   ${SANTROLLER_ROOT}/src/managers/config_manager.cpp
   ${SANTROLLER_ROOT}/src/devices/usb/host/xone_host.cpp
   ${SANTROLLER_ROOT}/src/devices/usb/host/xone_chatpad_host.cpp
@@ -26,6 +29,7 @@ target_include_directories(gip_tests PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/support
   ${SANTROLLER_ROOT}/lib/xgip_protocol
   ${SANTROLLER_ROOT}/lib/gip_common
+  ${SANTROLLER_ROOT}/lib/CRC32/src
 )
 # Some tests read the emulated device's descriptor tables out of its source
 target_compile_definitions(gip_tests PRIVATE SANTROLLER_ROOT="${SANTROLLER_ROOT}")

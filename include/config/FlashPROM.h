@@ -58,5 +58,7 @@ void flash_core1_loop();
 // Wrap flash writes in these, so core1 sends the USB host's SOF while core0 can't
 void flash_write_begin();
 void flash_write_end();
+// Runs fn on core1 and waits for it, eg to set up an interrupt that has to be handled there
+void core1_run(void (*fn)());
 
 #endif

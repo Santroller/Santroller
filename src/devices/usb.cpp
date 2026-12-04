@@ -27,6 +27,7 @@
 #include "devices/bt/bluetooth_stack.hpp"
 #include "devices/usb/host/switch2_command_host.h"
 #include "devices/usb/host/gamecube_adapter_host.h"
+#include "usb/pio_hub/pio_usb_hub.hpp"
 
 static constexpr uint16_t GAMESIR_VID = 0x3537;
 static constexpr uint16_t GAMESIR_G7_PRO_HID_PID = 0x1022;
@@ -320,6 +321,12 @@ void USBHostHardwareDevice::begin()
     printf("USBHostHardwareDevice begin! %d %d %d %d\r\n", m_initialized, m_device.dmFirst, m_device.firstPin, m_device.firstPin + 1);
     if (m_device.firstPin == -1)
     {
+        return;
+    }
+    // PIO-USB can be a host or the hub output, not both
+    if (PioUsbHub::instance().running())
+    {
+        printf("USBHostHardwareDevice not started: the USB hub output is using PIO-USB\r\n");
         return;
     }
     if (m_initialized)

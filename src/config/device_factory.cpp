@@ -46,6 +46,7 @@
 #include "devices/xbox360_rf.hpp"
 #include "devices/power_management.hpp"
 #include "devices/adc_battery.hpp"
+#include "devices/usb_hub_output.hpp"
 
 // Static storage for emulation devices and state
 static std::map<int32_t, int32_t> s_cycle_states;
@@ -371,6 +372,9 @@ std::shared_ptr<Device> DeviceFactory::create_device(
 
     case proto_Device_usbHost_tag:
         device = std::make_shared<USBHostHardwareDevice>(proto_device.device.usbHost, device_id);
+        break;
+    case proto_Device_usbHubOutput_tag:
+        device = std::make_shared<UsbHubOutputDevice>(proto_device.device.usbHubOutput, device_id);
         break;
 
     case proto_Device_ads1115_tag:

@@ -115,6 +115,17 @@ message UsbHostDevice {
   required MappingMode mappingMode = 4;
   optional uint32 noteHoldTime = 5;
 }
+// A USB hub on GPIOs (PIO-USB) for a console, with each USB profile as its own
+// device on one of its four ports. D+ needs a 1.5k pull-up to 3.3V, from
+// pullupPin when it's set, and the port can't share a pico with a USB host.
+message UsbHubOutputDevice {
+  required int32 firstPin = 1;
+  required bool dmFirst = 2;
+  optional int32 pullupPin = 3;
+  // The GPIOs are wired onto the native USB port's D+/D- (one connector for both). The native
+  // port is taken off the bus while the hub runs, and its own D+ pull-up announces the hub instead.
+  optional bool sharesNativePins = 4;
+}
 message BluetoothDevice {
   // optional button that starts pairing a controller (active low)
   optional int32 syncPin = 1;
@@ -403,6 +414,7 @@ message Device {
     GpioLedGroupDevice gpioLedGroup = 45;
     DrumKitDevice drumKit = 46;
     SingleInputDevice singleInput = 47;
+    UsbHubOutputDevice usbHubOutput = 48;
   }
 }
 message InfiniumFaderDevice {

@@ -35,6 +35,10 @@ public:
     }
 
 private:
+    // A device on the next port of the USB hub output, see PioUsbHub
+    static std::shared_ptr<Instance> create_hub_usb_instance(
+        ConsoleMode usb_mode,
+        std::shared_ptr<Profile> profile);
     static void setup_instance_from_profile(
         std::shared_ptr<Instance> instance,
         std::shared_ptr<Profile> profile);

@@ -1,5 +1,6 @@
 #include "usb/auth_broker.h"
 #include <memory>
+#include "pico/time.h"
 
 class UsbHostInterface;
 
@@ -123,4 +124,35 @@ bool AuthBroker::is_console_authenticated(ConsoleMode mode) const
 bool AuthBroker::has_response_handler(ConsoleMode mode) const
 {
     return response_handlers.find(mode) != response_handlers.end();
+}
+
+void AuthBroker::register_auth_source(ConsoleMode mode, std::shared_ptr<AuthSource> source)
+{
+    if (mode == ModePs4)
+    {
+        ps4_auth.set_source(std::move(source));
+    }
+}
+
+void AuthBroker::unregister_auth_source(ConsoleMode mode, const AuthSource *source)
+{
+    if (mode == ModePs4 && ps4_auth.source().get() == source)
+    {
+        ps4_auth.set_source(nullptr);
+    }
+}
+
+bool AuthBroker::has_auth_source(ConsoleMode mode) const
+{
+    return mode == ModePs4 && ps4_auth.source() != nullptr;
+}
+
+uint32_t AuthBroker::auth_source_modes() const
+{
+    return has_auth_source(ModePs4) ? (1u << ModePs4) : 0;
+}
+
+void AuthBroker::task()
+{
+    ps4_auth.task(to_ms_since_boot(get_absolute_time()));
 }

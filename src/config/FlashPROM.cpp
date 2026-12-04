@@ -3,18 +3,47 @@
 #include "tusb.h"
 #include "utils.h"
 #include "pio_usb.h"
+#include "pio_usb_multi_device.h"
+#include "hardware/sync.h"
 
 // A flash erase stalls core0 with interrupts off for tens of ms. USB devices suspend after 3ms
 // without SOF, so core1 sends SOF in the meantime instead of being locked out.
 static volatile bool core1_ready = false;
 static volatile bool sof_requested = false;
 static volatile bool sof_running = false;
+static void (*volatile core1_call)() = nullptr;
+static volatile bool core1_call_done = false;
+
+void core1_run(void (*fn)())
+{
+    while (!core1_ready)
+    {
+        tight_loop_contents();
+    }
+    core1_call_done = false;
+    __dmb();
+    core1_call = fn;
+    while (!core1_call_done)
+    {
+        tight_loop_contents();
+    }
+}
 
 void __not_in_flash_func(flash_core1_loop)()
 {
     core1_ready = true;
     while (true)
     {
+        if (auto fn = core1_call)
+        {
+            // Only asked for outside flash writes, so it can run from flash
+            fn();
+            core1_call = nullptr;
+            __dmb();
+            core1_call_done = true;
+        }
+        // The USB hub output's packets are handled here, so is spotting the host resetting its bus
+        pio_usb_mdev_poll();
         if (!sof_requested)
         {
             continue;

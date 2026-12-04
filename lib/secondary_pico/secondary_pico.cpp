@@ -23,12 +23,17 @@
 #include "profiles/profile.hpp"
 #include "mappings/base_mapping.hpp"
 #include "leds/led_mappings.hpp"
+#include "usb/auth_broker.h"
+#include "utils.h"
+#include "tusb.h"
 
 #define SECONDARY_PICO_BASE_ADDR 0x75
 
 #define SLAVE_CMD_CONFIG              0x01
 #define SLAVE_CMD_GET_EVENTS          0x02
 #define SLAVE_CMD_GET_VERSION         0x03
+#define SLAVE_CMD_AUTH_REQUEST        0x04
+#define SLAVE_CMD_AUTH_RESULT         0x05
 #define SLAVE_CMD_INITIALISE          0x0D
 #define SLAVE_CMD_OTA_BEGIN           0x80
 #define SLAVE_CMD_OTA_CHUNK           0x81
@@ -46,6 +51,15 @@
 #else
 #define SECONDARY_PICO_OWN_CHIP SECONDARY_PICO_CHIP_RP2040
 #endif
+
+// An auth request is [cmd, tag, mode, op, report id, len, data...] and its result
+// [tag, state, len, data...], keep in sync with include/devices/secondary_pico.hpp
+#define SECONDARY_PICO_AUTH_REQUEST_HEADER 6
+#define SECONDARY_PICO_AUTH_RESULT_HEADER 3
+#define SECONDARY_PICO_AUTH_IDLE 0
+#define SECONDARY_PICO_AUTH_BUSY 1
+#define SECONDARY_PICO_AUTH_OK 2
+#define SECONDARY_PICO_AUTH_FAILED 3
 
 #define EVENT_QUEUE_MAX 32
 // Inputs configured on the secondary pico report with their index from here, keep in sync with
@@ -79,6 +93,17 @@ static bool g_reading = false;
 static uint8_t g_pending_config_buf[512];
 static size_t g_pending_config_len = 0;
 static volatile bool g_config_pending = false;
+
+// The auth request the master sent, run from the main loop against whatever signs for its mode here
+static volatile bool g_auth_pending = false;
+static uint8_t g_auth_tag = 0;
+static uint8_t g_auth_mode = 0;
+static AuthRequest g_auth_request;
+// What the master reads back: [tag, state, len, data...]. The state goes last once the rest is written
+static uint8_t g_auth_result[SECONDARY_PICO_AUTH_RESULT_HEADER + AuthRequest::MAX_LEN];
+static volatile uint8_t g_auth_state = SECONDARY_PICO_AUTH_IDLE;
+// The modes last told to the master, all ones to tell it again
+static uint32_t g_auth_modes_sent = 0xFFFFFFFF;
 
 static std::vector<std::shared_ptr<Device>> g_secondary_sub_devices;
 // Holds the sub-devices by their ids, so inputs on them are built against them like on the master
@@ -247,18 +272,24 @@ static void secondary_pico_handle_config_command(const uint8_t *rx_buf, size_t r
     pb_decode_delimited(&stream, proto_PeripheralDevice_fields, &peripheral_config);
 }
 
+static inline void __not_in_flash_func(secondary_slave_receive)(i2c_inst_t *i2c)
+{
+    uint8_t const byte = i2c_read_byte_raw(i2c);
+    if (g_rx_len < sizeof(g_rx_buf))
+    {
+        g_rx_buf[g_rx_len++] = byte;
+    }
+}
+
 static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
 {
     switch (event)
     {
     case I2C_SLAVE_RECEIVE:
-        if (g_rx_len < sizeof(g_rx_buf))
+        // FINISH may have taken this byte already (see there)
+        if (i2c_get_read_available(i2c))
         {
-            g_rx_buf[g_rx_len++] = i2c_read_byte_raw(i2c);
-        }
-        else
-        {
-            (void)i2c_read_byte_raw(i2c);
+            secondary_slave_receive(i2c);
         }
         break;
 
@@ -272,6 +303,18 @@ static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
             if (cmd == SLAVE_CMD_GET_EVENTS)
             {
                 g_tx_len = secondary_pico_handle_get_events(g_tx_buf, sizeof(g_tx_buf));
+            }
+            else if (cmd == SLAVE_CMD_AUTH_RESULT)
+            {
+                uint8_t const state = g_auth_state;
+                __dmb();
+                g_tx_len = SECONDARY_PICO_AUTH_RESULT_HEADER;
+                if (state == SECONDARY_PICO_AUTH_OK)
+                {
+                    g_tx_len += g_auth_result[2];
+                }
+                memcpy(g_tx_buf, g_auth_result, g_tx_len);
+                g_tx_buf[1] = state;
             }
             else if (cmd == SLAVE_CMD_GET_VERSION)
             {
@@ -297,6 +340,13 @@ static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
         break;
 
     case I2C_SLAVE_FINISH:
+        // The SDK reports the stop before the bytes still in the FIFO, which happens when this
+        // interrupt runs late (behind PIO-USB's SOF, say), so take them now or the write comes up short
+        // and they start the next one
+        while (i2c_get_read_available(i2c))
+        {
+            secondary_slave_receive(i2c);
+        }
         if (g_reading)
         {
             // a read only answers the command written just before it
@@ -312,6 +362,27 @@ static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
             if (g_rx_buf[0] & 0x80)
             {
                 secondary_pico_handle_ota_command(g_rx_buf, g_rx_len);
+            }
+            else if (g_rx_buf[0] == SLAVE_CMD_AUTH_REQUEST && g_rx_len >= SECONDARY_PICO_AUTH_REQUEST_HEADER &&
+                     !g_auth_pending)
+            {
+                uint8_t const len = g_rx_buf[5];
+                if (len <= AuthRequest::MAX_LEN && g_rx_len >= SECONDARY_PICO_AUTH_REQUEST_HEADER + (size_t)(g_rx_buf[3] ? len : 0))
+                {
+                    g_auth_tag = g_rx_buf[1];
+                    g_auth_mode = g_rx_buf[2];
+                    g_auth_request = AuthRequest();
+                    g_auth_request.op = g_rx_buf[3] ? AuthRequest::Op::Set : AuthRequest::Op::Get;
+                    g_auth_request.report_id = g_rx_buf[4];
+                    g_auth_request.len = len;
+                    if (g_rx_buf[3])
+                    {
+                        memcpy(g_auth_request.data, g_rx_buf + SECONDARY_PICO_AUTH_REQUEST_HEADER, len);
+                    }
+                    g_auth_result[0] = g_auth_tag;
+                    g_auth_state = SECONDARY_PICO_AUTH_BUSY;
+                    g_auth_pending = true;
+                }
             }
             else if (g_rx_buf[0] == SLAVE_CMD_CONFIG)
             {
@@ -355,17 +426,76 @@ void secondary_pico_slave_init(i2c_inst_t *i2c_block, uint sda_pin, uint scl_pin
     g_is_secondary_pico_mode = true;
 }
 
+// Runs the master's auth request, here and now: the master waits on it while its console waits on it
+static void secondary_pico_run_auth()
+{
+    std::shared_ptr<AuthSource> source;
+    if (g_auth_mode == ModePs4)
+    {
+        source = auth_broker.ps4_auth.source();
+    }
+    bool ok = false;
+    if (source)
+    {
+        auto request = std::make_shared<AuthRequest>(g_auth_request);
+        source->submit(request);
+        // A local source runs it straight away, this only waits out one that doesn't
+        uint32_t const start = millis();
+        while (!request->finished() && millis() - start < 1000)
+        {
+            source->task();
+        }
+        ok = request->state == AuthRequest::State::Done;
+        if (ok)
+        {
+            uint8_t const len = request->op == AuthRequest::Op::Get ? request->len : 0;
+            g_auth_result[2] = len;
+            memcpy(g_auth_result + SECONDARY_PICO_AUTH_RESULT_HEADER, request->data, len);
+        }
+    }
+    __dmb();
+    g_auth_state = ok ? SECONDARY_PICO_AUTH_OK : SECONDARY_PICO_AUTH_FAILED;
+    g_auth_pending = false;
+}
+
+// Tells the master when what's plugged in here can sign auth challenges for something else
+static void secondary_pico_report_auth_sources()
+{
+    uint32_t const modes = auth_broker.auth_source_modes();
+    if (modes == g_auth_modes_sent)
+    {
+        return;
+    }
+    proto_Event event = proto_Event_init_zero;
+    event.which_event = proto_Event_authSource_tag;
+    event.event.authSource.modes = modes;
+    if (secondary_pico_enqueue_event(&event))
+    {
+        g_auth_modes_sent = modes;
+    }
+}
+
 void secondary_pico_coprocessor_loop()
 {
     adc_init();
 
     while (1)
     {
+        // A USB host configured on this pico (an auth controller, or instruments) needs its task run
+        // here, the main loop never runs on a secondary
+        tuh_task();
         if (g_config_pending)
         {
             g_config_pending = false;
             secondary_pico_handle_config_command(g_pending_config_buf, g_pending_config_len);
+            // A new config means the master (re)connected, so it hears about these again
+            g_auth_modes_sent = 0xFFFFFFFF;
         }
+        if (g_auth_pending)
+        {
+            secondary_pico_run_auth();
+        }
+        secondary_pico_report_auth_sources();
 
         // 1. Update active sub-devices
         for (auto &dev : g_secondary_sub_devices)

@@ -5,6 +5,8 @@
 #include "input.pb.h"
 #include "events.pb.h"
 #include "i2c.hpp"
+#include "usb/auth_source.hpp"
+#include <memory>
 #include <unordered_map>
 #include <vector>
 
@@ -13,6 +15,8 @@
 #define SLAVE_CMD_CONFIG 0x01
 #define SLAVE_CMD_GET_EVENTS 0x02
 #define SLAVE_CMD_GET_VERSION 0x03
+#define SLAVE_CMD_AUTH_REQUEST 0x04
+#define SLAVE_CMD_AUTH_RESULT 0x05
 #define SLAVE_CMD_INITIALISE 0x0D
 #define SLAVE_CMD_OTA_BEGIN 0x80
 #define SLAVE_CMD_OTA_CHUNK 0x81
@@ -38,6 +42,32 @@
 #define SECONDARY_PICO_INPUT_ID_BASE 0x100
 // Largest single transfer: the config write
 #define SECONDARY_PICO_MAX_TRANSFER SECONDARY_PICO_CONFIG_SIZE
+
+// An auth request is [cmd, tag, mode, op, report id, len, data...] (data only for a set) and its
+// result [tag, state, len, data...], keep in sync with lib/secondary_pico/secondary_pico.cpp
+#define SECONDARY_PICO_AUTH_REQUEST_HEADER 6
+#define SECONDARY_PICO_AUTH_RESULT_HEADER 3
+#define SECONDARY_PICO_AUTH_IDLE 0
+#define SECONDARY_PICO_AUTH_BUSY 1
+#define SECONDARY_PICO_AUTH_OK 2
+#define SECONDARY_PICO_AUTH_FAILED 3
+
+class SecondaryPicoDevice;
+
+// Something plugged into a secondary pico that signs console auth challenges, reached over I2C
+class PeripheralAuthSource : public AuthSource
+{
+public:
+    PeripheralAuthSource(SecondaryPicoDevice *device, uint8_t mode) : m_device(device), m_mode(mode) {}
+
+protected:
+    void start(AuthRequest &request) override;
+    void abort(AuthRequest &request) override;
+
+private:
+    SecondaryPicoDevice *m_device;
+    uint8_t m_mode;
+};
 
 // The devices configured to run on a secondary pico, collected while its config is decoded (see
 // load_device_dev) so they can be passed on to it as they are
@@ -89,6 +119,11 @@ public:
 
     inline bool is_connected() const { return m_connected; }
 
+    // From PeripheralAuthSource: sends the request to the secondary pico and finishes it when its
+    // result comes back. One at a time
+    void start_auth(uint8_t mode, AuthRequest &request);
+    void abort_auth(AuthRequest &request);
+
 private:
     // There is one waiting transfer per address, so only one is in flight at a time. process_data
     // runs in the I2C IRQ and only records the result, update() acts on it and starts the next
@@ -102,6 +137,8 @@ private:
         OtaChunk,
         OtaFinish,
         Host,
+        AuthRequest,
+        AuthResult,
     };
     enum class OtaStage : uint8_t
     {
@@ -125,6 +162,12 @@ private:
     void send_status_event();
     void sub_devices_lost();
     void send_ota_event(bool connected, bool updating, uint32_t progress, bool rebooting);
+    // Starts the next step of the auth request in flight, if it's time to
+    bool auth_step(uint32_t now);
+    void auth_result_received();
+    void finish_auth(bool ok);
+    // The modes the secondary pico can sign for changed (1 << ConsoleMode)
+    void set_auth_modes(uint32_t modes);
 
     I2CMasterInterface interface;
     proto_PeripheralDevice m_device;
@@ -176,4 +219,15 @@ private:
     uint32_t m_ota_total_size = 0;
     uint8_t m_ota_sha256[32] = {};
     uint32_t m_last_ota_percent = 0;
+
+    std::shared_ptr<PeripheralAuthSource> m_ps4_auth_source;
+    ::AuthRequest *m_auth_request = nullptr;
+    uint8_t m_auth_mode = 0;
+    uint8_t m_auth_tag = 0;
+    bool m_auth_sent = false;
+    uint32_t m_auth_started = 0;
+    uint32_t m_auth_last_poll = 0;
+    uint8_t m_auth_tx[SECONDARY_PICO_AUTH_REQUEST_HEADER + ::AuthRequest::MAX_LEN];
+    uint8_t m_auth_cmd[1] = {SLAVE_CMD_AUTH_RESULT};
+    uint8_t m_auth_rx[SECONDARY_PICO_AUTH_RESULT_HEADER + ::AuthRequest::MAX_LEN];
 };

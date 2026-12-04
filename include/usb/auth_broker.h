@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include "config/config.hpp"
+#include "usb/ps4_auth_arbiter.hpp"
 
 // Forward declarations
 typedef struct XGIPProtocol XGIPProtocol;
@@ -106,6 +107,21 @@ public:
      */
     void set_console_authenticated(ConsoleMode mode, bool authenticated);
     bool is_console_authenticated(ConsoleMode mode) const;
+
+    /**
+     * A source that signs PS4 auth challenges: a DualShock 4 or auth dongle on this pico's USB host
+     * or on a secondary pico. The emulated PS4 devices share it through ps4_auth (see
+     * Ps4AuthArbiter). Unregistering only removes the source if it's still the one registered.
+     */
+    void register_auth_source(ConsoleMode mode, std::shared_ptr<AuthSource> source);
+    void unregister_auth_source(ConsoleMode mode, const AuthSource *source);
+    bool has_auth_source(ConsoleMode mode) const;
+    // Every mode with an auth source, as a bitmask of 1 << mode
+    uint32_t auth_source_modes() const;
+    Ps4AuthArbiter ps4_auth;
+
+    // From the main loop
+    void task();
 
 private:
     std::map<ConsoleMode, bool> auth_completed;

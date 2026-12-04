@@ -8,6 +8,7 @@
 #include <pb_encode.h>
 #include <mbedtls/sha256.h>
 #include <mbedtls/version.h>
+#include "usb/auth_broker.h"
 
 // Each slot's input, already encoded
 static bool encode_inputs_callback(pb_ostream_t *stream, const pb_field_t *field, void *const *arg)
@@ -169,6 +170,27 @@ static constexpr uint32_t disconnect_timeout_ms = 500;
 // An auto-OTA is abandoned (and restarted once the slave is back) after this long without progress
 static constexpr uint32_t ota_timeout_ms = 2000;
 static constexpr uint8_t host_transfer_attempts = 3;
+// The secondary pico runs an auth request as a control transfer to what's plugged into it, which takes
+// a few ms. One that takes longer than this failed
+static constexpr uint32_t auth_timeout_ms = 500;
+
+void PeripheralAuthSource::start(AuthRequest &request)
+{
+    if (!m_device)
+    {
+        request.state = AuthRequest::State::Failed;
+        return;
+    }
+    m_device->start_auth(m_mode, request);
+}
+
+void PeripheralAuthSource::abort(AuthRequest &request)
+{
+    if (m_device)
+    {
+        m_device->abort_auth(request);
+    }
+}
 
 static uint32_t firmware_size()
 {
@@ -213,6 +235,7 @@ void SecondaryPicoDevice::end(bool full)
     interface.dmaDeinit(address);
     m_transfer = Transfer::None;
     m_transfer_pending = false;
+    set_auth_modes(0);
 }
 
 // Called from the I2C IRQ, so only record the result; update() acts on it
@@ -332,6 +355,8 @@ void SecondaryPicoDevice::transfer_failed(Transfer transfer)
         m_digital_inputs.clear();
         m_analog_inputs.clear();
         sub_devices_lost();
+        // What signed for us there is gone with it
+        set_auth_modes(0);
         // Whatever comes back may have rebooted, so check its version and send its config again
         m_version_checked = false;
         m_wrong_chip = false;
@@ -369,6 +394,13 @@ void SecondaryPicoDevice::transfer_succeeded(Transfer transfer)
         break;
     case Transfer::Events:
         decode_events();
+        break;
+    case Transfer::AuthRequest:
+        m_auth_sent = true;
+        m_auth_last_poll = millis();
+        break;
+    case Transfer::AuthResult:
+        auth_result_received();
         break;
     case Transfer::OtaBegin:
         m_ota_stage = OtaStage::Chunks;
@@ -527,6 +559,11 @@ void SecondaryPicoDevice::decode_events()
             uint32_t id = event.event.axis.id;
             m_analog_inputs[id] = static_cast<uint16_t>(event.event.axis.state);
         }
+        else if (event.which_event == proto_Event_authSource_tag)
+        {
+            // Only for us, not the tool
+            set_auth_modes(event.event.authSource.modes);
+        }
         else if (hotplug_device(event, device_id, keep) && owns_sub_device(device_id))
         {
             // A device on the secondary pico connecting, or what is plugged into it changing. Passed
@@ -680,6 +717,10 @@ void SecondaryPicoDevice::update(bool full_poll, bool send_events)
         return;
     }
 
+    // A console is waiting on this, so it goes before anything else
+    if (auth_step(now))
+        return;
+
     if (m_version_checked && m_config_dirty)
     {
         send_config();
@@ -754,4 +795,109 @@ uint16_t SecondaryPicoDevice::read_analog_pin(uint32_t input_id)
 bool SecondaryPicoDevice::using_pin(uint8_t pin)
 {
     return pin == m_device.i2c.sda || pin == m_device.i2c.scl;
+}
+
+void SecondaryPicoDevice::set_auth_modes(uint32_t modes)
+{
+    bool const ps4 = modes & (1u << ModePs4);
+    if (ps4 && !m_ps4_auth_source)
+    {
+        m_ps4_auth_source = std::make_shared<PeripheralAuthSource>(this, ModePs4);
+        auth_broker.register_auth_source(ModePs4, m_ps4_auth_source);
+    }
+    else if (!ps4 && m_ps4_auth_source)
+    {
+        // Fails whatever was waiting on it, which aborts the request in flight here
+        auth_broker.unregister_auth_source(ModePs4, m_ps4_auth_source.get());
+        m_ps4_auth_source->fail_all();
+        m_ps4_auth_source.reset();
+    }
+}
+
+void SecondaryPicoDevice::start_auth(uint8_t mode, AuthRequest &request)
+{
+    if (m_auth_request || !m_connected || !m_version_checked)
+    {
+        request.state = AuthRequest::State::Failed;
+        return;
+    }
+    m_auth_request = &request;
+    m_auth_mode = mode;
+    m_auth_tag++;
+    m_auth_sent = false;
+    m_auth_started = millis();
+}
+
+void SecondaryPicoDevice::abort_auth(AuthRequest &request)
+{
+    if (m_auth_request == &request)
+    {
+        m_auth_request = nullptr;
+    }
+}
+
+void SecondaryPicoDevice::finish_auth(bool ok)
+{
+    if (!m_auth_request)
+        return;
+    m_auth_request->state = ok ? AuthRequest::State::Done : AuthRequest::State::Failed;
+    m_auth_request = nullptr;
+}
+
+bool SecondaryPicoDevice::auth_step(uint32_t now)
+{
+    if (!m_auth_request)
+        return false;
+    if (!m_connected || now - m_auth_started > auth_timeout_ms)
+    {
+        finish_auth(false);
+        return false;
+    }
+    if (!m_auth_sent)
+    {
+        AuthRequest &request = *m_auth_request;
+        bool const set = request.op == AuthRequest::Op::Set;
+        uint8_t const len = static_cast<uint8_t>(std::min<uint16_t>(request.len, AuthRequest::MAX_LEN));
+        m_auth_tx[0] = SLAVE_CMD_AUTH_REQUEST;
+        m_auth_tx[1] = m_auth_tag;
+        m_auth_tx[2] = m_auth_mode;
+        m_auth_tx[3] = set ? 1 : 0;
+        m_auth_tx[4] = request.report_id;
+        m_auth_tx[5] = len;
+        size_t tx_len = SECONDARY_PICO_AUTH_REQUEST_HEADER;
+        if (set)
+        {
+            memcpy(m_auth_tx + tx_len, request.data, len);
+            tx_len += len;
+        }
+        return start_transfer(Transfer::AuthRequest, m_auth_tx, tx_len, nullptr, 0);
+    }
+    // Asked every ms until it's done
+    if (now == m_auth_last_poll)
+        return false;
+    m_auth_last_poll = now;
+    m_auth_cmd[0] = SLAVE_CMD_AUTH_RESULT;
+    memset(m_auth_rx, 0, sizeof(m_auth_rx));
+    return start_transfer(Transfer::AuthResult, m_auth_cmd, 1, m_auth_rx, sizeof(m_auth_rx));
+}
+
+void SecondaryPicoDevice::auth_result_received()
+{
+    if (!m_auth_request || m_auth_rx[0] != m_auth_tag)
+        return;
+    uint8_t const state = m_auth_rx[1];
+    if (state == SECONDARY_PICO_AUTH_OK)
+    {
+        if (m_auth_request->op == AuthRequest::Op::Get)
+        {
+            uint8_t const len = std::min<uint8_t>(m_auth_rx[2], AuthRequest::MAX_LEN);
+            memcpy(m_auth_request->data, m_auth_rx + SECONDARY_PICO_AUTH_RESULT_HEADER, len);
+            m_auth_request->len = len;
+        }
+        finish_auth(true);
+    }
+    else if (state == SECONDARY_PICO_AUTH_FAILED)
+    {
+        finish_auth(false);
+    }
 }

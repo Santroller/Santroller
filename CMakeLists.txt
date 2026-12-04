@@ -126,7 +126,7 @@ set(PICO_SDK_FETCH_FROM_GIT TRUE)
 set(PICO_PIO_USB_PATH ${CMAKE_SOURCE_DIR}/lib/pico_pio_usb)
 set(PICO_TINYUSB_PATH ${CMAKE_SOURCE_DIR}/lib/tinyusb)
 set(PICO_BTSTACK_PATH ${CMAKE_SOURCE_DIR}/lib/btstack)
-set(PICO_BOARD pico_w_compat CACHE STRING "Board type")
+set(PICO_BOARD pico2_w_compat CACHE STRING "Board type")
 list(PREPEND PICO_BOARD_HEADER_DIRS ${CMAKE_SOURCE_DIR}/boards)
 set(PICO_BOARD_HEADER_DIRS ${PICO_BOARD_HEADER_DIRS} CACHE STRING "PICO board header directories" FORCE)
 set(PFB_WITH_IMAGE_ENCRYPTION OFF)
@@ -427,6 +427,16 @@ add_executable(
   src/input/bt.cpp
   src/devices/usb.cpp
   src/usb/auth_broker.cpp
+  src/usb/auth_source.cpp
+  src/usb/local_auth_source.cpp
+  src/usb/ps4_auth_arbiter.cpp
+  src/devices/usb_hub_output.cpp
+  src/usb/pio_hub/usb_port.cpp
+  src/usb/pio_hub/usb_frame.cpp
+  src/usb/pio_hub/control_pipe.cpp
+  src/usb/pio_hub/virtual_usb_device.cpp
+  src/usb/pio_hub/pio_usb_hub.cpp
+  ${PICO_PIO_USB_PATH}/src/pio_usb_multi_device.c
   src/devices/wii.cpp
   src/devices/ps2.cpp
   src/devices/ps2_emulation.cpp
@@ -568,6 +578,18 @@ target_include_directories(${TARGET} PUBLIC
 pico_set_program_name(${TARGET} "Santroller")
 # BTstack's flash bank would sit inside the config, see btstack_ram_flash_bank.cpp
 target_link_options(${TARGET} PRIVATE -Wl,--wrap=pico_flash_bank_instance)
+# The USB hub output's packet handler keeps running on core1 while core0 writes flash, so nothing it reaches can
+# be in flash. GCC would otherwise turn its copy loops into calls to the SDK's memcpy and memset wrappers, which are.
+set_source_files_properties(
+  ${PICO_PIO_USB_PATH}/src/pio_usb.c
+  ${PICO_PIO_USB_PATH}/src/pio_usb_multi_device.c
+  PROPERTIES COMPILE_OPTIONS "-fno-tree-loop-distribute-patterns")
+# The tinyusb calls the emulated devices make, sent to the USB hub output's devices while one of its ports is
+# current (see usb/pio_hub/usb_port.hpp)
+foreach(fn tud_control_xfer tud_control_status usbd_edpt_xfer usbd_edpt_busy usbd_edpt_claim usbd_edpt_release
+        usbd_open_edpt_pair usbd_edpt_open usbd_edpt_stall usbd_edpt_stalled tud_mounted tud_suspended tud_remote_wakeup)
+  target_link_options(${TARGET} PRIVATE -Wl,--wrap=${fn})
+endforeach()
 target_compile_definitions(${TARGET} PRIVATE PFB_RESERVED_FILESYSTEM_SIZE_KB=${PFB_RESERVED_FILESYSTEM_SIZE_KB})
 # Isochronous IN on the USB host port, for microphones. The RX buffer fits a 48kHz stereo 16 bit packet,
 # and the ring holds ~20 frames of it so a slow main loop doesn't lose audio

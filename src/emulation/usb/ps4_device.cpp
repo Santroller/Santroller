@@ -15,6 +15,7 @@ class UsbHostInterface;
 #include "hid_reports.h"
 #include "emulation/usb/usb_devices.h"
 #include "devices/usb/host/hid/hid_host.h"
+#include "utils.h"
 
 // 61/1024 °/s and 1/8192 g per count (PS4_IMU_GYRO_PER_DPS and PS4_IMU_ACCEL_PER_G)
 static void ps4_set_motion_scale(PS4FeatureReport &report)
@@ -70,7 +71,8 @@ static PS4FeatureReport ps4_feature_report(SubType subtype)
         report.device_type = PS4DeviceGuitar;
         report.analog_pressure = true;
         report.extended_data = true;
-        report.wireless = true;
+        // Not marked wireless: a PS5 never authenticates a PS4 device that says it is, so the guitar
+        // enumerated but never showed up in game
         report.guitar.selector_switch = subtype == RockBandGuitar;
         report.guitar.tilt = true;
         report.guitar.whammy_bar = true;
@@ -113,6 +115,11 @@ uint8_t const desc_hid_report_ps4[] =
 PS4GamepadDevice::PS4GamepadDevice()
 {
 }
+
+PS4GamepadDevice::~PS4GamepadDevice()
+{
+    auth_broker.ps4_auth.forget(this);
+}
 void PS4GamepadDevice::initialize()
 {
     m_epin = next_epin();
@@ -135,6 +142,7 @@ void PS4GamepadDevice::initialize()
 }
 void PS4GamepadDevice::process(bool full_poll, bool send_events)
 {
+    service_deferred_report();
     if (!tud_ready())
     {
         for (const auto &profile : profiles)
@@ -247,26 +255,43 @@ uint16_t PS4GamepadDevice::report_desc_len()
     return sizeof(desc_hid_report_ps4);
 }
 
+std::shared_ptr<AuthRequest> PS4GamepadDevice::get_report_deferred(uint8_t report_id, hid_report_type_t report_type, uint16_t reqlen)
+{
+    if (report_type != HID_REPORT_TYPE_FEATURE)
+    {
+        return nullptr;
+    }
+    switch (report_id)
+    {
+    case ReportId::ReportIdPs4GetResponse:
+    case ReportId::ReportIdPs4GetAuthStatus:
+    case ReportId::ReportIdPs4GetAuthPageSize:
+        // Sent on to whatever signs our challenges, which may be busy with another device's or on a
+        // secondary pico, so the reply comes later
+        return auth_broker.ps4_auth.get_report(this, report_id, reqlen, millis());
+    default:
+        return nullptr;
+    }
+}
+
+uint16_t PS4GamepadDevice::deferred_report_done(uint8_t report_id, const AuthRequest &request, uint8_t *buffer, uint16_t reqlen)
+{
+    uint16_t len = HIDDevice::deferred_report_done(report_id, request, buffer, reqlen);
+    if (report_id == ReportId::ReportIdPs4GetAuthPageSize && !len)
+    {
+        // A DualShock 4 doesn't answer this one, but the console needs it
+        len = tu_min16(sizeof(ps4_pagesize_report), reqlen);
+        memcpy(buffer, &ps4_pagesize_report, len);
+    }
+    return len;
+}
+
 uint16_t PS4GamepadDevice::get_report(uint8_t report_id, hid_report_type_t report_type, uint8_t *buffer, uint16_t reqlen)
 {
-    (void)report_id;
-    (void)report_type;
-    (void)buffer;
-    (void)reqlen;
     if (report_type != HID_REPORT_TYPE_FEATURE)
     {
         return 0;
     }
-    bool status;
-    std::shared_ptr<HidHost> host_device;
-    // PS4 auth uses HID feature reports directly, not XGIP packets
-    // So we still need direct access to the host device here
-    auto auth_device = auth_broker.get_auth_device(ModePs4);
-    if (auth_device)
-    {
-        host_device = std::static_pointer_cast<HidHost>(auth_device);
-    }
-
     switch (report_id)
     {
     case ReportId::ReportIdPs4Feature: {
@@ -274,26 +299,8 @@ uint16_t PS4GamepadDevice::get_report(uint8_t report_id, hid_report_type_t repor
         memcpy(buffer, &report, sizeof(report));
         return sizeof(report);
     }
-    case ReportId::ReportIdPs4GetResponse:
-    case ReportId::ReportIdPs4GetAuthStatus:
-        if (host_device)
-        {
-            return host_device->get_report(report_id, report_type, buffer, reqlen, nullptr);
-        }
-        return 0;
     case ReportId::ReportIdPs4GetAuthPageSize:
-
-        if (host_device)
-        {
-            status = false;
-            reqlen = host_device->get_report(report_id, report_type, buffer, reqlen, &status);
-            if (status)
-            {
-                return reqlen;
-            }
-        }
-        // try to pass through to ps4 over usb host if one exists
-        // if it is a ds4 the request will fail but we need to return this one in that case
+        // Nothing to sign our challenges, see get_report_deferred
         memcpy(buffer, &ps4_pagesize_report, sizeof(ps4_pagesize_report));
         return sizeof(ps4_pagesize_report);
     }
@@ -302,13 +309,6 @@ uint16_t PS4GamepadDevice::get_report(uint8_t report_id, hid_report_type_t repor
 
 void PS4GamepadDevice::set_report(uint8_t report_id, hid_report_type_t report_type, uint8_t const *buffer, uint16_t bufsize)
 {
-    std::shared_ptr<HidHost> host_device;
-    // PS4 auth uses HID feature reports directly
-    auto auth_device = auth_broker.get_auth_device(ModePs4);
-    if (auth_device)
-    {
-        host_device = std::static_pointer_cast<HidHost>(auth_device);
-    }
     switch (report_type)
     {
     case HID_REPORT_TYPE_FEATURE: {
@@ -317,10 +317,7 @@ void PS4GamepadDevice::set_report(uint8_t report_id, hid_report_type_t report_ty
         case 0:
             return;
         case ReportId::ReportIdPs4SetChallenge:
-            if (host_device)
-            {
-                host_device->set_report(report_id, report_type, (uint8_t *)buffer, bufsize, nullptr);
-            }
+            auth_broker.ps4_auth.set_report(this, buffer, bufsize, millis());
             return;
         }
         break;

@@ -21,7 +21,7 @@ Ps4Host::~Ps4Host()
     if (m_auth_registered)
     {
         auth_broker.unregister_handler(ModePs4);
-        auth_broker.unregister_auth_device(ModePs4);
+        auth_broker.unregister_auth_source(ModePs4, m_auth_source.get());
         m_auth_registered = false;
     }
 }
@@ -31,7 +31,7 @@ void Ps4Host::disconnect()
     if (m_auth_registered)
     {
         auth_broker.unregister_handler(ModePs4);
-        auth_broker.unregister_auth_device(ModePs4);
+        auth_broker.unregister_auth_source(ModePs4, m_auth_source.get());
         m_auth_registered = false;
     }
 
@@ -199,8 +199,9 @@ std::shared_ptr<UsbHostInterface> Ps4Host::open(std::shared_ptr<UsbHostDevice> l
             auth_broker.register_handler(ModePs4, [intf](XGIPProtocol *packet) {
                 // PS4 doesn't use XGIP, this is just for interface compatibility
             });
-            // Also register the device itself for HID feature report auth
-            auth_broker.register_auth_device(ModePs4, intf);
+            // And as what signs the challenges, which are HID feature reports
+            intf->m_auth_source = std::make_shared<LocalHidAuthSource>(intf.get());
+            auth_broker.register_auth_source(ModePs4, intf->m_auth_source);
             intf->m_auth_registered = true;
         }
         if (intf->m_subtype == LiveGuitar)

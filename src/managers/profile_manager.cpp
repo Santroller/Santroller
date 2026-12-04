@@ -11,6 +11,7 @@
 #include "emulation/bt/bt_gamepad.h"
 #include "emulation/standby_lighting.hpp"
 #include "emulation/usb/usb_descriptors.h"
+#include "usb/pio_hub/pio_usb_hub.hpp"
 #include <algorithm>
 
 namespace
@@ -341,9 +342,14 @@ void ProfileManager::update(bool full_poll, bool send_events)
         }
     }
     const bool host_suspended = UsbDevice::update_host_suspended();
+    const auto &hub = PioUsbHub::instance();
     for (const auto &instance : m_instances)
     {
-        if (host_suspended && instance->suspends_with_host())
+        // A device on the USB hub output talks to its own port, and sleeps when that port does
+        const uint8_t port = hub.running() ? hub.port_of(instance.get()) : usb_port::NATIVE;
+        UsbPortScope scope(port);
+        const bool suspended = port == usb_port::NATIVE ? host_suspended : hub.port_suspended(port);
+        if (suspended && instance->suspends_with_host())
         {
             instance->process_suspended(full_poll, send_events);
         }
@@ -516,6 +522,8 @@ bool ProfileManager::has_output_instances() const
 
 void ProfileManager::prepare_for_config_reload()
 {
+    // Profiles claim the hub's ports again as they load, see finish_config_reload
+    PioUsbHub::instance().begin_rebuild();
     m_last_subtypes = m_current_subtypes;
     m_current_subtypes.clear();
     m_subtypes_changed = false;
@@ -565,6 +573,8 @@ void ProfileManager::prepare_for_config_reload()
 
 void ProfileManager::finish_config_reload()
 {
+    // Hub ports no profile claimed this time are left empty
+    PioUsbHub::instance().end_rebuild();
     // The old endpoint buffers must remain alive until the device stack has stopped using them.
     std::fill(std::begin(m_previous_usb_instances), std::end(m_previous_usb_instances), nullptr);
     std::fill(std::begin(m_previous_usb_instances_by_epin), std::end(m_previous_usb_instances_by_epin), nullptr);
@@ -734,6 +744,8 @@ void ProfileManager::clear_all()
     std::fill(std::begin(m_usb_instances_by_epin), std::end(m_usb_instances_by_epin), nullptr);
     std::fill(std::begin(m_usb_instances_by_epout), std::end(m_usb_instances_by_epout), nullptr);
     std::fill(std::begin(m_usb_reload_identities), std::end(m_usb_reload_identities), UsbReloadIdentity{});
+    // Nothing claims a hub port, so finish_config_reload empties them all
+    PioUsbHub::instance().begin_rebuild();
     finish_config_reload();
 }
 
@@ -841,11 +853,20 @@ void ProfileManager::set_usb_instance_by_epout(uint8_t ep, std::shared_ptr<UsbDe
 
 void ProfileManager::map_usb_instance_epin(uint8_t ep, uint8_t interface_id)
 {
+    // A device on the USB hub output owns its port's endpoints, they aren't the native port's
+    if (usb_port::current() != usb_port::NATIVE)
+    {
+        return;
+    }
     set_usb_instance_by_epin(ep & (~0x80), get_usb_instance(interface_id));
 }
 
 void ProfileManager::map_usb_instance_epout(uint8_t ep, uint8_t interface_id)
 {
+    if (usb_port::current() != usb_port::NATIVE)
+    {
+        return;
+    }
     set_usb_instance_by_epout(ep, get_usb_instance(interface_id));
 }
 

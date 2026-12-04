@@ -57,6 +57,9 @@
 #include "ring_buffer.h"
 #include "hci.h"
 #include "devices/bt/bluetooth_stack.hpp"
+#include "devices/usb_hub_output.hpp"
+#include "usb/pio_hub/pio_usb_hub.hpp"
+#include "usb/auth_broker.h"
 #include "secondary_pico.hpp"
 
 // std::terminate's default handler prints the demangled type of whatever was thrown, which links in
@@ -314,16 +317,30 @@ void send_debug(uint8_t *data, size_t len)
 
 static void initialize_device_stack()
 {
+    // This covers a reattach still waiting. A config load at boot asks for one before the stack is up,
+    // and doing it later would wipe what detection saw of a host that enumerated in the meantime,
+    // without it enumerating again (the stack is already running, so nothing restarts), so a console
+    // only told apart by timing (a Switch, a Wii) was never detected
+    reattach_pending = false;
     UsbDetectionState::instance().restart_enumeration();
     const tusb_rhport_init_t rh_init = {
         .role = TUSB_ROLE_DEVICE,
         .speed = TUD_OPT_HIGH_SPEED ? TUSB_SPEED_HIGH : TUSB_SPEED_FULL};
     tud_rhport_init(TUD_OPT_RHPORT, &rh_init);
+    // A USB hub output on the native port's pins keeps it off the bus
+    UsbHubOutputDevice::native_stack_started();
     ProfileManager::instance().initialize_device_bluetooth();
 }
 
 void reinitialize_device_stack()
 {
+    // The hub output has the native port's pins, so there's nothing to restart, and detaching would
+    // drop the hub's pull-up with it
+    if (UsbHubOutputDevice::sharing_native_port())
+    {
+        ProfileManager::instance().finish_config_reload();
+        return;
+    }
     ProfileManager::instance().deinitialize_device_bluetooth();
     // The tool can't reach us while detached. Done now rather than on reattach, so its return grace
     // starts while it still counts as open, and a reload landing mid-detach doesn't wipe it
@@ -352,7 +369,8 @@ static void reattach_device_stack()
 static void update_usb_host_presence()
 {
     uint32_t now = millis();
-    bool host_active = tud_connected() && !tud_suspended();
+    // A host using the USB hub output counts too, the native port may be out of use (sharesNativePins)
+    bool host_active = (tud_connected() && !tud_suspended()) || PioUsbHub::instance().host_active();
     bool vbus = false;
     bool vbus_known = BluetoothStack::instance().vbus_present(vbus, now);
     auto &presence = UsbHostPresence::instance();
@@ -464,6 +482,7 @@ int main()
         reattach_device_stack();
         tud_task(); // tinyusb device task
         tuh_task();
+        auth_broker.task();
         bt_config_service_handle_requests();
         HIDConfigDevice::check_firmware_update_timeout();
         HIDConfigDevice::tear_down_for_firmware_update();

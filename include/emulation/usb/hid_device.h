@@ -10,6 +10,8 @@
 #include "config/input_detector.hpp"
 
 #include "tusb.h"
+#include "usb/auth_source.hpp"
+#include <memory>
 
 // TUD_HID_INOUT_DESCRIPTOR with the IN endpoint first, as real controllers have it. Some hosts take the first
 // endpoint as the IN one: GHL's own PS3 driver never configures the dongle otherwise.
@@ -59,9 +61,23 @@ public:
     // profiles' minimum report interval has passed since the last report.
     bool skip_report_this_frame();
     bool ready();
+    // A GET_REPORT answered once a request finishes (eg one sent on to an auth source), instead of
+    // with get_report straight away. null to answer it now
+    virtual std::shared_ptr<AuthRequest> get_report_deferred(uint8_t report_id, hid_report_type_t report_type, uint16_t reqlen)
+    {
+        return nullptr;
+    }
+    // The reply to a deferred GET_REPORT, once its request finished. Returns its length
+    virtual uint16_t deferred_report_done(uint8_t report_id, const AuthRequest &request, uint8_t *buffer, uint16_t reqlen);
+    // Sends the reply to a deferred GET_REPORT if its request finished. From process(), so it goes to
+    // the port the device is on
+    void service_deferred_report();
 
 protected:
     const tusb_hid_descriptor_hid_t *hid_descriptor;
+    // The GET_REPORT waiting on a request, until it's answered or the host sends another request
+    std::shared_ptr<AuthRequest> m_deferred;
+    tusb_control_request_t m_deferred_request;
     uint8_t itf_protocol;  // Boot mouse or keyboard
     uint8_t protocol_mode; // Boot (0) or Report protocol (1)
     uint8_t idle_rate;     // up to application to handle idle rate

@@ -15,6 +15,7 @@
 #include "devices/bt/bluetooth_stack.hpp"
 #include "secondary_pico.hpp"
 #include "main.hpp"
+#include "usb/pio_hub/pio_usb_hub.hpp"
 
 #include <memory>
 
@@ -193,8 +194,10 @@ bool ConfigLoader::apply(const ConfigImage &image, ConsoleMode current_mode)
         usb_instances++;
         only_microphones &= instance->subtype == SubType_Microphone; });
     const bool xbox360_microphone = resolved_mode == ModeXbox360 && usb_instances && only_microphones;
+    // With the USB hub output running the controllers are all on it, which leaves the native port for the
+    // config tool whatever the mode
     if ((nothing_matched && !idle_xbox_one_adapter) || resolved_mode == ModeHid ||
-        (resolved_mode == ModeXbox360 && !xbox360_microphone))
+        (resolved_mode == ModeXbox360 && !xbox360_microphone) || PioUsbHub::instance().running())
     {
         auto confDevice = HIDConfigDevice::instance;
         confDevice->interface_id = profile_mgr.usb_instance_count();

@@ -524,6 +524,12 @@ void secondary_pico_slave_init(i2c_inst_t *i2c_block, uint sda_pin, uint scl_pin
 
     i2c_init(i2c_block, 400000);
     i2c_slave_init(i2c_block, slave_addr, i2c_slave_handler);
+    // Holds the bus rather than dropping bytes when the FIFO fills while interrupts are off (writing
+    // flash for an OTA, say), so the master's transfer stretches instead of coming up short
+    i2c_hw_t *hw = i2c_get_hw(i2c_block);
+    hw->enable = 0;
+    hw_set_bits(&hw->con, I2C_IC_CON_RX_FIFO_FULL_HLD_CTRL_BITS);
+    hw->enable = 1;
     g_is_secondary_pico_mode = true;
 }
 

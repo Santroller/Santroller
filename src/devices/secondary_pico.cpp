@@ -412,8 +412,13 @@ void SecondaryPicoDevice::transfer_succeeded(Transfer transfer)
         break;
     case Transfer::OtaBegin:
         m_ota_stage = OtaStage::Chunks;
+        m_ota_next = millis() + ota_erase_ms;
         break;
     case Transfer::OtaChunk: {
+        // It writes each chunk from its I2C interrupt with interrupts off, erasing a sector first at
+        // each sector start. Anything sent meanwhile overflows its FIFO and the chunk comes up short,
+        // which it drops, so the next one waits that out
+        m_ota_next = millis() + (m_ota_offset % 4096 == 0 ? ota_erase_ms : ota_program_ms);
         m_ota_offset += SECONDARY_PICO_OTA_CHUNK_SIZE;
         uint32_t percent = m_ota_total_size > 0 ? (m_ota_offset * 100) / m_ota_total_size : 0;
         if (percent > 100)
@@ -729,6 +734,8 @@ void SecondaryPicoDevice::update(bool full_poll, bool send_events)
 
     if (m_ota_in_progress)
     {
+        if ((int32_t)(now - m_ota_next) < 0)
+            return;
         ota_step();
         return;
     }
@@ -767,7 +774,9 @@ bool SecondaryPicoDevice::send_ota_begin(uint32_t total_size)
     m_host_ota = true;
     m_ota_cmd_buf[0] = SLAVE_CMD_OTA_BEGIN;
     memcpy(&m_ota_cmd_buf[1], &total_size, 4);
-    return host_transfer(m_ota_cmd_buf, sizeof(m_ota_cmd_buf));
+    bool const ok = host_transfer(m_ota_cmd_buf, sizeof(m_ota_cmd_buf));
+    m_ota_next = millis() + ota_erase_ms;
+    return ok;
 }
 
 bool SecondaryPicoDevice::send_ota_chunk(uint32_t offset, const uint8_t *data, uint16_t length)
@@ -775,15 +784,22 @@ bool SecondaryPicoDevice::send_ota_chunk(uint32_t offset, const uint8_t *data, u
     if (length > SECONDARY_PICO_OTA_CHUNK_SIZE)
         return false;
     wait_idle();
+    // Gives it time to write the last chunk, as for an automatic update (see transfer_succeeded)
+    while ((int32_t)(millis() - m_ota_next) < 0)
+        tight_loop_contents();
     m_ota_chunk_buf[0] = SLAVE_CMD_OTA_CHUNK;
     memcpy(&m_ota_chunk_buf[1], &offset, 4);
     memcpy(&m_ota_chunk_buf[5], data, length);
-    return host_transfer(m_ota_chunk_buf, 5 + length);
+    bool const ok = host_transfer(m_ota_chunk_buf, 5 + length);
+    m_ota_next = millis() + (offset % 4096 == 0 ? ota_erase_ms : ota_program_ms);
+    return ok;
 }
 
 bool SecondaryPicoDevice::send_ota_finish(uint32_t total_size)
 {
     wait_idle();
+    while ((int32_t)(millis() - m_ota_next) < 0)
+        tight_loop_contents();
     m_ota_cmd_buf[0] = SLAVE_CMD_OTA_FINISH;
     memcpy(&m_ota_cmd_buf[1], &total_size, 4);
     bool ok = host_transfer(m_ota_cmd_buf, sizeof(m_ota_cmd_buf));

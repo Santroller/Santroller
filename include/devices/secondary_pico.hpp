@@ -234,6 +234,11 @@ private:
     OtaStage m_ota_stage = OtaStage::Begin;
     bool m_rebooting = false;
     uint32_t m_ota_offset = 0;
+    // When the next OTA transfer can go, after the secondary has written the last chunk to flash.
+    // A sector erase is typically 45ms, a page program well under 3ms
+    static constexpr uint32_t ota_erase_ms = 100;
+    static constexpr uint32_t ota_program_ms = 4;
+    uint32_t m_ota_next = 0;
     uint32_t m_ota_total_size = 0;
     uint8_t m_ota_sha256[32] = {};
     uint32_t m_last_ota_percent = 0;

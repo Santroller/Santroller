@@ -643,6 +643,29 @@ TEST_F(XoneDevice, Rb4DisconnectsAnInstrumentReplacedByAGamepadAndAcceptsNewDrum
     EXPECT_EQ(payload_of(reports[0])[3], 0x02);
 }
 
+TEST_F(XoneDevice, Rb4GamepadDescriptorAlsoReportsAnEmptySlotInBand)
+{
+    ConfigManager::instance().set_xbox_one_legacy_adapter(true);
+    ConfigManager::instance().set_xbox_one_legacy_adapter_gamepad(true);
+    plug(RockBandGuitar);
+    run(600);
+    start();
+    from_console(packet(GIP_LEGACY_REQUEST_DEVICE_INFO, 0, next_seq()));
+    run(100);
+
+    dev->profiles[0]->subtype = Gamepad;
+    mapping->bytes = {0x10};
+    auto sent = run(100);
+    auto disconnects = of_type(sent, GIP_LEGACY_DISCONNECT);
+    ASSERT_EQ(disconnects.size(), 1u);
+    EXPECT_EQ(payload_of(disconnects[0]), (Bytes{0}));
+    auto reports = of_type(sent, GIP_INPUT_REPORT);
+    ASSERT_EQ(reports.size(), 1u);
+    Bytes empty(14, 0);
+    empty[3] = 0xFF;
+    EXPECT_EQ(payload_of(reports[0]), empty);
+}
+
 TEST_F(XoneDevice, ForcedModeOverridesStickyWlaAndConsoleAuthState)
 {
     ConfigManager::instance().set_xbox_one_legacy_adapter(true);

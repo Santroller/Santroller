@@ -1289,6 +1289,24 @@ void XboxOneGamepadDevice::send_legacy_disconnection(uint8_t user_index)
 
     queue_xbone_report(packet, sizeof(packet));
     printf("Sent legacy disconnection for user_index %d\n", user_index);
+
+    // With the gamepad descriptor, GameInput on Xbox drops everything but 0x20 reports, so the disconnect is
+    // repeated in-band. Queued so it stays in order with device info and disconnects
+    if (legacy_gamepad())
+    {
+        GipLegacyWirelessReport_t empty = {};
+        empty.user_index = user_index;
+        empty.device_type = static_cast<uint8_t>(GipLegacyWirelessDeviceType::Empty);
+
+        outgoingXGIP.reset();
+        outgoingXGIP.setAttributes(GIP_INPUT_REPORT, legacy_report_counter[user_index], 0, 0, 0);
+        outgoingXGIP.setData((const uint8_t *)&empty, sizeof(empty));
+        uint8_t *empty_packet = outgoingXGIP.generatePacket();
+        queue_xbone_report(empty_packet, outgoingXGIP.getPacketLength());
+        legacy_report_counter[user_index]++;
+        if (legacy_report_counter[user_index] == 0)
+            legacy_report_counter[user_index] = 1;
+    }
 }
 
 bool XboxOneGamepadDevice::send_legacy_ghl_report(uint8_t (&profile_buf)[sizeof(XboxOneRockBandGuitar_Data_t)], uint8_t &counter, bool ghl_navigation)

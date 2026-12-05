@@ -473,6 +473,9 @@ enum class GipLegacyWirelessDeviceType : uint8_t
 {
     Guitar = 0x01,
     Drums = 0x02,
+    // Not sent by the real adapter. Input reports carry this for a slot that has emptied, as with the gamepad
+    // descriptor, GameInput on Xbox only passes 0x20 reports on to games, so 0x23 disconnects never arrive
+    Empty = 0xFF,
 };
 
 typedef struct

@@ -548,7 +548,6 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
                 legacy_ghl_report_valid = false;
                 legacy_ghl_navigation_pending = false;
                 memset(legacy_report_valid, 0, sizeof(legacy_report_valid));
-                legacy_info_requested = false;
                 auth_completed = false;
                 auth_broker.set_auth_completed(ModeXboxOne, false);
                 auth_broker.set_console_authenticated(ModeXboxOne, false);
@@ -643,15 +642,11 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
             }
             legacy_ghl_active = false;
             legacy_game_active = true;
-            // A game may ask again for every report from a slot it doesn't know yet, while every slot's device
-            // info is still on its way
-            uint32_t now = to_ms_since_boot(get_absolute_time());
-            bool repeated = legacy_info_requested && now - legacy_info_request_time < LEGACY_INFO_REQUEST_INTERVAL;
-            legacy_info_requested = true;
-            legacy_info_request_time = now;
+            // Every request is answered: Rock Band 4 asks again straight after an auto-calibrate, and if that goes
+            // unanswered it keeps starting over every 2s
             Profile *legacy_players[MAX_LEGACY_PLAYERS];
             size_t count = players(legacy_players, MAX_LEGACY_PLAYERS, true);
-            for (size_t i = 0; !repeated && i < MAX_LEGACY_PLAYERS; i++)
+            for (size_t i = 0; i < MAX_LEGACY_PLAYERS; i++)
             {
                 if (i < count)
                 {

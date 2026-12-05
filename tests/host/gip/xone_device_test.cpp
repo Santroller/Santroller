@@ -609,6 +609,23 @@ TEST_P(Rb4Instrument, AnnouncesAndReportsOnlyAnInstrumentDeviceType)
 
 INSTANTIATE_TEST_SUITE_P(Supported, Rb4Instrument, ::testing::Values(GuitarHeroGuitar, RockBandGuitar, PowerGigGuitar, ProGuitarMustang, ProGuitarSquier, RockRevolutionGuitar, GuitarHeroDrums, RockBandDrums, PowerGigDrum));
 
+// Rock Band 4 asks again straight after an auto-calibrate; leaving that unanswered makes it start over every 2s
+TEST_F(XoneDevice, Rb4AnswersADeviceInfoRequestRightAfterAnother)
+{
+    ConfigManager::instance().set_xbox_one_legacy_adapter(true);
+    plug(RockBandGuitar);
+    run(600);
+    start();
+    from_console(packet(GIP_LEGACY_REQUEST_DEVICE_INFO, 0, next_seq()));
+    run(10);
+    from_console(packet(GIP_LEGACY_AUTO_CALIBRATE, 0, next_seq(), {0x00, 0x00}));
+    from_console(packet(GIP_LEGACY_REQUEST_DEVICE_INFO, 0, next_seq()));
+    auto infos = of_type(run(10), GIP_LEGACY_DEVICE_INFO);
+    ASSERT_EQ(infos.size(), 1u);
+    EXPECT_EQ(payload_of(infos[0])[0], 0);
+    EXPECT_EQ(payload_of(infos[0])[1], 0x01);
+}
+
 TEST_F(XoneDevice, Rb4DisconnectsAnInstrumentReplacedByAGamepadAndAcceptsNewDrums)
 {
     ConfigManager::instance().set_xbox_one_legacy_adapter(true);

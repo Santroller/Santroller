@@ -20,11 +20,8 @@ class StandbyLightingInstance;
 class ProfileManager
 {
 public:
-    static ProfileManager &instance()
-    {
-        static ProfileManager manager;
-        return manager;
-    }
+    // Defined in one place, see DeviceManager::instance
+    static ProfileManager &instance();
 
     void add_profile(uint32_t profile_id, std::shared_ptr<Profile> profile);
     void remove_profile(uint32_t profile_id);

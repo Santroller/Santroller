@@ -24,11 +24,8 @@ struct StartupTriggerKey
 class ConfigManager
 {
 public:
-    static ConfigManager &instance()
-    {
-        static ConfigManager manager;
-        return manager;
-    }
+    // Defined in one place, see DeviceManager::instance
+    static ConfigManager &instance();
 
     // Console mode management
     ConsoleMode get_current_mode() const { return m_current_mode; }

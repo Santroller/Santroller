@@ -1,6 +1,12 @@
 #include "managers/config_manager.hpp"
 #include "emulation/usb/hid_device.h"
 
+ConfigManager &ConfigManager::instance()
+{
+    static ConfigManager manager;
+    return manager;
+}
+
 bool ConfigManager::mode_recently_changed(uint32_t now, uint32_t window_ms) const
 {
     return (now - m_time_since_mode) < window_ms;

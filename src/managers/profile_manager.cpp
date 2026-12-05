@@ -14,6 +14,12 @@
 #include "usb/pio_hub/pio_usb_hub.hpp"
 #include <algorithm>
 
+ProfileManager &ProfileManager::instance()
+{
+    static ProfileManager manager;
+    return manager;
+}
+
 namespace
 {
 template <typename T>

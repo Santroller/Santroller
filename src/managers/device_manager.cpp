@@ -7,6 +7,12 @@
 #include "devices/wii_emulation.hpp"
 #include <algorithm>
 
+DeviceManager &DeviceManager::instance()
+{
+    static DeviceManager manager;
+    return manager;
+}
+
 void DeviceManager::add_active_device(std::shared_ptr<Device> device)
 {
     m_active_devices.push_back(device);

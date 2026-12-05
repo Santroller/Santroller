@@ -13,11 +13,9 @@ class UsbHostInterface;
 class DeviceManager
 {
 public:
-    static DeviceManager &instance()
-    {
-        static DeviceManager manager;
-        return manager;
-    }
+    // Defined in one place: inline, every file that used it got its own copy of the static's exit-time
+    // destructor (~1.3KB in all), which never runs anyway
+    static DeviceManager &instance();
 
     // Active devices management
     void add_active_device(std::shared_ptr<Device> device);

@@ -6,6 +6,14 @@
 #include "leds/led_mappings.hpp"
 #include "triggers/activation_trigger_list.hpp"
 #include "triggers/activation_trigger.hpp"
+#include "managers/config_manager.hpp"
+
+// Same as src/managers/config_manager.cpp, which isn't built here
+ConfigManager &ConfigManager::instance()
+{
+    static ConfigManager manager;
+    return manager;
+}
 
 Profile::~Profile() {}
 

@@ -30,6 +30,12 @@ bool mode_recently_changed()
 }
 
 // Same as src/managers/device_manager.cpp
+DeviceManager &DeviceManager::instance()
+{
+    static DeviceManager manager;
+    return manager;
+}
+
 void DeviceManager::add_assignable_device(std::shared_ptr<Device> device)
 {
     m_assignable_devices.push_back(device);

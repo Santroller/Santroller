@@ -51,6 +51,9 @@ private:
     uint8_t m_ep_out_size;
     bool m_auth_registered = false;
     bool m_power_on_sent = false;
+    // When it was configured, and the resets sent since as it hasn't announced itself
+    uint32_t m_configured_at = 0;
+    uint8_t m_resets_sent = 0;
     CFG_TUSB_MEM_ALIGN uint8_t m_ep_in_buf[64];
     uint8_t m_last_inputs[64];
 };

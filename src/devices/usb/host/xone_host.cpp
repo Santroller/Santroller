@@ -222,6 +222,8 @@ bool XboxOneHost::set_config()
     {
         usbh_edpt_xfer(m_dev_addr, m_ep_in, m_ep_in_buf, m_ep_in_size);
     }
+    m_configured_at = to_ms_since_boot(get_absolute_time());
+    m_resets_sent = 0;
 
     return true;
 }
@@ -330,6 +332,16 @@ void XboxOneHost::update(bool full_poll, bool send_events)
             dump_gip_packet("sent", item->report, item->len);
             gip_report_queue_pop(m_report_queue);
         }
+    }
+
+    // It only announces itself when it powers up, so one that stayed powered while the host restarted
+    // (a config reload, the secondary pico rebooting) stays silent until it's replugged. A reset makes it
+    // announce again
+    if (!m_gip_device.vendor_id && m_resets_sent < 3 && now - m_configured_at > 1000u + 2000u * m_resets_sent)
+    {
+        uint8_t data[] = {GIP_STATE_RESET};
+        send_feedback_packet(GIP_SET_STATE, true, data, sizeof(data));
+        m_resets_sent++;
     }
 
     // Update GIP device - handles ACK timeout and outgoing packets

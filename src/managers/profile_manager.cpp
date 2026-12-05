@@ -58,6 +58,7 @@ void release_profile_contents(std::unordered_map<uint32_t, std::vector<std::shar
 bool ProfileManager::changed_types()
 {
     printf("subtypes changed=%d n=%zu was=%zu\r\n", m_subtypes_changed, m_current_subtypes.size(), m_last_subtypes.size());
+    auto xbox_one = get_emulated_device(ModeXboxOne);
     for (size_t i = 0; i < std::size(m_usb_instances); ++i)
     {
         if (m_usb_instances[i] != m_previous_usb_instances[i])
@@ -65,8 +66,10 @@ bool ProfileManager::changed_types()
             return true;
         }
         // A reused instance's capabilities are in its descriptors (e.g. the Santroller identity descriptor),
-        // which the host only reads when enumerating
-        if (m_usb_instances[i] && m_usb_instances[i]->capabilities != m_previous_usb_capabilities[i])
+        // which the host only reads when enumerating. The Xbox One device's aren't, and enumerating it again
+        // would make the console authenticate it again, eg when a controller with rumble is unplugged
+        if (m_usb_instances[i] && m_usb_instances[i] != xbox_one &&
+            m_usb_instances[i]->capabilities != m_previous_usb_capabilities[i])
         {
             return true;
         }

@@ -27,6 +27,7 @@
 #include "xgip_protocol.h"
 #include "utils.h"
 #include "tusb.h"
+#include "devices/usb/host/host.hpp"
 
 #define SECONDARY_PICO_BASE_ADDR 0x75
 
@@ -72,6 +73,30 @@
 #define SECONDARY_PICO_XB1_TO_HEADER 9
 #define SECONDARY_PICO_XB1_FROM_HEADER 7
 #define SECONDARY_PICO_XB1_MAX 1024
+
+// The USB host interfaces on the secondary pico, so profiles here can be assigned to them. USB_LIST reads
+// [count, entries...], each [dev addr, interface, subtype, flags, vid (2), pid (2), hardware id (8)].
+// USB_SUBSCRIBE writes [cmd, first index, count, entries...], each [dev addr, interface, kind << 6 | output
+// tag, output value (2)]: the output to read from that interface, as a button (kind 0), an axis (1) or an
+// axis as a button (2). Each comes back as a button or axis event with id USB_ID_BASE + its index. A count of
+// 0 from index 0 clears them. USB_OUTPUT writes [cmd, dev addr, interface, rumble left, right, player led].
+// Keep in sync with include/devices/secondary_pico.hpp
+#define SLAVE_CMD_USB_LIST 0x08
+#define SLAVE_CMD_USB_SUBSCRIBE 0x09
+#define SLAVE_CMD_USB_OUTPUT 0x0A
+#define SECONDARY_PICO_USB_MAX 12
+#define SECONDARY_PICO_USB_ENTRY 16
+#define SECONDARY_PICO_USB_LIST_SIZE (1 + SECONDARY_PICO_USB_MAX * SECONDARY_PICO_USB_ENTRY)
+#define SECONDARY_PICO_USB_SUBS_MAX 128
+#define SECONDARY_PICO_USB_SUB_ENTRY 5
+#define SECONDARY_PICO_USB_SUBS_PER_WRITE 48
+#define SECONDARY_PICO_USB_ID_BASE 0x10000
+#define SECONDARY_PICO_USB_NINTENDO_LAYOUT 0x01
+#define SECONDARY_PICO_USB_MOTION 0x02
+#define SECONDARY_PICO_USB_WHEEL 0x04
+#define SECONDARY_PICO_USB_HARDWARE_ID 0x08
+#define SECONDARY_PICO_USB_RUMBLE 0x10
+#define SECONDARY_PICO_USB_PLAYER_LED 0x20
 
 #define EVENT_QUEUE_MAX 32
 // Inputs configured on the secondary pico report with their index from here, keep in sync with
@@ -134,6 +159,38 @@ static volatile uint8_t g_xb1_out_head = 0;
 static volatile uint8_t g_xb1_out_tail = 0;
 static uint8_t g_xb1_next_id = 0;
 static uint16_t g_xb1_read_off = 0;
+
+// The USB host interfaces here, for the master to assign profiles to. Built from the main loop into the
+// buffer the I2C interrupt isn't reading from
+static uint8_t g_usb_list[2][SECONDARY_PICO_USB_LIST_SIZE];
+static volatile uint8_t g_usb_list_cur = 0;
+static uint32_t g_usb_list_built = 0;
+// What the master reads from them. Written from the I2C interrupt, read from the main loop
+struct UsbSubscription
+{
+    uint8_t dev_addr;
+    uint8_t interface;
+    uint8_t kind_tag;
+    uint16_t value;
+    // Not sent since the master asked for it
+    volatile bool fresh;
+    uint16_t last;
+};
+static UsbSubscription g_usb_subs[SECONDARY_PICO_USB_SUBS_MAX];
+static volatile uint8_t g_usb_sub_count = 0;
+static uint32_t g_usb_subs_polled = 0;
+// Rumble and player LEDs from the master, applied from the main loop
+struct UsbOutput
+{
+    uint8_t dev_addr;
+    uint8_t interface;
+    uint8_t left;
+    uint8_t right;
+    uint8_t player;
+    bool used;
+    volatile bool dirty;
+};
+static UsbOutput g_usb_outputs[4];
 
 static std::vector<std::shared_ptr<Device>> g_secondary_sub_devices;
 // Holds the sub-devices by their ids, so inputs on them are built against them like on the master
@@ -348,6 +405,63 @@ static void secondary_pico_xb1_piece(const uint8_t *buf, size_t len)
     }
 }
 
+static void secondary_pico_usb_subscribe(const uint8_t *buf, size_t len)
+{
+    if (len < 3)
+        return;
+    uint8_t const first = buf[1];
+    uint8_t const count = buf[2];
+    if (!count)
+    {
+        if (!first)
+            g_usb_sub_count = 0;
+        return;
+    }
+    if (len < 3 + (size_t)count * SECONDARY_PICO_USB_SUB_ENTRY || first + count > SECONDARY_PICO_USB_SUBS_MAX ||
+        first > g_usb_sub_count)
+        return;
+    const uint8_t *entry = buf + 3;
+    for (uint8_t i = first; i < first + count; i++, entry += SECONDARY_PICO_USB_SUB_ENTRY)
+    {
+        UsbSubscription &sub = g_usb_subs[i];
+        sub.dev_addr = entry[0];
+        sub.interface = entry[1];
+        sub.kind_tag = entry[2];
+        memcpy(&sub.value, entry + 3, 2);
+        sub.fresh = true;
+    }
+    __dmb();
+    if (first + count > g_usb_sub_count)
+        g_usb_sub_count = first + count;
+}
+
+static void secondary_pico_usb_output(const uint8_t *buf, size_t len)
+{
+    if (len < 6)
+        return;
+    // Its own slot if it has one, otherwise one no one has
+    UsbOutput *slot = nullptr;
+    for (auto &out : g_usb_outputs)
+    {
+        if (out.used && out.dev_addr == buf[1] && out.interface == buf[2])
+        {
+            slot = &out;
+            break;
+        }
+        if (!out.used && !slot)
+            slot = &out;
+    }
+    if (!slot)
+        return;
+    slot->used = true;
+    slot->dev_addr = buf[1];
+    slot->interface = buf[2];
+    slot->left = buf[3];
+    slot->right = buf[4];
+    slot->player = buf[5];
+    slot->dirty = true;
+}
+
 static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
 {
     switch (event)
@@ -408,6 +522,11 @@ static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
                     memcpy(g_tx_buf + SECONDARY_PICO_XB1_FROM_HEADER, msg.data + g_xb1_read_off, piece);
                     g_tx_len = SECONDARY_PICO_XB1_FROM_HEADER + piece;
                 }
+            }
+            else if (cmd == SLAVE_CMD_USB_LIST)
+            {
+                memcpy(g_tx_buf, g_usb_list[g_usb_list_cur], SECONDARY_PICO_USB_LIST_SIZE);
+                g_tx_len = SECONDARY_PICO_USB_LIST_SIZE;
             }
             else if (cmd == SLAVE_CMD_GET_VERSION)
             {
@@ -476,6 +595,14 @@ static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
                     g_auth_state = SECONDARY_PICO_AUTH_BUSY;
                     g_auth_pending = true;
                 }
+            }
+            else if (g_rx_buf[0] == SLAVE_CMD_USB_SUBSCRIBE)
+            {
+                secondary_pico_usb_subscribe(g_rx_buf, g_rx_len);
+            }
+            else if (g_rx_buf[0] == SLAVE_CMD_USB_OUTPUT)
+            {
+                secondary_pico_usb_output(g_rx_buf, g_rx_len);
             }
             else if (g_rx_buf[0] == SLAVE_CMD_XB1_AUTH_TO)
             {
@@ -600,6 +727,112 @@ static void secondary_pico_run_xb1_auth()
     auth_broker.forward_auth(ModeXboxOne, &packet);
 }
 
+static UsbHostInterface *secondary_pico_usb_find(uint8_t dev_addr, uint8_t interface)
+{
+    for (const auto &device : usb_host_assignable_interfaces())
+    {
+        if (device->dev_addr() == dev_addr && device->interface() == interface)
+            return device.get();
+    }
+    return nullptr;
+}
+
+// Keeps the list of USB host interfaces up to date, reads what the master asked for from them and passes its
+// rumble and LEDs on
+static void secondary_pico_usb_task()
+{
+    uint32_t const now = millis();
+    if (now - g_usb_list_built >= 20)
+    {
+        g_usb_list_built = now;
+        uint8_t *list = g_usb_list[g_usb_list_cur ^ 1];
+        uint8_t count = 0;
+        for (const auto &device : usb_host_assignable_interfaces())
+        {
+            if (count == SECONDARY_PICO_USB_MAX || device->is_bluetooth_adapter())
+                continue;
+            uint8_t *entry = list + 1 + count++ * SECONDARY_PICO_USB_ENTRY;
+            auto const hardware_id = device->hardware_id();
+            uint64_t const id = hardware_id.value_or(0);
+            uint16_t const vid = device->vid();
+            uint16_t const pid = device->pid();
+            entry[0] = device->dev_addr();
+            entry[1] = device->interface();
+            entry[2] = device->subtype();
+            entry[3] = (device->nintendo_face_layout() ? SECONDARY_PICO_USB_NINTENDO_LAYOUT : 0) |
+                       (device->has_motion() ? SECONDARY_PICO_USB_MOTION : 0) |
+                       (device->decodes_wheel() ? SECONDARY_PICO_USB_WHEEL : 0) |
+                       (hardware_id ? SECONDARY_PICO_USB_HARDWARE_ID : 0) |
+                       (device->has_rumble() ? SECONDARY_PICO_USB_RUMBLE : 0) |
+                       (device->has_player_led() ? SECONDARY_PICO_USB_PLAYER_LED : 0);
+            memcpy(entry + 4, &vid, 2);
+            memcpy(entry + 6, &pid, 2);
+            memcpy(entry + 8, &id, 8);
+        }
+        list[0] = count;
+        __dmb();
+        g_usb_list_cur ^= 1;
+    }
+
+    for (auto &out : g_usb_outputs)
+    {
+        if (!out.dirty)
+            continue;
+        out.dirty = false;
+        if (UsbHostInterface *device = secondary_pico_usb_find(out.dev_addr, out.interface))
+        {
+            device->set_rumble(out.left, out.right);
+            device->set_player_led(out.player);
+        }
+    }
+
+    if (now == g_usb_subs_polled)
+        return;
+    g_usb_subs_polled = now;
+    uint8_t const count = g_usb_sub_count;
+    __dmb();
+    for (uint8_t i = 0; i < count; i++)
+    {
+        UsbSubscription &sub = g_usb_subs[i];
+        UsbHostInterface *device = secondary_pico_usb_find(sub.dev_addr, sub.interface);
+        if (!device)
+            continue;
+        proto_Output output = proto_Output_init_zero;
+        output.which_mapping = sub.kind_tag & 0x3F;
+        output.mapping.keycode = sub.value;
+        uint8_t const kind = sub.kind_tag >> 6;
+        uint16_t const value = kind == 1   ? device->tick_analog(output)
+                               : kind == 2 ? device->tick_axis_digital(output)
+                                           : device->tick_digital(output);
+        bool const fresh = sub.fresh;
+        if (!fresh && value == sub.last)
+            continue;
+        // Small wobbles on an axis aren't worth the traffic, but where it rests is
+        if (!fresh && kind == 1 && abs((int)value - (int)sub.last) < 32 && value != 0 && value != UINT16_MAX)
+            continue;
+        proto_Event event = proto_Event_init_zero;
+        uint32_t const id = SECONDARY_PICO_USB_ID_BASE + i;
+        if (kind == 1)
+        {
+            event.which_event = proto_Event_axis_tag;
+            event.event.axis.id = id;
+            event.event.axis.state = value;
+            event.event.axis.stateRaw = value;
+        }
+        else
+        {
+            event.which_event = proto_Event_button_tag;
+            event.event.button.id = id;
+            event.event.button.state = value;
+            event.event.button.stateRaw = value;
+        }
+        if (!secondary_pico_enqueue_event(&event))
+            return;
+        sub.last = value;
+        sub.fresh = false;
+    }
+}
+
 // Tells the master when what's plugged in here can sign auth challenges for something else
 static void secondary_pico_report_auth_sources()
 {
@@ -641,6 +874,7 @@ void secondary_pico_coprocessor_loop()
         {
             secondary_pico_run_xb1_auth();
         }
+        secondary_pico_usb_task();
         secondary_pico_report_auth_sources();
 
         // 1. Update active sub-devices

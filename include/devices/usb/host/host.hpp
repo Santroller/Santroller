@@ -50,6 +50,9 @@ public:
     // Whether Wheel axes read the wheel's own report. Otherwise they are read as the gamepad axes
     // an XInput wheel sends them on
     virtual bool decodes_wheel() const { return false; }
+    // Outputs read for the first time are still on their way (an interface on a secondary pico), so they
+    // don't read as they will yet
+    virtual bool settling() const { return false; }
     virtual void update(bool full_poll, bool send_events);
     bool is_wii_extension(WiiExtType type)
     {
@@ -100,6 +103,8 @@ public:
     uint8_t dev_addr() const { return m_dev_addr; }
     uint8_t interface() const { return m_interface; }
     SubType subtype() const { return m_subtype; }
+    uint16_t vid() const { return m_vid; }
+    uint16_t pid() const { return m_pid; }
     void set_subtype(SubType type) { m_subtype = type; }
     uint32_t source_id() const { return (static_cast<uint32_t>(m_id) << 16) | (static_cast<uint32_t>(m_dev_addr) << 8) | m_interface; }
     // The device's iSerialNumber, if it has one. Interfaces that know something better override this
@@ -149,6 +154,8 @@ void usb_host_remove_assignable_interface(UsbHostInterface *device);
 void usb_host_remove_enumerating_interface(UsbHostInterface *device);
 void usb_host_remove_interfaces_by_address(uint8_t dev_addr);
 size_t usb_host_assignable_interface_count();
+// What profiles can be assigned to on this pico's USB host, for a secondary pico to pass on to its master
+const std::vector<std::shared_ptr<UsbHostInterface>> &usb_host_assignable_interfaces();
 // Turns off the wireless controller with this hotplug event sourceId, if it can be
 void usb_host_power_off(uint32_t source_id);
 void usb_host_add_assignable_devices(bool rescan);

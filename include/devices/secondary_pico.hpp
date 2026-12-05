@@ -63,7 +63,32 @@
 #define SECONDARY_PICO_XB1_FROM_HEADER 7
 #define SECONDARY_PICO_XB1_MAX 1024
 
+// The USB host interfaces on the secondary pico, so profiles here can be assigned to them. USB_LIST reads
+// [count, entries...], each [dev addr, interface, subtype, flags, vid (2), pid (2), hardware id (8)].
+// USB_SUBSCRIBE writes [cmd, first index, count, entries...], each [dev addr, interface, kind << 6 | output
+// tag, output value (2)]: the output to read from that interface, as a button (kind 0), an axis (1) or an
+// axis as a button (2). Each comes back as a button or axis event with id USB_ID_BASE + its index. A count of
+// 0 from index 0 clears them. USB_OUTPUT writes [cmd, dev addr, interface, rumble left, right, player led].
+// Keep in sync with lib/secondary_pico/secondary_pico.cpp
+#define SLAVE_CMD_USB_LIST 0x08
+#define SLAVE_CMD_USB_SUBSCRIBE 0x09
+#define SLAVE_CMD_USB_OUTPUT 0x0A
+#define SECONDARY_PICO_USB_MAX 12
+#define SECONDARY_PICO_USB_ENTRY 16
+#define SECONDARY_PICO_USB_LIST_SIZE (1 + SECONDARY_PICO_USB_MAX * SECONDARY_PICO_USB_ENTRY)
+#define SECONDARY_PICO_USB_SUBS_MAX 128
+#define SECONDARY_PICO_USB_SUB_ENTRY 5
+#define SECONDARY_PICO_USB_SUBS_PER_WRITE 48
+#define SECONDARY_PICO_USB_ID_BASE 0x10000
+#define SECONDARY_PICO_USB_NINTENDO_LAYOUT 0x01
+#define SECONDARY_PICO_USB_MOTION 0x02
+#define SECONDARY_PICO_USB_WHEEL 0x04
+#define SECONDARY_PICO_USB_HARDWARE_ID 0x08
+#define SECONDARY_PICO_USB_RUMBLE 0x10
+#define SECONDARY_PICO_USB_PLAYER_LED 0x20
+
 class SecondaryPicoDevice;
+class RemoteUsbInterface;
 
 // Something plugged into a secondary pico that signs console auth challenges, reached over I2C
 class PeripheralAuthSource : public AuthSource
@@ -136,6 +161,14 @@ public:
     void start_auth(uint8_t mode, AuthRequest &request);
     void abort_auth(AuthRequest &request);
 
+    // Adds the USB host interfaces on the secondary pico to what profiles can be assigned to
+    void rescan(bool first) override;
+    // From RemoteUsbInterface: an output of one of its interfaces, read as a button (kind 0), an axis (1) or
+    // an axis as a button (2). The first read of each asks the secondary pico for it, and reads 0 until its
+    // value comes back
+    uint16_t remote_value(RemoteUsbInterface &device, uint8_t kind, const proto_Output &output);
+    void remote_output_changed() { m_usb_out_dirty = true; }
+
 private:
     // There is one waiting transfer per address, so only one is in flight at a time. process_data
     // runs in the I2C IRQ and only records the result, update() acts on it and starts the next
@@ -153,6 +186,9 @@ private:
         AuthResult,
         Xb1To,
         Xb1From,
+        UsbList,
+        UsbSubscribe,
+        UsbOutput,
     };
     enum class OtaStage : uint8_t
     {
@@ -186,6 +222,10 @@ private:
     // controller answered while the console is authenticating
     bool xb1_step(uint32_t now);
     void xb1_received();
+    // Reads the list of USB host interfaces, sends new subscriptions and rumble / LEDs, if it's time to
+    bool usb_step(uint32_t now);
+    void usb_list_received();
+    void usb_subs_reset();
 
     I2CMasterInterface interface;
     proto_PeripheralDevice m_device;
@@ -271,4 +311,24 @@ private:
     uint8_t m_xb1_done = 0;
     uint16_t m_xb1_rx_off = 0;
     uint8_t m_xb1_rx_data[SECONDARY_PICO_XB1_MAX];
+
+    // Its USB host interfaces, see rescan
+    std::vector<std::shared_ptr<RemoteUsbInterface>> m_usb_devices;
+    struct UsbSub
+    {
+        uint8_t dev_addr;
+        uint8_t interface;
+        uint8_t kind_tag;
+        uint16_t value;
+    };
+    std::vector<UsbSub> m_usb_subs;
+    // How many of m_usb_subs it has, and whether it still has ones from before they were cleared
+    size_t m_usb_subs_sent = 0;
+    bool m_usb_subs_clear = true;
+    bool m_usb_out_dirty = false;
+    bool m_usb_list_due = true;
+    uint32_t m_usb_list_at = 0;
+    uint32_t m_usb_reload_at = 0;
+    uint8_t m_usb_cmd[1] = {SLAVE_CMD_USB_LIST};
+    uint8_t m_usb_tx[3 + SECONDARY_PICO_USB_SUBS_PER_WRITE * SECONDARY_PICO_USB_SUB_ENTRY];
 };

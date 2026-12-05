@@ -225,6 +225,11 @@ void usb_host_power_off(uint32_t source_id)
     }
 }
 
+const std::vector<std::shared_ptr<UsbHostInterface>> &usb_host_assignable_interfaces()
+{
+    return usb_assignable_interfaces;
+}
+
 size_t usb_host_assignable_interface_count()
 {
     return usb_assignable_interfaces.size();

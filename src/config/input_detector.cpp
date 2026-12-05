@@ -387,6 +387,12 @@ bool InputDetector::poll(const std::shared_ptr<Profile> &profile, proto_InputDet
         capture_baseline();
         return false;
     }
+    // Its baseline read outputs it hadn't before, so it's taken again once they're in
+    if (m_command.kind == DetectUsb && std::static_pointer_cast<UsbHostInterface>(m_device)->settling())
+    {
+        capture_baseline();
+        return false;
+    }
     if (m_command.kind == DetectMidi)
     {
         if (poll_midi(event))

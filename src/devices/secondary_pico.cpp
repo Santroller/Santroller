@@ -10,6 +10,10 @@
 #include <mbedtls/version.h>
 #include "usb/auth_broker.h"
 #include "xgip_protocol.h"
+#include "devices/secondary_pico_usb.hpp"
+#include <algorithm>
+#include "managers/device_manager.hpp"
+#include "managers/config_manager.hpp"
 
 // Each slot's input, already encoded
 static bool encode_inputs_callback(pb_ostream_t *stream, const pb_field_t *field, void *const *arg)
@@ -362,6 +366,14 @@ void SecondaryPicoDevice::transfer_failed(Transfer transfer)
         sub_devices_lost();
         // What signed for us there is gone with it
         set_auth_modes(0);
+        if (!m_usb_devices.empty())
+        {
+            for (auto &device : m_usb_devices)
+                device->disconnect();
+            m_usb_devices.clear();
+            usb_subs_reset();
+            reload();
+        }
         // Whatever comes back may have rebooted, so check its version and send its config again
         m_version_checked = false;
         m_wrong_chip = false;
@@ -414,6 +426,15 @@ void SecondaryPicoDevice::transfer_succeeded(Transfer transfer)
         break;
     case Transfer::Xb1From:
         xb1_received();
+        break;
+    case Transfer::UsbList:
+        usb_list_received();
+        break;
+    case Transfer::UsbSubscribe:
+        if (m_usb_subs_clear)
+            m_usb_subs_clear = false;
+        else
+            m_usb_subs_sent = std::min(m_usb_subs.size(), m_usb_subs_sent + SECONDARY_PICO_USB_SUBS_PER_WRITE);
         break;
     case Transfer::OtaBegin:
         m_ota_stage = OtaStage::Chunks;
@@ -530,6 +551,11 @@ void SecondaryPicoDevice::version_received()
     }
     // The slave only keeps its config until it reboots, and this runs after every (re)connect
     m_config_dirty = true;
+    // and the same goes for what it was asked to read from its USB host
+    m_usb_subs_sent = 0;
+    m_usb_subs_clear = true;
+    m_usb_out_dirty = true;
+    m_usb_list_due = true;
 }
 
 // The device a hotplug event is about, and whether its latest one is kept to send again on a full poll
@@ -598,6 +624,9 @@ void SecondaryPicoDevice::decode_events()
             {
                 m_sub_device_status[(static_cast<uint32_t>(event.which_event) << 16) | device_id] = event;
             }
+            // What profiles can be assigned to there may have changed
+            if (event.which_event == proto_Event_usb_tag)
+                m_usb_list_due = true;
             HIDConfigDevice::send_event(event, true);
         }
         event = proto_Event_init_default;
@@ -754,6 +783,9 @@ void SecondaryPicoDevice::update(bool full_poll, bool send_events)
         send_config();
         return;
     }
+
+    if (m_version_checked && usb_step(now))
+        return;
 
     if ((now - m_last_poll) < 2) // Poll for streamed events every 2ms
         return;
@@ -1025,4 +1057,198 @@ void SecondaryPicoDevice::auth_result_received()
     {
         finish_auth(false);
     }
+}
+
+RemoteUsbInterface::RemoteUsbInterface(SecondaryPicoDevice *owner, const uint8_t *entry)
+    : UsbHostInterface(0x80 | entry[0], entry[1], owner->m_id), m_owner(owner), m_flags(entry[3])
+{
+    m_subtype = static_cast<SubType>(entry[2]);
+    memcpy(&m_vid, entry + 4, 2);
+    memcpy(&m_pid, entry + 6, 2);
+    memcpy(&m_hardware_id, entry + 8, 8);
+    still_connected = true;
+}
+
+bool RemoteUsbInterface::same_as(const uint8_t *entry) const
+{
+    uint16_t vid, pid;
+    memcpy(&vid, entry + 4, 2);
+    memcpy(&pid, entry + 6, 2);
+    return entry[0] == remote_dev_addr() && entry[1] == m_interface && entry[2] == m_subtype && entry[3] == m_flags &&
+           vid == m_vid && pid == m_pid;
+}
+
+std::optional<uint64_t> RemoteUsbInterface::hardware_id() const
+{
+    if (!(m_flags & SECONDARY_PICO_USB_HARDWARE_ID))
+        return std::nullopt;
+    return m_hardware_id;
+}
+
+void RemoteUsbInterface::set_rumble(uint8_t left, uint8_t right)
+{
+    if (left == m_rumble_left && right == m_rumble_right)
+        return;
+    m_rumble_left = left;
+    m_rumble_right = right;
+    m_owner->remote_output_changed();
+}
+
+void RemoteUsbInterface::set_player_led(uint8_t player)
+{
+    if (player == m_player)
+        return;
+    m_player = player;
+    m_owner->remote_output_changed();
+}
+
+bool RemoteUsbInterface::settling() const
+{
+    // Long enough for the secondary to see the subscription and its value to come back in an event
+    return m_subscribed_at && millis() - m_subscribed_at < 100;
+}
+
+void SecondaryPicoDevice::rescan(bool first)
+{
+    for (auto &device : m_usb_devices)
+        DeviceManager::instance().add_assignable_device(device);
+}
+
+void SecondaryPicoDevice::usb_subs_reset()
+{
+    for (size_t i = 0; i < m_usb_subs.size(); i++)
+    {
+        m_digital_inputs.erase(SECONDARY_PICO_USB_ID_BASE + i);
+        m_analog_inputs.erase(SECONDARY_PICO_USB_ID_BASE + i);
+    }
+    m_usb_subs.clear();
+    m_usb_subs_sent = 0;
+    m_usb_subs_clear = true;
+}
+
+uint16_t SecondaryPicoDevice::remote_value(RemoteUsbInterface &device, uint8_t kind, const proto_Output &output)
+{
+    UsbSub const sub = {device.remote_dev_addr(), device.interface(),
+                        static_cast<uint8_t>((kind << 6) | (output.which_mapping & 0x3F)),
+                        static_cast<uint16_t>(output.mapping.keycode)};
+    size_t i = 0;
+    while (i < m_usb_subs.size() &&
+           !(m_usb_subs[i].dev_addr == sub.dev_addr && m_usb_subs[i].interface == sub.interface &&
+             m_usb_subs[i].kind_tag == sub.kind_tag && m_usb_subs[i].value == sub.value))
+        i++;
+    if (i == m_usb_subs.size())
+    {
+        // Full of ones that are probably no longer read (input detection reads every output of a kind), so
+        // start again, and whatever is still read asks again
+        if (i == SECONDARY_PICO_USB_SUBS_MAX)
+        {
+            usb_subs_reset();
+            i = 0;
+        }
+        m_usb_subs.push_back(sub);
+        device.m_subscribed_at = millis() | 1;
+        return 0;
+    }
+    uint32_t const id = SECONDARY_PICO_USB_ID_BASE + i;
+    if (kind == 1)
+    {
+        auto it = m_analog_inputs.find(id);
+        return it != m_analog_inputs.end() ? it->second : 0;
+    }
+    auto it = m_digital_inputs.find(id);
+    return it != m_digital_inputs.end() && it->second;
+}
+
+bool SecondaryPicoDevice::usb_step(uint32_t now)
+{
+    if (m_usb_reload_at && (int32_t)(now - m_usb_reload_at) >= 0)
+    {
+        m_usb_reload_at = 0;
+        ConfigManager::instance().mark_mode_change_time(now);
+        reload();
+    }
+    if (m_usb_list_due || now - m_usb_list_at > 1000)
+    {
+        m_usb_list_due = false;
+        m_usb_list_at = now;
+        memset(rx_buf, 0, SECONDARY_PICO_USB_LIST_SIZE);
+        return start_transfer(Transfer::UsbList, m_usb_cmd, 1, rx_buf, SECONDARY_PICO_USB_LIST_SIZE);
+    }
+    if (m_usb_subs_clear || m_usb_subs_sent < m_usb_subs.size())
+    {
+        size_t const first = m_usb_subs_clear ? 0 : m_usb_subs_sent;
+        size_t const count = m_usb_subs_clear ? 0 : std::min<size_t>(m_usb_subs.size() - first, SECONDARY_PICO_USB_SUBS_PER_WRITE);
+        m_usb_tx[0] = SLAVE_CMD_USB_SUBSCRIBE;
+        m_usb_tx[1] = first;
+        m_usb_tx[2] = count;
+        uint8_t *out = m_usb_tx + 3;
+        for (size_t i = first; i < first + count; i++, out += SECONDARY_PICO_USB_SUB_ENTRY)
+        {
+            const UsbSub &sub = m_usb_subs[i];
+            out[0] = sub.dev_addr;
+            out[1] = sub.interface;
+            out[2] = sub.kind_tag;
+            memcpy(out + 3, &sub.value, 2);
+        }
+        return start_transfer(Transfer::UsbSubscribe, m_usb_tx, out - m_usb_tx, nullptr, 0);
+    }
+    if (m_usb_out_dirty)
+    {
+        m_usb_out_dirty = false;
+        // One a transfer, the others go on the next ones
+        for (auto &device : m_usb_devices)
+        {
+            m_usb_tx[0] = SLAVE_CMD_USB_OUTPUT;
+            m_usb_tx[1] = device->remote_dev_addr();
+            m_usb_tx[2] = device->interface();
+            m_usb_tx[3] = device->m_rumble_left;
+            m_usb_tx[4] = device->m_rumble_right;
+            m_usb_tx[5] = device->m_player;
+            if (!start_transfer(Transfer::UsbOutput, m_usb_tx, 6, nullptr, 0))
+            {
+                m_usb_out_dirty = true;
+                return false;
+            }
+            wait_idle();
+        }
+        return false;
+    }
+    return false;
+}
+
+void SecondaryPicoDevice::usb_list_received()
+{
+    uint8_t const count = std::min<uint8_t>(rx_buf[0], SECONDARY_PICO_USB_MAX);
+    std::vector<std::shared_ptr<RemoteUsbInterface>> devices;
+    bool changed = count != m_usb_devices.size();
+    for (uint8_t i = 0; i < count; i++)
+    {
+        const uint8_t *entry = rx_buf + 1 + i * SECONDARY_PICO_USB_ENTRY;
+        std::shared_ptr<RemoteUsbInterface> device;
+        for (auto &existing : m_usb_devices)
+        {
+            if (existing->same_as(entry))
+            {
+                device = existing;
+                break;
+            }
+        }
+        if (!device)
+        {
+            device = std::make_shared<RemoteUsbInterface>(this, entry);
+            changed = true;
+        }
+        devices.push_back(device);
+    }
+    if (!changed)
+        return;
+    for (auto &device : m_usb_devices)
+    {
+        if (std::find(devices.begin(), devices.end(), device) == devices.end())
+            device->disconnect();
+    }
+    m_usb_devices = std::move(devices);
+    m_usb_out_dirty = true;
+    // As this pico's own USB host does, once things have settled
+    m_usb_reload_at = millis() + 200;
 }

@@ -4,6 +4,7 @@
 #include <vector>
 #include <memory>
 #include <unordered_map>
+#include <algorithm>
 #include "pico/stdlib.h"
 #include "hardware/i2c.h"
 #include "hardware/gpio.h"
@@ -193,6 +194,11 @@ struct UsbOutput
 static UsbOutput g_usb_outputs[4];
 
 static std::vector<std::shared_ptr<Device>> g_secondary_sub_devices;
+// Each sub-device's encoded proto_Device, so one a new config leaves as it was is kept rather than built again
+static std::vector<std::vector<uint8_t>> g_secondary_sub_device_configs;
+// The previous config's sub-devices, while a new one is decoded
+static std::vector<std::shared_ptr<Device>> g_previous_sub_devices;
+static std::vector<std::vector<uint8_t>> g_previous_sub_device_configs;
 // Holds the sub-devices by their ids, so inputs on them are built against them like on the master
 static std::shared_ptr<Profile> g_secondary_profile;
 static std::vector<std::unique_ptr<Input>> g_secondary_inputs;
@@ -295,8 +301,23 @@ void secondary_pico_handle_ota_command(const uint8_t *rx_buf, size_t rx_len)
     }
 }
 
+// The config streams are read from a buffer, so the device's encoded bytes are what's left of its substream
+static std::vector<uint8_t> sub_device_config(const pb_istream_t *stream)
+{
+    const uint8_t *start = static_cast<const uint8_t *>(stream->state);
+    return std::vector<uint8_t>(start, start + stream->bytes_left);
+}
+
+// First pass: only notes each device's config
+static bool collect_sub_device_callback(pb_istream_t *stream, const pb_field_t *field, void **arg)
+{
+    static_cast<std::vector<std::vector<uint8_t>> *>(*arg)->push_back(sub_device_config(stream));
+    return pb_read(stream, nullptr, stream->bytes_left);
+}
+
 static bool decode_sub_device_callback(pb_istream_t *stream, const pb_field_t *field, void **arg)
 {
+    std::vector<uint8_t> config = sub_device_config(stream);
     proto_Device dev = proto_Device_init_zero;
     if (!pb_decode(stream, proto_Device_fields, &dev))
     {
@@ -304,11 +325,28 @@ static bool decode_sub_device_callback(pb_istream_t *stream, const pb_field_t *f
     }
     // Its id from the master's config, which the inputs on it refer to it by
     uint16_t dev_id = static_cast<uint16_t>(dev.deviceid);
-    auto sub_dev = DeviceFactory::create_device(dev, dev_id, nullptr);
+    std::shared_ptr<Device> sub_dev;
+    for (size_t i = 0; i < g_previous_sub_devices.size(); i++)
+    {
+        // Unchanged, so kept as it is: a USB host restarting would disconnect everything plugged into it
+        if (g_previous_sub_devices[i] && g_previous_sub_device_configs[i] == config)
+        {
+            sub_dev = std::move(g_previous_sub_devices[i]);
+            break;
+        }
+    }
+    if (!sub_dev)
+    {
+        sub_dev = DeviceFactory::create_device(dev, dev_id, nullptr);
+        if (sub_dev)
+        {
+            sub_dev->begin();
+        }
+    }
     if (sub_dev)
     {
-        sub_dev->begin();
         g_secondary_sub_devices.push_back(sub_dev);
+        g_secondary_sub_device_configs.push_back(std::move(config));
         g_secondary_profile->devices.emplace(dev_id, sub_dev);
     }
     return true;
@@ -335,28 +373,61 @@ static bool decode_sub_input_callback(pb_istream_t *stream, const pb_field_t *fi
 
 static void secondary_pico_handle_config_command(const uint8_t *rx_buf, size_t rx_len)
 {
-    for (auto &dev : g_secondary_sub_devices)
+    // Which devices the new config still has as they are. Anything else is ended before the new ones begin,
+    // as they may want the same pins or PIO
+    std::vector<std::vector<uint8_t>> configs;
+    if (rx_len > 1)
+    {
+        proto_PeripheralDevice scan = proto_PeripheralDevice_init_zero;
+        scan.devices.funcs.decode = &collect_sub_device_callback;
+        scan.devices.arg = &configs;
+        pb_istream_t stream = pb_istream_from_buffer(rx_buf + 1, rx_len - 1);
+        pb_decode_delimited(&stream, proto_PeripheralDevice_fields, &scan);
+    }
+    // inputs first, they hold on to the devices
+    g_secondary_inputs.clear();
+    g_previous_sub_devices = std::move(g_secondary_sub_devices);
+    g_previous_sub_device_configs = std::move(g_secondary_sub_device_configs);
+    g_secondary_sub_devices.clear();
+    g_secondary_sub_device_configs.clear();
+    for (size_t i = 0; i < g_previous_sub_devices.size(); i++)
+    {
+        auto it = std::find(configs.begin(), configs.end(), g_previous_sub_device_configs[i]);
+        if (it != configs.end())
+        {
+            // Each new device only keeps one old one
+            configs.erase(it);
+            continue;
+        }
+        if (g_previous_sub_devices[i])
+        {
+            g_previous_sub_devices[i]->end(true);
+        }
+        g_previous_sub_devices[i].reset();
+    }
+    g_secondary_profile = std::make_shared<Profile>();
+    g_last_input_buttons.clear();
+    g_last_input_axes.clear();
+
+    if (rx_len > 1)
+    {
+        proto_PeripheralDevice peripheral_config = proto_PeripheralDevice_init_zero;
+        peripheral_config.devices.funcs.decode = &decode_sub_device_callback;
+        peripheral_config.inputs.funcs.decode = &decode_sub_input_callback;
+
+        pb_istream_t stream = pb_istream_from_buffer(rx_buf + 1, rx_len - 1);
+        pb_decode_delimited(&stream, proto_PeripheralDevice_fields, &peripheral_config);
+    }
+    // Only left if the decode stopped short of the device that was going to keep it
+    for (auto &dev : g_previous_sub_devices)
     {
         if (dev)
         {
             dev->end(true);
         }
     }
-    // inputs first, they hold on to the devices
-    g_secondary_inputs.clear();
-    g_secondary_sub_devices.clear();
-    g_secondary_profile = std::make_shared<Profile>();
-    g_last_input_buttons.clear();
-    g_last_input_axes.clear();
-
-    if (rx_len <= 1) return;
-
-    proto_PeripheralDevice peripheral_config = proto_PeripheralDevice_init_zero;
-    peripheral_config.devices.funcs.decode = &decode_sub_device_callback;
-    peripheral_config.inputs.funcs.decode = &decode_sub_input_callback;
-
-    pb_istream_t stream = pb_istream_from_buffer(rx_buf + 1, rx_len - 1);
-    pb_decode_delimited(&stream, proto_PeripheralDevice_fields, &peripheral_config);
+    g_previous_sub_devices.clear();
+    g_previous_sub_device_configs.clear();
 }
 
 static inline void __not_in_flash_func(secondary_slave_receive)(i2c_inst_t *i2c)

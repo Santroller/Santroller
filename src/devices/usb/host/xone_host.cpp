@@ -96,6 +96,19 @@ void XboxOneHost::disconnect()
 
 void XboxOneHost::send_report_from_host(XGIPProtocol *report)
 {
+    // A console only talks auth again after completing when it has started over (the emulated
+    // controller re-enumerated), and a controller that finished a session won't start another one.
+    // A console power cycles its controllers there, so reset this one; the console retries in 3s
+    bool const auth_ready = report->getDataLength() == 2 && report->getData()[0] == 0x01 && report->getData()[1] == 0x00;
+    if (m_console_auth_done && !auth_ready)
+    {
+        printf("GIP: console restarted auth, resetting controller\n");
+        m_console_auth_done = false;
+        uint8_t data[] = {GIP_STATE_RESET};
+        send_feedback_packet(GIP_SET_STATE, true, data, sizeof(data));
+        return;
+    }
+    m_console_auth_done = auth_ready;
     // The console is now driving auth, so any earlier local auth-complete is stale.
     // The forwarded packet itself may be the console's auth-complete.
     m_gip_device.auth_complete_sent = false;

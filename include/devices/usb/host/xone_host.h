@@ -51,6 +51,8 @@ private:
     uint8_t m_ep_out_size;
     bool m_auth_registered = false;
     bool m_power_on_sent = false;
+    // The console finished authenticating it, so more auth from the console is a new session
+    bool m_console_auth_done = false;
     // When it was configured, and the resets sent since as it hasn't announced itself
     uint32_t m_configured_at = 0;
     uint8_t m_resets_sent = 0;

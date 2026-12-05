@@ -255,6 +255,26 @@ TEST(GipFragmentReceive, CompletionWithWrongTotalIsRejected)
     EXPECT_FALSE(p.endOfChunk());
 }
 
+// Glam drums announce 825 bytes in the first fragment of a security reply, send 285 and complete
+// at 285: the completion is accepted when it matches everything received
+TEST(GipFragmentReceive, CompletionShorterThanAnnouncedMatchingReceivedIsAccepted)
+{
+    Bytes message = message_bytes(218, 4);
+    auto frags = fragments(GIP_AUTH, 0x02, message);
+    // Announce more than is sent: rewrite the first fragment's two byte total (825 = B9 06)
+    ASSERT_EQ(frags[0][4], 0xDA);
+    frags[0][4] = 0xB9;
+    frags[0][5] = 0x06;
+    XGIPProtocol p;
+    for (auto &f : frags)
+        ASSERT_TRUE(p.parse(f.data(), f.size()));
+    Bytes done = fragment_complete(GIP_AUTH, 0x02, 218);
+    ASSERT_TRUE(p.parse(done.data(), done.size()));
+    EXPECT_TRUE(p.endOfChunk());
+    ASSERT_EQ(p.getDataLength(), 218);
+    EXPECT_EQ(Bytes(p.getData(), p.getData() + 218), message);
+}
+
 // A fragment that would write past the 1024 byte reassembly buffer is dropped, not copied
 TEST(GipFragmentReceive, FragmentPastTheBufferIsRejected)
 {

@@ -120,7 +120,13 @@ bool XGIPProtocol::parse(const uint8_t *buffer, uint16_t len)
             packet += read;
             if (packet_len == 0)
             { // END OF CHUNK
-                // Verify chunk is good
+                // Verify chunk is good. The first fragment's size can be an upper bound: Glam drums
+                // announce 825 bytes for a 285 byte reply, and then end at 285
+                if (dataLength != total_len_or_offset && total_len_or_offset < dataLength &&
+                    actualDataReceived == total_len_or_offset)
+                {
+                    dataLength = total_len_or_offset;
+                }
                 if (dataLength != total_len_or_offset)
                 {
                     printf("XGIP: chunk fail - end of chunk mismatch (dataLength=%d != total=%d, recvd=%d)\n",

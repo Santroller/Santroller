@@ -920,8 +920,9 @@ uint32_t UsbHostInterface::send_ctrl_xfer(tusb_control_request_t setup, void *bu
     xfer.buffer = (uint8_t *)buffer;
     xfer.complete_cb = NULL;
     xfer.user_data = 0;
-    tuh_control_xfer(&xfer);
-    if (xfer.result != XFER_RESULT_SUCCESS)
+    // A transfer that never started (device gone, SETUP not sent) leaves xfer as it was, and its zeroed
+    // result reads as success. Callers would take that for an empty reply, a blank PS4 auth page say
+    if (!tuh_control_xfer(&xfer) || xfer.result != XFER_RESULT_SUCCESS)
     {
         if (status)
         {

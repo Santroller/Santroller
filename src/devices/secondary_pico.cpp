@@ -614,7 +614,8 @@ void SecondaryPicoDevice::decode_events()
         else if (event.which_event == proto_Event_authSource_tag)
         {
             // Only for us, not the tool
-            set_auth_modes(event.event.authSource.modes);
+            const auto &source = event.event.authSource;
+            set_auth_modes(source.modes, source.has_ps4Vid ? source.ps4Vid : 0, source.has_ps4Pid ? source.ps4Pid : 0);
         }
         else if (hotplug_device(event, device_id, keep) && owns_sub_device(device_id))
         {
@@ -867,7 +868,7 @@ bool SecondaryPicoDevice::using_pin(uint8_t pin)
     return pin == m_device.i2c.sda || pin == m_device.i2c.scl;
 }
 
-void SecondaryPicoDevice::set_auth_modes(uint32_t modes)
+void SecondaryPicoDevice::set_auth_modes(uint32_t modes, uint16_t ps4_vid, uint16_t ps4_pid)
 {
     bool const ps4 = modes & (1u << ModePs4);
     if (ps4 && !m_ps4_auth_source)
@@ -875,6 +876,11 @@ void SecondaryPicoDevice::set_auth_modes(uint32_t modes)
         m_ps4_auth_source = std::make_shared<PeripheralAuthSource>(this, ModePs4);
         m_ps4_auth_source->trace_kind = 2;
         auth_broker.register_auth_source(ModePs4, m_ps4_auth_source);
+    }
+    if (m_ps4_auth_source)
+    {
+        m_ps4_auth_source->vid = ps4_vid;
+        m_ps4_auth_source->pid = ps4_pid;
     }
     else if (!ps4 && m_ps4_auth_source)
     {

@@ -352,6 +352,7 @@ TEST(Ps4AuthArbiterTrace, ASignedChallengeIsCounted)
     EXPECT_EQ(trace.source_vid, 0x0e6f);
     EXPECT_EQ(trace.source_pid, 0x024a);
     EXPECT_EQ(trace.status_ready, 1);
+    EXPECT_EQ(trace.ready_ms, 50u);
     EXPECT_EQ(trace.response_pages, 19);
     EXPECT_EQ(trace.last_response_page, Ps4AuthArbiter::LAST_RESPONSE_PAGE);
     EXPECT_EQ(trace.signed_count, 1);
@@ -414,4 +415,39 @@ TEST(Ps4AuthArbiterTrace, StatusesForAWaitingDeviceAndSourceChangesAreCounted)
     EXPECT_EQ(trace.challenges, 2);
     arbiter.set_source(nullptr);
     EXPECT_EQ(trace.source_changes, 2);
+}
+
+namespace
+{
+// Answers status reads with a status byte the arbiter doesn't know
+class OddStatusSigner : public AuthSource
+{
+protected:
+    void start(AuthRequest &request) override
+    {
+        if (request.op == AuthRequest::Op::Get)
+        {
+            memset(request.data, 0, 16);
+            request.data[0] = request.report_id;
+            request.data[2] = 0x03;
+            request.len = 16;
+        }
+        request.state = AuthRequest::State::Done;
+    }
+};
+} // namespace
+
+TEST(Ps4AuthArbiterTrace, AnUnknownStatusIsKept)
+{
+    Ps4AuthArbiter arbiter;
+    AuthTrace trace;
+    arbiter.trace = &trace;
+    arbiter.set_source(std::make_shared<OddStatusSigner>());
+    send_challenge(arbiter, A, 1, 0);
+    arbiter.get_report(A, 0xF2, 16, 10);
+    arbiter.task(10);
+    EXPECT_EQ(trace.status_other, 1);
+    EXPECT_EQ(trace.last_other_status, 0x03);
+    EXPECT_EQ(trace.status_ready, 0);
+    EXPECT_EQ(trace.ready_ms, 0u);
 }

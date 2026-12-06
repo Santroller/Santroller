@@ -140,8 +140,9 @@ static AuthRequest g_auth_request;
 // What the master reads back: [tag, state, len, data...]. The state goes last once the rest is written
 static uint8_t g_auth_result[SECONDARY_PICO_AUTH_RESULT_HEADER + AuthRequest::MAX_LEN];
 static volatile uint8_t g_auth_state = SECONDARY_PICO_AUTH_IDLE;
-// The modes last told to the master, all ones to tell it again
+// The modes last told to the master, all ones to tell it again, and the PS4 signer's ids sent with them
 static uint32_t g_auth_modes_sent = 0xFFFFFFFF;
+static uint32_t g_auth_ids_sent = 0;
 
 // The Xbox One auth message coming in from the master, handed to the controller here from the main loop
 struct Xb1Message
@@ -908,16 +909,23 @@ static void secondary_pico_usb_task()
 static void secondary_pico_report_auth_sources()
 {
     uint32_t const modes = auth_broker.auth_source_modes();
-    if (modes == g_auth_modes_sent)
+    // A different PS4 signer plugged in is told about too, for the master's auth trace
+    const auto &source = auth_broker.ps4_auth.source();
+    uint32_t const ids = source ? (static_cast<uint32_t>(source->vid) << 16 | source->pid) : 0;
+    if (modes == g_auth_modes_sent && ids == g_auth_ids_sent)
     {
         return;
     }
     proto_Event event = proto_Event_init_zero;
     event.which_event = proto_Event_authSource_tag;
     event.event.authSource.modes = modes;
+    event.event.authSource.has_ps4Vid = event.event.authSource.has_ps4Pid = source != nullptr;
+    event.event.authSource.ps4Vid = ids >> 16;
+    event.event.authSource.ps4Pid = ids & 0xFFFF;
     if (secondary_pico_enqueue_event(&event))
     {
         g_auth_modes_sent = modes;
+        g_auth_ids_sent = ids;
     }
 }
 

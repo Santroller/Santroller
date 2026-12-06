@@ -32,6 +32,8 @@ struct AuthTrace
     uint8_t last_response_page = 0;
     uint16_t signed_count = 0;
     uint32_t sign_ms = 0; // from the last signed challenge's page 0 to its last response page
+    uint32_t ready_ms = 0; // from the last challenge's page 0 to the first ready status the console saw
+    uint8_t last_other_status = 0; // the last status byte that was neither signing nor ready
     // Requests the source failed, and the first: its report id (0x100 set for a set report) and when
     uint16_t failures = 0;
     uint16_t first_fail_report = 0;
@@ -49,6 +51,7 @@ struct AuthTrace
     bool active = false;
     uint32_t last_ms = 0;
     uint32_t challenge_ms = 0;
+    bool ready_seen = false; // for this challenge
 
     void touch(uint32_t now)
     {

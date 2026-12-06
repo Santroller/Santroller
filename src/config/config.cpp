@@ -1498,6 +1498,10 @@ void update_aux_auth_trace(const AuthTrace &trace)
         xboxResponses : trace.xbox_responses,
         xboxSignerChanges : trace.xbox_signer_changes,
         consoleAuthenticated : trace.console_authenticated,
+        has_readyMs : true,
+        readyMs : trace.ready_ms,
+        has_lastOtherStatus : true,
+        lastOtherStatus : trace.last_other_status,
     };
     DeviceFactory::set_auth_trace(out);
     // Same as a pairing: kept until the cache can be written

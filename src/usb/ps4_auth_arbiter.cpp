@@ -96,6 +96,7 @@ void Ps4AuthArbiter::set_report(const void *owner, const uint8_t *data, uint16_t
             {
                 trace->challenges++;
                 trace->challenge_ms = now_ms;
+                trace->ready_seen = false;
                 trace->source = m_source ? m_source->trace_kind : 0;
                 trace->source_vid = m_source ? m_source->vid : 0;
                 trace->source_pid = m_source ? m_source->pid : 0;
@@ -247,7 +248,24 @@ void Ps4AuthArbiter::trace_finished(uint32_t now_ms)
             if (request.report_id == REPORT_GET_STATUS)
             {
                 uint8_t const status = request.data[2];
-                (status == STATUS_SIGNING ? trace->status_signing : status == 0 ? trace->status_ready : trace->status_other)++;
+                if (status == STATUS_SIGNING)
+                {
+                    trace->status_signing++;
+                }
+                else if (status == 0)
+                {
+                    trace->status_ready++;
+                    if (!trace->ready_seen)
+                    {
+                        trace->ready_seen = true;
+                        trace->ready_ms = now_ms - trace->challenge_ms;
+                    }
+                }
+                else
+                {
+                    trace->status_other++;
+                    trace->last_other_status = status;
+                }
             }
             else if (request.report_id == REPORT_GET_RESPONSE)
             {

@@ -564,6 +564,9 @@ message AuthTrace {
   required uint32 xboxResponses = 23;
   required uint32 xboxSignerChanges = 24;
   required bool consoleAuthenticated = 25;
+  // Fields from here on are optional, as traces saved before them don't have them
+  optional uint32 readyMs = 26; // the last challenge's page 0 to the first ready status the console saw
+  optional uint32 lastOtherStatus = 27; // the last status byte that was neither signing nor ready
 }
 
 message AuxConfigBlock {

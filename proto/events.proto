@@ -193,6 +193,9 @@ message Event {
 // console auth challenges for (1 << ConsoleMode), so the main pico can send them there
 message AuthSourceEvent {
     required uint32 modes = 1;
+    // What signs PS4 challenges there, for the main pico's auth trace
+    optional uint32 ps4Vid = 2;
+    optional uint32 ps4Pid = 3;
 }
 
 message BtDeviceHotplugEvent {

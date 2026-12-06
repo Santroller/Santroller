@@ -217,7 +217,8 @@ private:
     void auth_result_received();
     void finish_auth(bool ok);
     // The modes the secondary pico can sign for changed (1 << ConsoleMode)
-    void set_auth_modes(uint32_t modes);
+    // ps4_vid/ps4_pid: what signs PS4 challenges there, 0 if it's not saying
+    void set_auth_modes(uint32_t modes, uint16_t ps4_vid = 0, uint16_t ps4_pid = 0);
     // Sends the next piece of the Xbox One auth message for the secondary, or asks it for what its
     // controller answered while the console is authenticating
     bool xb1_step(uint32_t now);

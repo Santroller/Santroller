@@ -65,6 +65,7 @@ struct State
     bool manufacturer_name_set = false;
     bool xbox_one_legacy_adapter = false;
     bool xbox_one_legacy_adapter_gamepad = false;
+    bool save_auth_trace = false;
     bool loaded_any = false;
     int secondary_pico_inits = 0;
     int reinitialize_device_stack_calls = 0;

@@ -4,6 +4,7 @@
 
 #include "pico/time.h"
 #include "usb/auth_broker.h"
+#include "managers/config_manager.hpp"
 #include "xgip_protocol.h"
 
 extern AuthTrace last_saved_auth_trace;
@@ -21,9 +22,14 @@ protected:
         auth_broker.trace = AuthTrace();
         auth_broker.reset_trace_saves();
         auth_trace_saves = 0;
+        ConfigManager::instance().set_save_auth_trace(true);
         gip_fake_time::advance_ms(1000);
     }
-    void TearDown() override { auth_broker.unregister_handler(ModeXboxOne); }
+    void TearDown() override
+    {
+        auth_broker.unregister_handler(ModeXboxOne);
+        ConfigManager::instance().set_save_auth_trace(false);
+    }
     static void run_for(uint32_t ms)
     {
         for (uint32_t t = 0; t < ms; t += 100)
@@ -44,6 +50,19 @@ TEST_F(AuthTraceSaves, NothingIsSavedWithoutAuth)
 {
     run_for(60000);
     EXPECT_EQ(auth_trace_saves, 0);
+}
+
+TEST_F(AuthTraceSaves, NothingIsSavedWhenTurnedOff)
+{
+    ConfigManager::instance().set_save_auth_trace(false);
+    console_sends_auth();
+    run_for(60000);
+    EXPECT_EQ(auth_trace_saves, 0);
+    // Still counted, so turning it on saves what already happened
+    ConfigManager::instance().set_save_auth_trace(true);
+    run_for(200);
+    ASSERT_EQ(auth_trace_saves, 1);
+    EXPECT_EQ(last_saved_auth_trace.xbox_no_signer, 1);
 }
 
 TEST_F(AuthTraceSaves, SavedOnceAuthGoesQuiet)

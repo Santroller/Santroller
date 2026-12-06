@@ -34,6 +34,11 @@ bool ShiftedInput::tick_digital_raw()
     {
         return false;
     }
+    return shift_active();
+}
+
+bool ShiftedInput::shift_active()
+{
     bool shift_pressed = m_shift->tick_digital();
     return m_invert_shift ? !shift_pressed : shift_pressed;
 }
@@ -44,11 +49,36 @@ uint16_t ShiftedInput::tick_analog()
     {
         return 0;
     }
-    bool shift_pressed = m_shift->tick_digital();
-    bool condition_met = m_invert_shift ? !shift_pressed : shift_pressed;
-    if (!condition_met)
+    // Read the input even while the shift is off, so an event-driven input doesn't keep a hit
+    // from then and send it once the shift goes on
+    uint16_t value = m_input->tick_analog();
+    return shift_active() ? value : 0;
+}
+
+bool ShiftedInput::consume_event(uint16_t &value)
+{
+    if (!m_input || !m_shift || !m_input->consume_event(value))
     {
-        return 0;
+        return false;
     }
-    return m_input->tick_analog();
+    if (!shift_active())
+    {
+        value = 0;
+        return false;
+    }
+    return true;
+}
+
+bool ShiftedInput::peek_event(uint16_t &value)
+{
+    if (!m_input || !m_shift || !m_input->peek_event(value))
+    {
+        return false;
+    }
+    if (!shift_active())
+    {
+        value = 0;
+        return false;
+    }
+    return true;
 }

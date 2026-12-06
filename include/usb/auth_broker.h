@@ -25,7 +25,7 @@ public:
 
     AuthBroker() { ps4_auth.trace = &trace; }
 
-    // What the console did while authenticating. Saved to the aux block once auth goes quiet for
+    // What the console did while authenticating. With Config.saveAuthTrace on, saved to the aux block once auth goes quiet for
     // TRACE_QUIET_MS (or has run TRACE_FIRST_SAVE_MS without), and after that only when how it went
     // changes, at most TRACE_MAX_SAVES times a boot
     AuthTrace trace;

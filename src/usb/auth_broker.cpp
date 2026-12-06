@@ -302,7 +302,8 @@ void AuthBroker::task()
 
 void AuthBroker::save_trace(uint32_t now)
 {
-    if (!trace.active)
+    // Still counted when off, just not written to flash
+    if (!trace.active || !ConfigManager::instance().save_auth_trace())
     {
         return;
     }

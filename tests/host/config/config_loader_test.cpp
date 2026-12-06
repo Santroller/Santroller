@@ -453,6 +453,19 @@ TEST_F(ConfigLoaderTest, EnablingLegacyAdapterGamepadReinitialisesTheDeviceStack
     EXPECT_EQ(fake_loader::state.reinitialize_device_stack_calls, 1);
 }
 
+// Saving the console auth trace writes flash, so only a config that asks for it does
+TEST_F(ConfigLoaderTest, SavingTheAuthTraceIsOffUnlessTheConfigTurnsItOn)
+{
+    fake_loader::state.save_auth_trace = true;
+    ASSERT_TRUE(store_and_apply(encode_config({}), {}, ModeHid));
+    EXPECT_FALSE(fake_loader::state.save_auth_trace);
+
+    ConfigSpec spec;
+    spec.save_auth_trace = true;
+    ASSERT_TRUE(store_and_apply(encode_config(spec), {}, ModeHid));
+    EXPECT_TRUE(fake_loader::state.save_auth_trace);
+}
+
 TEST_F(ConfigLoaderTest, ForcedModeDoesNotRetainAnIdleLegacyAdapter)
 {
     fake_loader::state.has_active_instances = false;

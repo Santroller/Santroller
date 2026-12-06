@@ -173,6 +173,7 @@ bool ConfigLoader::apply(const ConfigImage &image, ConsoleMode current_mode)
         config_mgr.request_device_stack_reinit();
     }
     config_mgr.set_xbox_one_legacy_adapter_gamepad(legacy_gamepad);
+    config_mgr.set_save_auth_trace(config.has_saveAuthTrace && config.saveAuthTrace);
     profile_mgr.refresh_bt_config_name();
     if (config.has_peripheralBoot)
     {

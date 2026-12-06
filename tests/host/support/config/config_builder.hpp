@@ -34,6 +34,7 @@ struct ConfigSpec
     std::optional<proto_PeripheralBootConfig> peripheral_boot;
     std::optional<bool> xbox_one_legacy_adapter;
     std::optional<bool> xbox_one_legacy_adapter_gamepad_support;
+    std::optional<bool> save_auth_trace;
     std::optional<std::string> device_name;
     std::optional<std::string> manufacturer_name;
 };
@@ -200,6 +201,11 @@ inline std::vector<uint8_t> encode_config(const ConfigSpec &spec)
     {
         config.has_xboxOneLegacyAdapterGamepadSupport = true;
         config.xboxOneLegacyAdapterGamepadSupport = *spec.xbox_one_legacy_adapter_gamepad_support;
+    }
+    if (spec.save_auth_trace)
+    {
+        config.has_saveAuthTrace = true;
+        config.saveAuthTrace = *spec.save_auth_trace;
     }
     return detail::encode(proto_Config_fields, config);
 }

@@ -85,6 +85,9 @@ public:
     // Config.xboxOneLegacyAdapterGamepadSupport
     bool xbox_one_legacy_adapter_gamepad() const { return m_xbox_one_legacy_adapter_gamepad; }
     void set_xbox_one_legacy_adapter_gamepad(bool gamepad) { m_xbox_one_legacy_adapter_gamepad = gamepad; }
+    // Config.saveAuthTrace
+    bool save_auth_trace() const { return m_save_auth_trace; }
+    void set_save_auth_trace(bool save) { m_save_auth_trace = save; }
     bool has_bluetooth() const { return m_has_bluetooth; }
     void set_bluetooth_available(bool available) { m_has_bluetooth = available; }
     // Whether to advertise just for the configurator while no profile uses bluetooth (BluetoothDevice.disableConfigOnly)
@@ -187,6 +190,7 @@ private:
     char m_manufacturer_name[sizeof(proto_Config::manufacturerName)] = {};
     bool m_xbox_one_legacy_adapter = false;
     bool m_xbox_one_legacy_adapter_gamepad = false;
+    bool m_save_auth_trace = false;
 
     ~ConfigManager() = default;
     ConfigManager(const ConfigManager &) = delete;

@@ -158,3 +158,90 @@ TEST_F(ShiftedTest, LayerSwitchMidPressMovesTheOutput)
     EXPECT_FALSE(base->live_value());
     EXPECT_TRUE(layer->live_value());
 }
+
+namespace
+{
+// An event-driven input (a MIDI note or drum pad): each hit is read once, with its strength
+class EventInput : public TestInput
+{
+public:
+    uint16_t pending = 0;
+    bool consumes_events() const override { return true; }
+    bool consume_event(uint16_t &value) override
+    {
+        if (!pending)
+        {
+            return false;
+        }
+        value = pending;
+        pending = 0;
+        return true;
+    }
+    bool peek_event(uint16_t &value) override
+    {
+        value = pending;
+        return pending != 0;
+    }
+    uint16_t tick_analog() override
+    {
+        uint16_t value = 0;
+        consume_event(value);
+        return value;
+    }
+};
+} // namespace
+
+TEST_F(ShiftedTest, AnalogPedalAsTheShiftUsesItsTrigger)
+{
+    // An analog hi-hat pedal swapping a cymbal between two layers: the pedal counts as held past
+    // its trigger, and the cymbal's hit strength passes through to whichever layer is active
+    TestInput *pedal = nullptr;
+    TestInput *cymbal = nullptr;
+    auto pedal_input = test_input(pedal);
+    pedal_input->configure_digital_trigger(true, AnalogToDigitalTriggerType_JoyHigh, true, 30000, false, 0);
+    auto closed = shifted(test_input(cymbal), std::move(pedal_input), false);
+    cymbal->analog = 50000;
+    pedal->analog = 10000;
+    EXPECT_EQ(closed->tick_analog(), 0);
+    pedal->analog = 40000;
+    EXPECT_EQ(closed->tick_analog(), 50000);
+}
+
+TEST_F(ShiftedTest, EventInputsPassThroughOnlyInTheActiveLayer)
+{
+    auto event = std::make_unique<EventInput>();
+    auto *pad = event.get();
+    auto input = shifted(std::move(event), pin(SOLO), false);
+    EXPECT_TRUE(input->consumes_events());
+    uint16_t value = 0;
+    // A hit while the shift is off is used up, not kept for when it goes on
+    pad->pending = 20000;
+    EXPECT_FALSE(input->peek_event(value));
+    EXPECT_FALSE(input->consume_event(value));
+    EXPECT_EQ(value, 0);
+    fake_pins::state[SOLO] = true;
+    EXPECT_FALSE(input->consume_event(value));
+    pad->pending = 30000;
+    EXPECT_TRUE(input->peek_event(value));
+    EXPECT_EQ(value, 30000);
+    EXPECT_TRUE(input->consume_event(value));
+    EXPECT_EQ(value, 30000);
+    // Reading the value while the shift is off uses up the hit too
+    fake_pins::state[SOLO] = false;
+    pad->pending = 1000;
+    EXPECT_EQ(input->tick_analog(), 0);
+    fake_pins::state[SOLO] = true;
+    EXPECT_EQ(input->tick_analog(), 0);
+}
+
+TEST_F(ShiftedTest, EventDrivenDrumMappingKeepsItsVelocity)
+{
+    auto profile = make_profile();
+    auto event = std::make_unique<EventInput>();
+    auto *pad = event.get();
+    auto mapping = std::make_unique<ButtonMapping>(button_config(Gamepad_A), shifted(std::move(event), pin(SOLO), false), 0, profile);
+    fake_pins::state[SOLO] = true;
+    pad->pending = 25000;
+    mapping->update(false, false);
+    EXPECT_TRUE(mapping->live_value());
+}

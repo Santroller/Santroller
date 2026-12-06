@@ -123,6 +123,11 @@ bool ConfigLoader::apply(const ConfigImage &image, ConsoleMode current_mode)
     {
         DeviceFactory::set_arcade_side(block.ghArcadeSide);
     }
+    // Like the pairings, only read at boot: after that the one in memory is newer (its save may be waiting)
+    if (load_bluetooth && block.has_authTrace)
+    {
+        DeviceFactory::set_auth_trace(block.authTrace);
+    }
     {
         // Devices the new config doesn't have go before it builds its own. One whose id changed would
         // otherwise run alongside its replacement on the same hardware until the end of the reload,

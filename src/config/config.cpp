@@ -6,6 +6,7 @@
 #include "config/FlashPROM.h"
 #include "config/flash_chip.h"
 #include "config/aux_config.hpp"
+#include "usb/auth_trace.hpp"
 #include "config/config_loader.hpp"
 #include "config/config_storage.hpp"
 #include "config/device_factory.hpp"
@@ -1466,6 +1467,40 @@ void update_aux_bluetooth_pairing(uint32_t id, const uint8_t mac[6],
 
 void update_aux_tlv()
 {
+    save_bluetooth_aux();
+}
+
+void update_aux_auth_trace(const AuthTrace &trace)
+{
+    proto_AuthTrace out = {
+        mode : trace.mode,
+        startMs : trace.start_ms,
+        source : trace.source,
+        sourceVid : trace.source_vid,
+        sourcePid : trace.source_pid,
+        sourceChanges : trace.source_changes,
+        challenges : trace.challenges,
+        challengePages : trace.challenge_pages,
+        noSource : trace.no_source,
+        statusSigning : trace.status_signing,
+        statusReady : trace.status_ready,
+        statusOther : trace.status_other,
+        responsePages : trace.response_pages,
+        lastResponsePage : trace.last_response_page,
+        signedCount : trace.signed_count,
+        signMs : trace.sign_ms,
+        failures : trace.failures,
+        firstFailReport : trace.first_fail_report,
+        firstFailMs : trace.first_fail_ms,
+        waitingStatuses : trace.waiting_statuses,
+        xboxToSigner : trace.xbox_to_signer,
+        xboxNoSigner : trace.xbox_no_signer,
+        xboxResponses : trace.xbox_responses,
+        xboxSignerChanges : trace.xbox_signer_changes,
+        consoleAuthenticated : trace.console_authenticated,
+    };
+    DeviceFactory::set_auth_trace(out);
+    // Same as a pairing: kept until the cache can be written
     save_bluetooth_aux();
 }
 

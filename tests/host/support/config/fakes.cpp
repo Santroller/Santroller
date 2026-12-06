@@ -127,6 +127,26 @@ void DeviceFactory::clear_arcade_side()
     s_arcade_side = 1;
 }
 
+static proto_AuthTrace s_auth_trace;
+static bool s_has_auth_trace = false;
+void DeviceFactory::set_auth_trace(const proto_AuthTrace &trace)
+{
+    s_auth_trace = trace;
+    s_has_auth_trace = true;
+}
+bool DeviceFactory::get_auth_trace(proto_AuthTrace &out)
+{
+    if (s_has_auth_trace)
+    {
+        out = s_auth_trace;
+    }
+    return s_has_auth_trace;
+}
+void DeviceFactory::clear_auth_trace()
+{
+    s_has_auth_trace = false;
+}
+
 void DeviceFactory::foreach_toggle_state(std::function<void(int32_t id, bool state)> callback)
 {
     for (auto &state : s_toggle_states)

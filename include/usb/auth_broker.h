@@ -6,6 +6,7 @@
 #include <vector>
 #include "config/config.hpp"
 #include "usb/ps4_auth_arbiter.hpp"
+#include "usb/auth_trace.hpp"
 
 // Forward declarations
 typedef struct XGIPProtocol XGIPProtocol;
@@ -21,6 +22,22 @@ class AuthBroker
 {
 public:
     using AuthHandler = std::function<void(XGIPProtocol *)>;
+
+    AuthBroker() { ps4_auth.trace = &trace; }
+
+    // What the console did while authenticating. Saved to the aux block once auth goes quiet for
+    // TRACE_QUIET_MS (or has run TRACE_FIRST_SAVE_MS without), and after that only when how it went
+    // changes, at most TRACE_MAX_SAVES times a boot
+    AuthTrace trace;
+    static constexpr uint32_t TRACE_QUIET_MS = 5000;
+    static constexpr uint32_t TRACE_FIRST_SAVE_MS = 30000;
+    static constexpr uint8_t TRACE_MAX_SAVES = 4;
+    // For tests, as if just booted
+    void reset_trace_saves()
+    {
+        trace_saves = 0;
+        saved_outcome = 0xFF;
+    }
 
     /**
      * Register an auth handler for a specific console mode
@@ -156,6 +173,9 @@ private:
     };
     static constexpr size_t MODES = _ConsoleMode_ARRAYSIZE;
     void select_signer(ConsoleMode mode, bool allow_replace);
+    void save_trace(uint32_t now);
+    uint8_t trace_saves = 0;
+    uint8_t saved_outcome = 0xFF;
     void set_handler(ConsoleMode mode, AuthHandler handler);
     void clear_handler(ConsoleMode mode);
     // In the order they registered

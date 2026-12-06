@@ -30,6 +30,7 @@ protected:
         DeviceFactory::clear_toggle_states();
         DeviceFactory::clear_bluetooth_pairing_states();
         DeviceFactory::clear_arcade_side();
+        DeviceFactory::clear_auth_trace();
     }
 
     // Decode an aux block with the firmware's callbacks, like ConfigLoader::apply does
@@ -339,4 +340,32 @@ TEST_F(AuxConfigTest, TheArcadeSideIsEncoded)
     ASSERT_TRUE(pb_decode(&stream, proto_AuxConfigBlock_fields, &block));
     EXPECT_TRUE(block.has_ghArcadeSide);
     EXPECT_EQ(block.ghArcadeSide, 2u);
+}
+
+// The console auth trace the firmware saved goes out in the aux block, and nothing is sent without one
+TEST_F(AuxConfigTest, TheAuthTraceIsEncodedOnlyOnceThereIsOne)
+{
+    proto_AuxConfigBlock block = proto_AuxConfigBlock_init_zero;
+    auto bytes = encode_current_state();
+    pb_istream_t stream = pb_istream_from_buffer(bytes.data(), bytes.size());
+    ASSERT_TRUE(pb_decode(&stream, proto_AuxConfigBlock_fields, &block));
+    EXPECT_FALSE(block.has_authTrace);
+
+    proto_AuthTrace trace = proto_AuthTrace_init_zero;
+    trace.mode = 6;
+    trace.sourceVid = 0x0e6f;
+    trace.failures = 3;
+    trace.firstFailReport = 0xF2;
+    trace.consoleAuthenticated = true;
+    DeviceFactory::set_auth_trace(trace);
+    bytes = encode_current_state();
+    block = proto_AuxConfigBlock_init_zero;
+    stream = pb_istream_from_buffer(bytes.data(), bytes.size());
+    ASSERT_TRUE(pb_decode(&stream, proto_AuxConfigBlock_fields, &block));
+    ASSERT_TRUE(block.has_authTrace);
+    EXPECT_EQ(block.authTrace.mode, 6u);
+    EXPECT_EQ(block.authTrace.sourceVid, 0x0e6fu);
+    EXPECT_EQ(block.authTrace.failures, 3u);
+    EXPECT_EQ(block.authTrace.firstFailReport, 0xF2u);
+    EXPECT_TRUE(block.authTrace.consoleAuthenticated);
 }

@@ -326,3 +326,92 @@ TEST(Ps4AuthArbiter, WaitingStatusFollowsTheSourcesCrc)
         EXPECT_EQ(crc, with_crc ? crc32(status->data, 12) : 0u) << "with_crc " << with_crc;
     }
 }
+
+// What the console did is counted in the trace, which is all a console user can send us
+TEST(Ps4AuthArbiterTrace, ASignedChallengeIsCounted)
+{
+    Ps4AuthArbiter arbiter;
+    AuthTrace trace;
+    arbiter.trace = &trace;
+    auto signer = std::make_shared<FakeSigner>();
+    signer->trace_kind = AuthTrace::SourceUsb;
+    signer->vid = 0x0e6f;
+    signer->pid = 0x024a;
+    arbiter.set_source(signer);
+
+    send_challenge(arbiter, A, 7, 100);
+    arbiter.get_report(A, 0xF2, 16, 150);
+    arbiter.task(150);
+    read_response(arbiter, A, 400);
+
+    EXPECT_TRUE(trace.active);
+    EXPECT_EQ(trace.start_ms, 100u);
+    EXPECT_EQ(trace.challenges, 1);
+    EXPECT_EQ(trace.challenge_pages, 5);
+    EXPECT_EQ(trace.source, AuthTrace::SourceUsb);
+    EXPECT_EQ(trace.source_vid, 0x0e6f);
+    EXPECT_EQ(trace.source_pid, 0x024a);
+    EXPECT_EQ(trace.status_ready, 1);
+    EXPECT_EQ(trace.response_pages, 19);
+    EXPECT_EQ(trace.last_response_page, Ps4AuthArbiter::LAST_RESPONSE_PAGE);
+    EXPECT_EQ(trace.signed_count, 1);
+    EXPECT_EQ(trace.sign_ms, 300u);
+    EXPECT_EQ(trace.failures, 0);
+    EXPECT_EQ(trace.no_source, 0);
+}
+
+TEST(Ps4AuthArbiterTrace, AuthWithNothingToSignIsCounted)
+{
+    Ps4AuthArbiter arbiter;
+    AuthTrace trace;
+    arbiter.trace = &trace;
+    send_challenge(arbiter, A, 1, 0);
+    EXPECT_EQ(arbiter.get_report(A, 0xF2, 16, 0), nullptr);
+    EXPECT_EQ(trace.challenges, 1);
+    EXPECT_EQ(trace.source, AuthTrace::SourceNone);
+    EXPECT_EQ(trace.no_source, 6);
+}
+
+namespace
+{
+// Fails every request, as a source whose control transfers stall
+class FailingSigner : public AuthSource
+{
+protected:
+    void start(AuthRequest &request) override { request.state = AuthRequest::State::Failed; }
+};
+} // namespace
+
+TEST(Ps4AuthArbiterTrace, TheFirstFailureIsKept)
+{
+    Ps4AuthArbiter arbiter;
+    AuthTrace trace;
+    arbiter.trace = &trace;
+    arbiter.set_source(std::make_shared<FailingSigner>());
+
+    send_challenge(arbiter, A, 1, 1000);
+    arbiter.task(1020);
+    arbiter.get_report(A, 0xF2, 16, 1050);
+    arbiter.task(1050);
+
+    EXPECT_EQ(trace.failures, 6);
+    // A set report, page 0 of the challenge
+    EXPECT_EQ(trace.first_fail_report, 0x1F0);
+    EXPECT_EQ(trace.first_fail_ms, 20u);
+    EXPECT_EQ(trace.status_ready + trace.status_signing + trace.status_other, 0);
+}
+
+TEST(Ps4AuthArbiterTrace, StatusesForAWaitingDeviceAndSourceChangesAreCounted)
+{
+    Ps4AuthArbiter arbiter;
+    AuthTrace trace;
+    arbiter.trace = &trace;
+    arbiter.set_source(std::make_shared<FakeSigner>());
+    send_challenge(arbiter, A, 1, 0);
+    send_challenge(arbiter, B, 2, 0);
+    arbiter.get_report(B, 0xF2, 16, 0);
+    EXPECT_EQ(trace.waiting_statuses, 1);
+    EXPECT_EQ(trace.challenges, 2);
+    arbiter.set_source(nullptr);
+    EXPECT_EQ(trace.source_changes, 2);
+}

@@ -143,6 +143,7 @@ inline bool encode_auxiliary(uint8_t *buffer, uint32_t capacity, uint32_t &writt
     block.tlvEntries.funcs.encode = encode_bluetooth_tlv_entries;
     block.has_ghArcadeSide = true;
     block.ghArcadeSide = DeviceFactory::get_arcade_side();
+    block.has_authTrace = DeviceFactory::get_auth_trace(block.authTrace);
 
     pb_ostream_t outputStream = pb_ostream_from_buffer(buffer, capacity);
     if (!pb_encode(&outputStream, proto_AuxConfigBlock_fields, &block))

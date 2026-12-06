@@ -52,6 +52,8 @@
 static std::map<int32_t, int32_t> s_cycle_states;
 static std::map<int32_t, bool> s_toggle_states;
 static uint8_t s_arcade_side = 1;
+static proto_AuthTrace s_auth_trace;
+static bool s_has_auth_trace = false;
 static std::map<int32_t, DeviceFactory::BluetoothPairingStateData> s_bluetooth_pairing_states;
 static std::vector<uint32_t> s_last_cycle_states;
 
@@ -111,6 +113,26 @@ uint8_t DeviceFactory::get_arcade_side()
 void DeviceFactory::clear_arcade_side()
 {
     s_arcade_side = 1;
+}
+
+void DeviceFactory::set_auth_trace(const proto_AuthTrace &trace)
+{
+    s_auth_trace = trace;
+    s_has_auth_trace = true;
+}
+
+bool DeviceFactory::get_auth_trace(proto_AuthTrace &out)
+{
+    if (s_has_auth_trace)
+    {
+        out = s_auth_trace;
+    }
+    return s_has_auth_trace;
+}
+
+void DeviceFactory::clear_auth_trace()
+{
+    s_has_auth_trace = false;
 }
 
 void DeviceFactory::clear_toggle_states()

@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <algorithm>
 #include "pico/time.h"
+#include "managers/config_manager.hpp"
 
 class UsbHostInterface;
 
@@ -19,6 +20,10 @@ void AuthBroker::set_handler(ConsoleMode mode, AuthHandler handler)
     clear_handler(mode);
     handlers[mode] = std::move(handler);
     handler_generations[mode]++;
+    if (mode == ModeXboxOne)
+    {
+        trace.xbox_signer_changes++;
+    }
 }
 
 void AuthBroker::clear_handler(ConsoleMode mode)
@@ -50,7 +55,13 @@ void AuthBroker::unregister_handler(ConsoleMode mode)
 bool AuthBroker::forward_auth(ConsoleMode mode, XGIPProtocol *packet)
 {
     auto it = handlers.find(mode);
-    if (it != handlers.end() && it->second)
+    bool const has = it != handlers.end() && it->second;
+    if (mode == ModeXboxOne)
+    {
+        trace.touch(now_ms());
+        (has ? trace.xbox_to_signer : trace.xbox_no_signer)++;
+    }
+    if (has)
     {
         last_auth_ms[mode] = now_ms();
         auth_seen[mode] = true;
@@ -198,6 +209,10 @@ bool AuthBroker::forward_auth_response(ConsoleMode mode, XGIPProtocol *packet)
     auto it = response_handlers.find(mode);
     if (it != response_handlers.end() && it->second)
     {
+        if (mode == ModeXboxOne)
+        {
+            trace.xbox_responses++;
+        }
         it->second(packet);
         return true;
     }
@@ -218,6 +233,10 @@ bool AuthBroker::is_auth_completed(ConsoleMode mode) const
 void AuthBroker::set_console_authenticated(ConsoleMode mode, bool authenticated)
 {
     console_authenticated[mode] = authenticated;
+    if (mode == ModeXboxOne && authenticated)
+    {
+        trace.console_authenticated = true;
+    }
 }
 
 bool AuthBroker::is_console_authenticated(ConsoleMode mode) const
@@ -262,16 +281,50 @@ void AuthBroker::task()
 {
     uint32_t const now = now_ms();
     ps4_auth.task(now);
-    // Priorities follow which profiles claim what, so look again now and then
-    if (signers.empty() || now - last_signer_check_ms < 100)
+    if (now - last_signer_check_ms < 100)
     {
         return;
     }
     last_signer_check_ms = now;
+    save_trace(now);
+    // Priorities follow which profiles claim what, so look again now and then
+    if (signers.empty())
+    {
+        return;
+    }
     for (size_t i = 0; i < MODES; i++)
     {
         ConsoleMode const mode = static_cast<ConsoleMode>(i);
         bool const idle = !auth_seen[mode] || now - last_auth_ms[mode] > SIGNER_SWAP_IDLE_MS;
         select_signer(mode, is_auth_completed(mode) || idle);
     }
+}
+
+void AuthBroker::save_trace(uint32_t now)
+{
+    if (!trace.active)
+    {
+        return;
+    }
+    if (!trace.mode)
+    {
+        trace.mode = ConfigManager::instance().get_current_mode();
+    }
+    // How it went, saved again when this changes
+    uint8_t const outcome = (trace.signed_count ? 1 : 0) | (trace.failures ? 2 : 0) | (trace.console_authenticated ? 4 : 0) |
+                            (trace.xbox_responses ? 8 : 0) | (trace.no_source ? 16 : 0);
+    if (trace_saves >= TRACE_MAX_SAVES || outcome == saved_outcome)
+    {
+        return;
+    }
+    bool const quiet = now - trace.last_ms > TRACE_QUIET_MS;
+    // A console that keeps retrying is never quiet, so save what it did so far. The next quiet spell saves again
+    bool const overdue = !trace_saves && now - trace.start_ms > TRACE_FIRST_SAVE_MS;
+    if (!quiet && !overdue)
+    {
+        return;
+    }
+    trace_saves++;
+    saved_outcome = quiet ? outcome : 0xFF;
+    update_aux_auth_trace(trace);
 }

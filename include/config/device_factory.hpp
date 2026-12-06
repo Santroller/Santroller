@@ -61,6 +61,11 @@ public:
     static uint8_t get_arcade_side();
     static void clear_arcade_side();
 
+    // The last console auth trace saved (see AuthTrace), kept for the aux block
+    static void set_auth_trace(const proto_AuthTrace &trace);
+    static bool get_auth_trace(proto_AuthTrace &out);
+    static void clear_auth_trace();
+
     // Get last cycle states for device creation
     static const std::vector<uint32_t> &get_last_cycle_states();
 };

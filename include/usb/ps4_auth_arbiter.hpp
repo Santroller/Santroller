@@ -4,6 +4,7 @@
 #include <vector>
 #include <stdint.h>
 #include "usb/auth_source.hpp"
+#include "usb/auth_trace.hpp"
 
 // Shares one PS4 auth source (a DualShock 4 or an auth dongle) between several emulated PS4 devices,
 // each of which the console authenticates separately and maybe at the same time.
@@ -43,6 +44,9 @@ public:
 
     const void *holder() const { return m_holder; }
 
+    // Where what the console does is counted, null for nowhere
+    AuthTrace *trace = nullptr;
+
     // The status report a device that's waiting its turn gets. A DualShock 4 ends it with a CRC32 of
     // the rest, some other sources (CRKD's drum brain, for one) leave those bytes zero
     static void fill_signing_status(uint8_t *report, uint8_t seq, bool with_crc = true);
@@ -56,6 +60,7 @@ private:
     std::shared_ptr<AuthRequest> forward(AuthRequest::Op op, uint8_t report_id, const uint8_t *data, uint16_t len);
     Waiting *waiting(const void *owner);
     void release(uint32_t now_ms);
+    void trace_finished(uint32_t now_ms);
 
     std::shared_ptr<AuthSource> m_source;
     const void *m_holder = nullptr;
@@ -66,4 +71,6 @@ private:
     std::shared_ptr<AuthRequest> m_last_status;
     bool m_status_has_crc = true;
     std::deque<Waiting> m_waiting;
+    // Requests sent to the source, counted in trace once they finish
+    std::vector<std::shared_ptr<AuthRequest>> m_traced;
 };

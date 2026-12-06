@@ -201,6 +201,9 @@ std::shared_ptr<UsbHostInterface> Ps4Host::open(std::shared_ptr<UsbHostDevice> l
             });
             // And as what signs the challenges, which are HID feature reports
             intf->m_auth_source = std::make_shared<LocalHidAuthSource>(intf.get());
+            intf->m_auth_source->trace_kind = 1;
+            intf->m_auth_source->vid = vid;
+            intf->m_auth_source->pid = pid;
             auth_broker.register_auth_source(ModePs4, intf->m_auth_source);
             intf->m_auth_registered = true;
         }

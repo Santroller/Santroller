@@ -873,6 +873,7 @@ void SecondaryPicoDevice::set_auth_modes(uint32_t modes)
     if (ps4 && !m_ps4_auth_source)
     {
         m_ps4_auth_source = std::make_shared<PeripheralAuthSource>(this, ModePs4);
+        m_ps4_auth_source->trace_kind = 2;
         auth_broker.register_auth_source(ModePs4, m_ps4_auth_source);
     }
     else if (!ps4 && m_ps4_auth_source)

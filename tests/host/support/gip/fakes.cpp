@@ -185,3 +185,13 @@ void UsbDevice::process_suspended(bool full_poll, bool send_events)
     (void)full_poll;
     (void)send_events;
 }
+
+// --- update_aux_auth_trace (src/config/config.cpp) ---
+
+AuthTrace last_saved_auth_trace;
+int auth_trace_saves = 0;
+void update_aux_auth_trace(const AuthTrace &trace)
+{
+    last_saved_auth_trace = trace;
+    auth_trace_saves++;
+}

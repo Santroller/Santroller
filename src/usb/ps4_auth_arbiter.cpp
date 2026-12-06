@@ -13,6 +13,10 @@ void Ps4AuthArbiter::set_source(std::shared_ptr<AuthSource> source)
     {
         m_source->fail_all();
     }
+    if (trace)
+    {
+        trace->source_changes++;
+    }
     m_source = std::move(source);
     m_holder = nullptr;
     m_last_response.reset();
@@ -56,6 +60,11 @@ std::shared_ptr<AuthRequest> Ps4AuthArbiter::forward(AuthRequest::Op op, uint8_t
         memcpy(request->data, data, request->len);
     }
     m_source->submit(request);
+    // Every request finishes, but don't let a source that hangs grow this
+    if (trace && m_traced.size() < 32)
+    {
+        m_traced.push_back(request);
+    }
     return request;
 }
 
@@ -73,7 +82,31 @@ Ps4AuthArbiter::Waiting *Ps4AuthArbiter::waiting(const void *owner)
 
 void Ps4AuthArbiter::set_report(const void *owner, const uint8_t *data, uint16_t len, uint32_t now_ms)
 {
-    if (!m_source || !len)
+    if (!len)
+    {
+        return;
+    }
+    if (trace)
+    {
+        trace->touch(now_ms);
+        if (data[0] == REPORT_SET_CHALLENGE && len >= 3)
+        {
+            trace->challenge_pages++;
+            if (data[2] == 0)
+            {
+                trace->challenges++;
+                trace->challenge_ms = now_ms;
+                trace->source = m_source ? m_source->trace_kind : 0;
+                trace->source_vid = m_source ? m_source->vid : 0;
+                trace->source_pid = m_source ? m_source->pid : 0;
+            }
+        }
+        if (!m_source)
+        {
+            trace->no_source++;
+        }
+    }
+    if (!m_source)
     {
         return;
     }
@@ -114,6 +147,14 @@ void Ps4AuthArbiter::set_report(const void *owner, const uint8_t *data, uint16_t
 
 std::shared_ptr<AuthRequest> Ps4AuthArbiter::get_report(const void *owner, uint8_t report_id, uint16_t len, uint32_t now_ms)
 {
+    if (trace)
+    {
+        trace->touch(now_ms);
+        if (!m_source)
+        {
+            trace->no_source++;
+        }
+    }
     if (!m_source)
     {
         return nullptr;
@@ -127,6 +168,10 @@ std::shared_ptr<AuthRequest> Ps4AuthArbiter::get_report(const void *owner, uint8
         Waiting *w = waiting(owner);
         uint8_t const seq = w && !w->pages.empty() && w->pages[0].size() > 1 ? w->pages[0][1] : 0;
         fill_signing_status(request->data, seq, m_status_has_crc);
+        if (trace)
+        {
+            trace->waiting_statuses++;
+        }
         request->len = std::min<uint16_t>(len, 16);
         request->state = AuthRequest::State::Done;
         return request;
@@ -179,8 +224,49 @@ void Ps4AuthArbiter::release(uint32_t now_ms)
     }
 }
 
+void Ps4AuthArbiter::trace_finished(uint32_t now_ms)
+{
+    for (size_t i = 0; i < m_traced.size();)
+    {
+        AuthRequest const &request = *m_traced[i];
+        if (!request.finished())
+        {
+            i++;
+            continue;
+        }
+        if (trace && request.state == AuthRequest::State::Failed)
+        {
+            if (!trace->failures++)
+            {
+                trace->first_fail_report = request.report_id | (request.op == AuthRequest::Op::Set ? 0x100 : 0);
+                trace->first_fail_ms = now_ms - trace->challenge_ms;
+            }
+        }
+        else if (trace && request.op == AuthRequest::Op::Get && request.len >= 3)
+        {
+            if (request.report_id == REPORT_GET_STATUS)
+            {
+                uint8_t const status = request.data[2];
+                (status == STATUS_SIGNING ? trace->status_signing : status == 0 ? trace->status_ready : trace->status_other)++;
+            }
+            else if (request.report_id == REPORT_GET_RESPONSE)
+            {
+                trace->response_pages++;
+                trace->last_response_page = request.data[2];
+                if (request.data[2] >= LAST_RESPONSE_PAGE)
+                {
+                    trace->signed_count++;
+                    trace->sign_ms = now_ms - trace->challenge_ms;
+                }
+            }
+        }
+        m_traced.erase(m_traced.begin() + i);
+    }
+}
+
 void Ps4AuthArbiter::task(uint32_t now_ms)
 {
+    trace_finished(now_ms);
     if (!m_source)
     {
         return;

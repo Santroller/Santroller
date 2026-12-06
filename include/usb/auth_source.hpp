@@ -44,6 +44,11 @@ public:
     // Fails everything queued, for a source that went away
     void fail_all();
 
+    // What this is, for the auth trace (see AuthTrace::Source)
+    uint8_t trace_kind = 0;
+    uint16_t vid = 0;
+    uint16_t pid = 0;
+
 protected:
     // Starts the request. It finishes when its state is set to Done or Failed, which can happen
     // before this returns

@@ -535,6 +535,37 @@ message BluetoothTlvEntry {
   required bytes value = 2;
 }
 
+// What a console did while authenticating, saved by the firmware so it can be read here after the device
+// moves from the console (where there's no log) to a PC. Counts since that boot (see AuthTrace in
+// include/usb/auth_trace.hpp)
+message AuthTrace {
+  required uint32 mode = 1; // ConsoleMode
+  required uint32 startMs = 2; // uptime at the first auth packet
+  required uint32 source = 3; // the PS4 signer: 0 none, 1 this pico's USB host, 2 a secondary pico
+  required uint32 sourceVid = 4;
+  required uint32 sourcePid = 5;
+  required uint32 sourceChanges = 6;
+  required uint32 challenges = 7;
+  required uint32 challengePages = 8;
+  required uint32 noSource = 9;
+  required uint32 statusSigning = 10;
+  required uint32 statusReady = 11;
+  required uint32 statusOther = 12;
+  required uint32 responsePages = 13;
+  required uint32 lastResponsePage = 14;
+  required uint32 signedCount = 15;
+  required uint32 signMs = 16;
+  required uint32 failures = 17;
+  required uint32 firstFailReport = 18; // report id, 0x100 set for a set report
+  required uint32 firstFailMs = 19;
+  required uint32 waitingStatuses = 20;
+  required uint32 xboxToSigner = 21;
+  required uint32 xboxNoSigner = 22;
+  required uint32 xboxResponses = 23;
+  required uint32 xboxSignerChanges = 24;
+  required bool consoleAuthenticated = 25;
+}
+
 message AuxConfigBlock {
   repeated CyclingInputState states = 1;
   repeated ToggleInputState toggleStates = 2;
@@ -542,4 +573,5 @@ message AuxConfigBlock {
   repeated BluetoothTlvEntry tlvEntries = 4;
   // Guitar Hero Arcade: the cabinet side the guitar was last told it is on (1 left, 2 right)
   optional uint32 ghArcadeSide = 5;
+  optional AuthTrace authTrace = 6;
 }

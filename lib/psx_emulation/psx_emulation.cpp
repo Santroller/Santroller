@@ -10,13 +10,13 @@ PSXEmulation::~PSXEmulation()
 {
     end();
 #if PSX_SPI_DEBUG_LOGGING
-    printf("~PSXEmulation\r\n");
+    printf("psx emu destroyed\r\n");
 #endif
 }
 void PSXEmulation::begin(SubType type)
 {
 #if PSX_SPI_DEBUG_LOGGING
-    printf("PSXEmulation begin\r\n");
+    printf("psx emu begin\r\n");
 #endif
     if (!m_valid)
     {
@@ -131,7 +131,7 @@ void PSXEmulation::start(SubType type, bool console_present)
     }
     if (!spi)
     {
-        printf("PSXEmulation: no PIO with room that can reach these pins\r\n");
+        printf("psx emu: no PIO for pins\r\n");
         return;
     }
     pio_spi_start(spi);
@@ -147,7 +147,7 @@ void PSXEmulation::start(SubType type, bool console_present)
 void PSXEmulation::end()
 {
 #if PSX_SPI_DEBUG_LOGGING
-    printf("PSXEmulation end\r\n");
+    printf("psx emu end\r\n");
 #endif
     m_reconnecting = false;
     m_release_pending = false;
@@ -218,10 +218,10 @@ PSXEmulation::PSXEmulation(int8_t sck, int8_t cmd, int8_t dat, uint8_t attPin, u
     }
     if (!m_valid)
     {
-        printf("psx emulation pins invalid, aborting\r\n");
+        printf("psx emu pins invalid\r\n");
     }
 #if PSX_SPI_DEBUG_LOGGING
-    printf("PSXEmulation %d %d %d %d %d\r\n", sck, cmd, dat, attPin, ackPin);
+    printf("psx emu %d %d %d %d %d\r\n", sck, cmd, dat, attPin, ackPin);
 #endif
 }
 

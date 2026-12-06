@@ -272,7 +272,7 @@ void Ps3Host::set_stagekit_led(uint8_t param, uint8_t command)
         if (m_stagekit_queue_count == stagekit_queue_capacity)
         {
             if (!m_stagekit_queue_overflow_reported)
-                printf("PS3 stage-kit queue full: dev=%u\r\n", m_dev_addr);
+                printf("ps3 stagekit queue full dev=%u\r\n", m_dev_addr);
             m_stagekit_queue_overflow_reported = true;
             return;
         }
@@ -303,7 +303,7 @@ bool Ps3Host::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_by
                                       xferred_bytes == sizeof(PS3Dpad_Data_t) &&
                                       (m_ep_in_buf[2] & 0x0f) <= 8;
             if (!m_valid_dancepad_report)
-                printf("PS3 dancepad: invalid input transfer (result %u, length %lu)\n",
+                printf("ps3 dancepad bad input res=%u len=%lu\n",
                        static_cast<unsigned>(result), static_cast<unsigned long>(xferred_bytes));
         }
         if (m_switch_arcade)
@@ -327,7 +327,7 @@ bool Ps3Host::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_by
                 report->rightTrigger = (buttons_low & static_cast<uint8_t>(SwitchArcade_ZR)) ? UINT8_MAX : 0;
             }
             else
-                printf("Switch arcade: invalid input transfer (result %u, length %lu)\n",
+                printf("sw arcade bad input res=%u len=%lu\n",
                        static_cast<unsigned>(result), static_cast<unsigned long>(xferred_bytes));
         }
         if (m_subtype == RockBandGuitar && result == XFER_RESULT_SUCCESS)
@@ -1003,7 +1003,7 @@ void Ps3Host::update(bool full_poll, bool send_events)
         if (!send_ps3_player_led())
         {
             if (!m_out_submit_failed)
-                printf("PS3 player LED submission failed: dev=%u ep=%u\r\n", m_dev_addr, m_ep_out);
+                printf("ps3 led submit fail dev=%u ep=%u\r\n", m_dev_addr, m_ep_out);
             m_out_submit_failed = true;
             return;
         }
@@ -1018,7 +1018,7 @@ void Ps3Host::update(bool full_poll, bool send_events)
         if (!send_ps3_output())
         {
             if (!m_out_submit_failed)
-                printf("PS3 output submission failed: dev=%u ep=%u\r\n", m_dev_addr, m_ep_out);
+                printf("ps3 out submit fail dev=%u ep=%u\r\n", m_dev_addr, m_ep_out);
             m_out_submit_failed = true;
             return;
         }
@@ -1034,7 +1034,7 @@ void Ps3Host::update(bool full_poll, bool send_events)
         if (set_report(PS3_RUMBLE_ID, HID_REPORT_TYPE_OUTPUT, packet, sizeof(packet)) != sizeof(packet))
         {
             if (!m_out_submit_failed)
-                printf("PS3 stage-kit submission failed: dev=%u\r\n", m_dev_addr);
+                printf("ps3 stagekit submit fail dev=%u\r\n", m_dev_addr);
             m_out_submit_failed = true;
             return;
         }
@@ -1098,7 +1098,7 @@ bool Ps3Host::pair_ds3_bluetooth(const uint8_t addr[6])
     }
     uint8_t pair[8] = {0x01, 0x00, addr[0], addr[1], addr[2], addr[3], addr[4], addr[5]};
     bool ok = set_report(0xF5, HID_REPORT_TYPE_FEATURE, pair, sizeof(pair)) == sizeof(pair);
-    printf("DS3 bluetooth pairing to %02X:%02X:%02X:%02X:%02X:%02X %s\r\n",
+    printf("ds3 bt pair %02X:%02X:%02X:%02X:%02X:%02X %s\r\n",
            addr[0], addr[1], addr[2], addr[3], addr[4], addr[5], ok ? "ok" : "failed");
     return ok;
 }

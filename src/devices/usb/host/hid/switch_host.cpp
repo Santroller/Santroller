@@ -199,7 +199,7 @@ void SwitchHost::update(bool full_poll, bool send_events)
         {
             m_output.failed(m_pending_output);
             if (!m_out_submit_failed)
-                printf("Switch output failed: dev=%u ep=%u result=%u\r\n", m_dev_addr, m_ep_out, unsigned(m_out_result));
+                printf("switch out fail dev=%u ep=%u res=%u\r\n", m_dev_addr, m_ep_out, unsigned(m_out_result));
             m_out_submit_failed = true;
         }
         m_pending_output = SwitchOutputKind::None;
@@ -218,7 +218,7 @@ void SwitchHost::update(bool full_poll, bool send_events)
     {
         m_pending_output = SwitchOutputKind::None;
         if (!m_out_submit_failed)
-            printf("Switch output submission failed: dev=%u ep=%u\r\n", m_dev_addr, m_ep_out);
+            printf("switch out submit fail dev=%u ep=%u\r\n", m_dev_addr, m_ep_out);
         m_out_submit_failed = true;
         return;
     }

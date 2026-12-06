@@ -27,7 +27,7 @@ struct report * report_queue_push(struct wiimote_state * state)
     // A host flooding requests faster than we answer them; it'll time out on this one.
     // Callers always fill in what they get back, so hand them somewhere harmless.
     static struct report discarded;
-    printf("Wiimote: report queue full, dropping a report\n");
+    printf("wm report q full, drop\n");
     return &discarded;
   }
   return &item->rpt;
@@ -38,7 +38,7 @@ void report_queue_push_eeprom_read(struct wiimote_state * state, uint16_t offset
   struct queued_report *item = queue_push_slot(state);
   if (!item)
   {
-    printf("Wiimote: report queue full, dropping an EEPROM read\n");
+    printf("wm report q full, drop eeprom read\n");
     return;
   }
   item->eeprom_offset = offset;

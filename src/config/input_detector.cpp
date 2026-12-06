@@ -354,7 +354,7 @@ bool InputDetector::check(bool axis, uint8_t value, uint32_t now)
     {
         if (now - candidate.changed_at >= DETECT_BOUNCE_MS && ++candidate.transitions > DETECT_NOISY_TRANSITIONS)
         {
-            printf("ignoring noisy %s: %d\r\n", axis ? "axis" : "button", value);
+            printf("noisy %s %d\r\n", axis ? "axis" : "button", value);
             candidate.noisy = true;
         }
         candidate.changed = true;

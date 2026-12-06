@@ -412,11 +412,11 @@ WiiExtension::WiiExtension(MidiDevice *midiDevice, uint8_t block, uint8_t sda, u
       m_poll_interval_us((poll_interval_ms < WII_MIN_POLL_INTERVAL_MS ? WII_MIN_POLL_INTERVAL_MS : poll_interval_ms) * 1000),
       m_device(midiDevice)
 {
-    printf("WiiExtension::WiiExtension\r\n");
+    printf("wiiext ctor\r\n");
 }
 void WiiExtension::begin()
 {
-    printf("WiiExtension::begin\r\n");
+    printf("wiiext begin\r\n");
     memset(bufferRx, 0, sizeof(bufferRx));
     started = true;
     mInterface.dmaInit(WII_ADDR, this);
@@ -430,7 +430,7 @@ void WiiExtension::begin()
 }
 void WiiExtension::load_state(const DeviceReloadState *state)
 {
-    printf("WiiExtension::load_state %d\r\n", state->wii_status);
+    printf("wiiext load %d\r\n", state->wii_status);
     // load state from previous instance
     mFound = state->wii_mFound;
     mType = state->wii_mType;
@@ -449,7 +449,7 @@ void WiiExtension::load_state(const DeviceReloadState *state)
 }
 void WiiExtension::save_state(DeviceReloadState &state) const
 {
-    printf("WiiExtension::save_state\r\n");
+    printf("wiiext save\r\n");
     state.wii_mFound = mFound;
     state.wii_mType = mType;
     state.wii_hiRes = hiRes;
@@ -467,11 +467,11 @@ void WiiExtension::save_state(DeviceReloadState &state) const
 }
 WiiExtension::~WiiExtension()
 {
-    printf("WiiExtension::~WiiExtension\r\n");
+    printf("wiiext dtor\r\n");
 }
 void WiiExtension::end()
 {
-    printf("WiiExtension::end\r\n");
+    printf("wiiext end\r\n");
     // Polls are scheduled from the alarm and I2C interrupts, so stop those scheduling more before
     // cancelling the pending one. Otherwise a transfer finishing in between could schedule an alarm
     // that fires after this is freed.

@@ -84,7 +84,7 @@ void OGXboxHost::update(bool full_poll, bool send_events)
         if (m_out_result != XFER_RESULT_SUCCESS)
         {
             m_rumble_dirty = true;
-            printf("OG Xbox output failed: dev=%u ep=%u result=%u\r\n", m_dev_addr, m_ep_out, unsigned(m_out_result));
+            printf("ogx out fail dev=%u ep=%u res=%u\r\n", m_dev_addr, m_ep_out, unsigned(m_out_result));
         }
     }
     if (!m_rumble_dirty || !m_ep_out || m_out_pending || usbh_edpt_busy(m_dev_addr, m_ep_out))
@@ -97,7 +97,7 @@ void OGXboxHost::update(bool full_poll, bool send_events)
     if (!send_intr_xfer(m_ep_out, m_ep_out_buf, sizeof(report)))
     {
         if (!m_out_submit_failed)
-            printf("OG Xbox output submission failed: dev=%u ep=%u\r\n", m_dev_addr, m_ep_out);
+            printf("ogx out submit fail dev=%u ep=%u\r\n", m_dev_addr, m_ep_out);
         m_out_submit_failed = true;
         return;
     }

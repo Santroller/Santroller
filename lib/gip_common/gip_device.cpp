@@ -306,7 +306,7 @@ void gip_device_update(
         }
         
         if ((current_time - device->incoming_chunk_last_data_at) >= GIP_RELIABLE_MESSAGE_TIMEOUT_MS) {
-            printf("GIP: reliable transfer timed out, retrying identify request\n");
+            printf("gip reliable xfer timeout, retry identify\n");
             device->incoming_chunk_pending = false;
             device->incoming_chunk_last_data_at = 0;
             device->incoming_chunk_last_ack_at = 0;

@@ -249,7 +249,7 @@ void usb_host_add_assignable_devices(bool rescan)
                 if (device->has_midi_channel(channel))
                 {
                     DeviceManager::instance().add_assignable_device(device);
-                    printf("Restoring USB MIDI channel %u on device %u\r\n", channel, device->m_id);
+                    printf("usb midi restore ch=%u dev=%u\r\n", channel, device->m_id);
                 }
             }
             continue;
@@ -297,7 +297,7 @@ void usb_host_update_interfaces(bool full_poll, bool send_events)
         auto promoted = *it;
         usb_enumerating_interfaces.erase(it);
         usb_host_add_assignable_interface(promoted);
-        printf("Promoted USB MIDI interface to assignable: %u:%u\r\n", device->dev_addr(), device->interface());
+        printf("usb midi itf assignable %u:%u\r\n", device->dev_addr(), device->interface());
     }
     usb_pending_promotions.clear();
 }
@@ -314,7 +314,7 @@ void process_delayed_init()
 }
 USBHostHardwareDevice::USBHostHardwareDevice(proto_UsbHostDevice device, uint16_t id) : UsbHostInterface(0, 0, id), m_device(device)
 {
-    printf("UsbHostHardwareDevice: %p\r\n", this);
+    printf("usbh dev %p\r\n", this);
 }
 
 bool USBHostHardwareDevice::matches_reload_config(const proto_Device &config) const
@@ -336,7 +336,7 @@ bool USBHostHardwareDevice::matches_reload_config(const proto_Device &config) co
 
 USBHostHardwareDevice::~USBHostHardwareDevice()
 {
-    printf("USBHostHardwareDevice destructor\r\n");
+    printf("usbh dev destroyed\r\n");
     // Don't deinit the host here. A reload destroys the old device after end(false) and the replacement
     // adopts the running host, so restarting it would disconnect everything plugged into it. Removing
     // the device from the config goes through end(true) instead
@@ -347,7 +347,7 @@ USBHostHardwareDevice::~USBHostHardwareDevice()
 }
 void USBHostHardwareDevice::begin()
 {
-    printf("USBHostHardwareDevice begin! %d %d %d %d\r\n", m_initialized, m_device.dmFirst, m_device.firstPin, m_device.firstPin + 1);
+    printf("usbh begin %d %d %d %d\r\n", m_initialized, m_device.dmFirst, m_device.firstPin, m_device.firstPin + 1);
     if (m_device.firstPin == -1)
     {
         return;
@@ -355,7 +355,7 @@ void USBHostHardwareDevice::begin()
     // PIO-USB can be a host or the hub output, not both
     if (PioUsbHub::instance().running())
     {
-        printf("USBHostHardwareDevice not started: the USB hub output is using PIO-USB\r\n");
+        printf("usbh not started: hub output has PIO-USB\r\n");
         return;
     }
     if (m_initialized)
@@ -384,7 +384,7 @@ void USBHostHardwareDevice::begin()
         gpio_set_dir(18, true);
         gpio_put(18, 1);
     }
-    printf("USBHostHardwareDevice init! %d %d %d\r\n", m_device.dmFirst, m_device.firstPin, m_device.firstPin + 1);
+    printf("usbh init %d %d %d\r\n", m_device.dmFirst, m_device.firstPin, m_device.firstPin + 1);
     // PIO-USB's TX, NRZI decoder and edge detector programs fill a whole PIO's instruction memory, so it
     // needs a block nothing else has loaded anything into. Look from pio0 up, as everything else
     // allocates from the last PIO down, so the two only meet once every PIO is in use.
@@ -397,7 +397,7 @@ void USBHostHardwareDevice::begin()
     int8_t tx_ch = dma_claim_unused_channel(false);
     if (tx_ch < 0)
     {
-        printf("USBHostHardwareDevice init failed: no free DMA channel\r\n");
+        printf("usbh init fail: no DMA ch\r\n");
         m_last_first_pin = -1;
         return;
     }
@@ -430,12 +430,12 @@ void USBHostHardwareDevice::begin()
     }
     if (!pio)
     {
-        printf("USBHostHardwareDevice init failed: no PIO is entirely free\r\n");
+        printf("usbh init fail: no free PIO\r\n");
         dma_channel_unclaim(tx_ch);
         m_last_first_pin = -1;
         return;
     }
-    printf("USBHostHardwareDevice using pio%u\r\n", pio_get_index(pio));
+    printf("usbh pio%u\r\n", pio_get_index(pio));
     m_initialized = true;
     s_host_owner = this;
     pio_usb_configuration_t host_config = {
@@ -471,7 +471,7 @@ void USBHostHardwareDevice::begin()
         const PIO_USB_PINOUT second_pinout = m_device.secondDmFirst ? PIO_USB_PINOUT_DMDP : PIO_USB_PINOUT_DPDM;
         if (pio_usb_host_add_port((uint8_t)(second_pin + m_device.secondDmFirst), second_pinout) < 0)
         {
-            printf("USBHostHardwareDevice: second port on %d %d not added\r\n", second_pin, second_pin + 1);
+            printf("usbh 2nd port %d %d not added\r\n", second_pin, second_pin + 1);
         }
     }
     sof_alarm_start();
@@ -530,7 +530,7 @@ void USBHostHardwareDevice::update(bool full_poll, bool send_events)
         case GameSirResetStage::Scheduled:
             if (!tuh_bus_info_get(gamesir_reset_dev_addr, &gamesir_bus_info))
             {
-                printf("Failed to get GameSir USB bus information\r\n");
+                printf("gamesir: bus info fail\r\n");
                 gamesir_reset_stage = GameSirResetStage::Idle;
                 break;
             }
@@ -545,7 +545,7 @@ void USBHostHardwareDevice::update(bool full_poll, bool send_events)
                 if (!usbh_reenumerate_via_hub_reset(gamesir_reset_dev_addr))
                 {
                     usbh_cancel_reenumeration(gamesir_reset_dev_addr);
-                    printf("Failed to reset GameSir USB hub port\r\n");
+                    printf("gamesir: hub port reset fail\r\n");
                     gamesir_reset_stage = GameSirResetStage::Idle;
                     break;
                 }
@@ -573,7 +573,7 @@ void USBHostHardwareDevice::update(bool full_poll, bool send_events)
             if (!started)
             {
                 usbh_cancel_reenumeration(gamesir_reset_dev_addr);
-                printf("Failed to verify GameSir after USB reset\r\n");
+                printf("gamesir: verify after reset fail\r\n");
             }
             gamesir_reset_stage = GameSirResetStage::Idle;
             gamesir_reset_dev_addr = 0;
@@ -1000,7 +1000,7 @@ bool usbh_set_config(uint8_t dev_addr, uint8_t itf_num)
         // Bound by an open() whose length ran into this interface without taking it. Hand on to the next
         // interface anyway, as the device never finishes enumerating otherwise, and the hub it is on stops
         // reporting plugs and unplugs until then
-        printf("usbh: no driver for bound interface %d on %d\r\n", itf_num, dev_addr);
+        printf("usbh no driver itf=%d dev=%d\r\n", itf_num, dev_addr);
         usbh_driver_set_config_complete(dev_addr, itf_num);
         return true;
     }

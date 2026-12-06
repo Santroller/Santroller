@@ -145,7 +145,7 @@ void task_wiimote(struct btstack_timer_source *ts){
 
 static void wiimote_emulator_reset(void)
 {
-    printf("Resetting...\n");
+    printf("wm reset\n");
 
     if (sdp_server_l2cap_cid) {
         l2cap_disconnect(sdp_server_l2cap_cid);
@@ -236,13 +236,13 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
             } else {
                     if (status == L2CAP_CONNECTION_RESPONSE_RESULT_REFUSED_SECURITY) {
                     // Assume remote has forgotten link key, delete it and try again
-                    printf("Dropping link key due to L2CAP_CONNECTION_RESPONSE_RESULT_REFUSED_SECURITY\n");
+                    printf("wm l2cap refused (security), drop link key\n");
                     bd_addr_t addr;
                     l2cap_event_channel_opened_get_address(packet, addr);
                     gap_drop_link_key_for_bd_addr(addr);
                     gap_disconnect(l2cap_event_channel_opened_get_handle(packet));
                 } else {
-                    printf("L2CAP connection failed (cid %d, status 0x%02x)\n", (int)cid, (int)status);
+                    printf("wm l2cap conn fail cid=%d st=%02x\n", (int)cid, (int)status);
                 }
             }
         }
@@ -253,7 +253,7 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
                         status = hid_subevent_connection_opened_get_status(packet);
                         if (status != ERROR_CODE_SUCCESS) {
                             // outgoing connection failed
-                            printf("Connection failed, status 0x%x\n", status);
+                            printf("wm conn fail st=%x\n", status);
                             hid_cid = 0;
                             return;
                         }
@@ -261,7 +261,7 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
                         hid_subevent_connection_opened_get_bd_addr(packet, wii_baddr);
                         console_link_policy_handle = hid_subevent_connection_opened_get_con_handle(packet);
                         console_con_handle = console_link_policy_handle;
-                        printf("Connected to %s\n", bd_addr_to_str(wii_baddr));
+                        printf("wm conn %s\n", bd_addr_to_str(wii_baddr));
                         if (connection_established_callback) {
                             connection_established_callback(wii_baddr);
                         }
@@ -274,7 +274,7 @@ static void hci_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
                         btstack_run_loop_add_timer(&loop_wii);
                         break;
                     case HID_SUBEVENT_CONNECTION_CLOSED:
-                        printf("HID Disconnected\n");
+                        printf("wm hid disc\n");
                         hid_cid = 0;
                         console_con_handle = HCI_CON_HANDLE_INVALID;
                         // Stop wiimote process
@@ -426,7 +426,7 @@ void wiimote_emulator(void *report){
         return;
     }
 
-    printf("Init Wiimote Emulator\n");
+    printf("wm emu init\n");
     emulator_active = true;
 
     // Data from gamepad

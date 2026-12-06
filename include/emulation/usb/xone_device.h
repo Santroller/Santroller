@@ -78,7 +78,8 @@ private:
     uint32_t waiting_ack_timeout = 0;
     uint32_t timer_wait_for_announce;
     bool xbox_one_powered_on = false;
-    bool auth_handler_connected = false;
+    // The auth handler last seen, by AuthBroker::handler_generation (it changes when the signer does)
+    uint32_t auth_handler_generation = 0;
     // Hosts that never authenticate (eg a PC) would otherwise leave us in EMU_SETUP_AUTH forever
     static constexpr uint32_t AUTH_START_TIMEOUT = 5000;
     uint32_t auth_setup_time = 0;

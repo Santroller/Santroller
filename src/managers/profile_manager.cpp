@@ -12,6 +12,7 @@
 #include "emulation/standby_lighting.hpp"
 #include "emulation/usb/usb_descriptors.h"
 #include "usb/pio_hub/pio_usb_hub.hpp"
+#include "usb/auth_broker.h"
 #include <algorithm>
 
 ProfileManager &ProfileManager::instance()
@@ -163,7 +164,7 @@ std::shared_ptr<Profile> ProfileManager::load_tool_profile(uint32_t profile_id, 
     {
         return nullptr;
     }
-    printf("tool loaded inactive p=%u\r\n", profile_id);
+    printf("tool inactive p=%u\r\n", profile_id);
     profile->resolve_shortcuts();
     profile->resolve_keyboard_passthrough();
     profile->resolve_midi_passthrough();
@@ -471,7 +472,7 @@ std::shared_ptr<Instance> ProfileManager::reuse_bt_gamepad_instance(const std::s
     uint8_t capabilities = Instance::capabilities_for({profile}, profile->subtype, profile->invert_y_axis_hid);
     if (capabilities != previous->capabilities)
     {
-        printf("bt not reused, capabilities changed 0x%02x -> 0x%02x\r\n", previous->capabilities, capabilities);
+        printf("bt no reuse, caps %02x->%02x\r\n", previous->capabilities, capabilities);
         return nullptr;
     }
     printf("bt reuse sub=%d\r\n", profile->subtype);
@@ -812,6 +813,26 @@ bool ProfileManager::ps3_on_rpcs3() const
         }
     }
     return false;
+}
+
+uint8_t ProfileManager::xbox_one_signer_priority(const Device *device) const
+{
+    bool held = false;
+    bool playing = false;
+    for_each_active_profile([&](uint32_t, const std::shared_ptr<Profile> &profile) {
+        for (const auto &claimed : profile->claimed_devices)
+        {
+            if (claimed.second.get() == device)
+            {
+                (profile->xbox_one_auth_held ? held : playing) = true;
+            }
+        }
+    });
+    if (held)
+    {
+        return AuthBroker::SIGNER_HELD;
+    }
+    return playing ? AuthBroker::SIGNER_PLAYING : AuthBroker::SIGNER_IDLE;
 }
 
 size_t ProfileManager::usb_instance_count() const

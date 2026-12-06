@@ -23,7 +23,7 @@ void JoybusDevice::begin()
 {
     if (!m_controller.begin())
     {
-        printf("Joybus: no free PIO state machine or DMA channel\r\n");
+        printf("joybus: no PIO sm or DMA ch\r\n");
     }
 }
 

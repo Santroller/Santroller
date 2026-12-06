@@ -37,7 +37,7 @@ MidiDevice::MidiDevice(const DeviceReloadState *state, uint16_t id, bool usbBase
 
 MidiDevice::~MidiDevice()
 {
-    printf("MIDI Device destroyed\r\n");
+    printf("midi dev destroyed\r\n");
     tu_edpt_stream_deinit(&ep_stream.rx);
     tu_edpt_stream_deinit(&ep_stream.tx);
 }
@@ -55,7 +55,7 @@ bool MidiDevice::mark_channel_seen(uint8_t channel)
         return false;
     }
 
-    printf("Seen new MIDI channel: %d on device %d\r\n", channel, m_id);
+    printf("midi new ch=%d dev=%d\r\n", channel, m_id);
     reload();
     return true;
 }
@@ -73,7 +73,7 @@ void MidiDevice::rescan(bool first)
         {
             // Non-USB MIDI devices restore channel slots from the root device.
             DeviceManager::instance().add_assignable_device(std::static_pointer_cast<MidiDevice>(DeviceManager::instance().get_root_device(m_id)));
-            printf("Assigning MIDI channel: %d on device %d\r\n", i, m_id);
+            printf("midi assign ch=%d dev=%d\r\n", i, m_id);
         }
     }
 }

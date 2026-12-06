@@ -178,7 +178,7 @@ std::shared_ptr<Instance> InstanceFactory::create_instance(
             {
                 existing_dev->profiles.push_back(profile);
                 profile_mgr.register_instance(existing_dev, profile, true);
-                printf("Attaching profile to existing Xbox One instance, total profiles: %zu\n", existing_dev->profiles.size());
+                printf("xb1 attach profile, n=%zu\n", existing_dev->profiles.size());
                 return existing_dev;
             }
         }
@@ -190,12 +190,12 @@ std::shared_ptr<Instance> InstanceFactory::create_instance(
             {
                 if (existing_dev->profiles.size() >= GAMECUBE_ADAPTER_PORTS)
                 {
-                    printf("A GameCube adapter only has %d ports\r\n", GAMECUBE_ADAPTER_PORTS);
+                    printf("gc adapter max %d ports\r\n", GAMECUBE_ADAPTER_PORTS);
                     return nullptr;
                 }
                 existing_dev->profiles.push_back(profile);
                 profile_mgr.register_instance(existing_dev, profile, true);
-                printf("Profile on GameCube adapter port %zu\r\n", existing_dev->profiles.size());
+                printf("gc adapter port %zu\r\n", existing_dev->profiles.size());
                 return existing_dev;
             }
         }
@@ -204,7 +204,7 @@ std::shared_ptr<Instance> InstanceFactory::create_instance(
             auto existing_dev = profile_mgr.get_emulated_device(ModePs5);
             if (existing_dev)
             {
-                printf("Multiple PS5 controllers on one pico is not supported\r\n");
+                printf("multi PS5 unsupported\r\n");
                 return nullptr;
             }
         }
@@ -213,7 +213,7 @@ std::shared_ptr<Instance> InstanceFactory::create_instance(
             auto existing_dev = profile_mgr.get_emulated_device(ModePs4);
             if (existing_dev)
             {
-                printf("Multiple PS4 controllers on one pico is not supported\r\n");
+                printf("multi PS4 unsupported\r\n");
                 return nullptr;
             }
         }
@@ -222,7 +222,7 @@ std::shared_ptr<Instance> InstanceFactory::create_instance(
             auto existing_dev = profile_mgr.get_emulated_device(ModePs3);
             if (existing_dev)
             {
-                printf("Multiple PS3 controllers on one pico is not supported\r\n");
+                printf("multi PS3 unsupported\r\n");
                 return nullptr;
             }
         }
@@ -395,7 +395,7 @@ std::shared_ptr<Instance> InstanceFactory::create_hub_usb_instance(
     const uint8_t port = hub.claim_port();
     if (!port)
     {
-        printf("The USB hub output only has %u ports\r\n", usb_port::HUB_PORTS);
+        printf("hub out max %u ports\r\n", usb_port::HUB_PORTS);
         return nullptr;
     }
     printf("usbd hub port=%u mode=%d sub=%d\r\n", port, usb_mode, profile->subtype);

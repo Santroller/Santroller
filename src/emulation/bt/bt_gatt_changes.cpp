@@ -82,7 +82,7 @@ static void check_host(hci_con_handle_t handle)
     {
         return;
     }
-    printf("BT: GATT database changed since host %d last connected, sending Service Changed\r\n", index);
+    printf("bt gatt changed for host %d, send svc changed\r\n", index);
     s_pending_handle = handle;
     s_pending_index = index;
     s_indication_registration.callback = &send_service_changed;

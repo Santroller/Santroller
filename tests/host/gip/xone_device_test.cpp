@@ -1304,6 +1304,44 @@ TEST_F(XoneDevice, LateAuthHandlerAfterConsoleAuthDoesNotReenumerate)
     auth_broker.unregister_handler(ModeXboxOne);
 }
 
+// The signer leaving partway through auth with another one there: the other takes over straight away,
+// and what the console sent the first one went nowhere, so the console has to start over
+TEST_F(XoneDevice, SignerHandoverDuringAuthReenumerates)
+{
+    ConfigManager::instance().set_current_mode(ModeXboxOne);
+    ConfigManager::instance().request_mode(ModeXboxOne);
+    int first_owner = 0, second_owner = 0;
+    auth_broker.add_signer(ModeXboxOne, &first_owner, [](XGIPProtocol *) {}, nullptr);
+    auth_broker.add_signer(ModeXboxOne, &second_owner, [](XGIPProtocol *) {}, nullptr);
+    plug(Gamepad);
+    run(600);
+    start();
+    run(10);
+    EXPECT_FALSE(ConfigManager::instance().should_reinitialize_device_stack());
+    auth_broker.remove_signer(ModeXboxOne, &first_owner);
+    EXPECT_TRUE(auth_broker.has_handler(ModeXboxOne));
+    run(10);
+    EXPECT_TRUE(ConfigManager::instance().should_reinitialize_device_stack());
+    auth_broker.unregister_handler(ModeXboxOne);
+}
+
+TEST_F(XoneDevice, SignerHandoverAfterConsoleAuthDoesNotReenumerate)
+{
+    ConfigManager::instance().set_current_mode(ModeXboxOne);
+    ConfigManager::instance().request_mode(ModeXboxOne);
+    int first_owner = 0, second_owner = 0;
+    auth_broker.add_signer(ModeXboxOne, &first_owner, [](XGIPProtocol *) {}, nullptr);
+    auth_broker.add_signer(ModeXboxOne, &second_owner, [](XGIPProtocol *) {}, nullptr);
+    plug(Gamepad);
+    run(600);
+    start();
+    from_console(packet(GIP_AUTH, FLAG_SYSTEM, next_seq(), {0x01, 0x00}));
+    auth_broker.remove_signer(ModeXboxOne, &first_owner);
+    run(10);
+    EXPECT_FALSE(ConfigManager::instance().should_reinitialize_device_stack());
+    auth_broker.unregister_handler(ModeXboxOne);
+}
+
 // [MS-GIPUSB] 3.1.5.5.2.2 / Table 30: a USB powered device reports status 0x80 (full power, no
 // battery) in a 4 byte Extended Status message, type 0x03, flags 0x20, and keeps sending it
 // periodically

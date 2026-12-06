@@ -102,19 +102,19 @@ std::shared_ptr<UsbHostInterface> BtDongleHost::open(std::shared_ptr<UsbHostDevi
               nullptr);
     if (s_dongle)
     {
-        printf("BT dongle: already using a bluetooth adapter, ignoring the one at %d\r\n", dev_addr);
+        printf("bt dongle: already have one, ignoring addr %d\r\n", dev_addr);
         return nullptr;
     }
-    printf("BT dongle: found bluetooth adapter %04x:%04x\r\n", vid, pid);
+    printf("bt dongle %04x:%04x\r\n", vid, pid);
     if (needs_firmware(vid, pid))
     {
         // these need firmware uploaded before they will work, which isn't supported yet.
         // Without it they still come up and accept commands, but never actually transmit.
-        printf("BT dongle: this is a Realtek or Intel adapter, which needs firmware we don't load yet. It will come up but won't be visible to other devices, use a CSR8510 or Broadcom adapter instead.\r\n");
+        printf("bt dongle: Realtek/Intel needs fw we don't load, won't be visible; use CSR8510/Broadcom\r\n");
     }
     else if (broadcom_interface)
     {
-        printf("BT dongle: trying Broadcom HCI initialization without a firmware patch\r\n");
+        printf("bt dongle: Broadcom init w/o fw patch\r\n");
     }
 
     auto intf = std::make_shared<BtDongleHost>(dev_addr, desc_itf->bInterfaceNumber, list->m_id);
@@ -170,7 +170,7 @@ std::shared_ptr<UsbHostInterface> BtDongleHost::open(std::shared_ptr<UsbHostDevi
     }
     if (!intf->m_ep_event || !intf->m_ep_acl_in || !intf->m_ep_acl_out)
     {
-        printf("BT dongle: adapter is missing an endpoint\r\n");
+        printf("bt dongle: missing ep\r\n");
         return nullptr;
     }
     // Not assignable, but still updated so the config tool hears about it, which is what the
@@ -287,7 +287,7 @@ bool BtDongleHost::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t xferr
             uint16_t total = m_acl_len >= 4 ? 4 + tu_le16toh(tu_unaligned_read16(m_acl_buf + 2)) : 0;
             if (total > sizeof(m_acl_buf))
             {
-                printf("BT dongle: ACL packet too big (%u)\r\n", total);
+                printf("bt dongle: acl too big %u\r\n", total);
                 m_acl_len = 0;
             }
             else if (total && m_acl_len >= total)
@@ -335,7 +335,7 @@ void BtDongleHost::command_complete(tuh_xfer_t *xfer)
     }
     if (xfer->result != XFER_RESULT_SUCCESS)
     {
-        printf("BT dongle: sending a command failed (%d)\r\n", xfer->result);
+        printf("bt dongle: cmd send fail %d\r\n", xfer->result);
     }
     dongle->m_command_busy = false;
     usb_dongle_packet_sent();

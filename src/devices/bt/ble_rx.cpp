@@ -114,7 +114,7 @@ static BleConnectionContext *ble_context_alloc()
         {
             if (ctx.host)
             {
-                printf("BUG: BLE context slot reused with host still set!\r\n");
+                printf("BUG: ble ctx reused with host set\r\n");
             }
 
             ctx.pending_destroy = false;
@@ -156,7 +156,7 @@ static BleConnectionContext *ble_context_alloc()
             return &ctx;
         }
     }
-    printf("BLE connection pool exhausted\r\n");
+    printf("ble conn pool full\r\n");
     return nullptr;
 }
 static void ble_context_free(BleConnectionContext *ctx)
@@ -332,7 +332,7 @@ void ble_disconnect(const bd_addr_t addr)
 static void ble_direct_connect_timeout(btstack_timer_source_t *ts)
 {
     UNUSED(ts);
-    printf("BLE direct connect timed out\r\n");
+    printf("ble direct conn timeout\r\n");
     if (s_direct_connect_pending)
     {
         s_direct_connect_pending = false;
@@ -344,7 +344,7 @@ static void ble_direct_connect_timeout(btstack_timer_source_t *ts)
 static void bt_stop_scan_timer(btstack_timer_source_t *ts)
 {
     UNUSED(ts);
-    printf("BLE scan timed out\r\n");
+    printf("ble scan timeout\r\n");
     gap_stop_scan();
     s_ble_scanning = false;
     ble_sync_reconnect();
@@ -362,7 +362,7 @@ void ble_stop_scan()
 void ble_start_scan()
 {
     BtStackLock lock;
-    printf("Scanning for LE HID devices...\r\n");
+    printf("ble scan\r\n");
     devices_found = 0;
     if (s_direct_connect_pending)
     {
@@ -518,7 +518,7 @@ static void ble_sync_reconnect(void)
     for (uint8_t i = 0; i < candidate_count; i++)
     {
         const auto &c = candidates[i];
-        printf("BLE auto-reconnect candidate: %s (type %d)\r\n", bd_addr_to_str(c.addr), c.addr_type);
+        printf("ble reconn cand %s t=%d\r\n", bd_addr_to_str(c.addr), c.addr_type);
         gap_whitelist_add(c.addr_type, c.addr);
     }
 
@@ -533,7 +533,7 @@ static void ble_sync_reconnect(void)
             ble_set_connection_scan(BLE_SLOW_SCAN_INTERVAL, BLE_SLOW_SCAN_WINDOW);
         }
         uint8_t status = gap_connect_with_whitelist();
-        printf("gap_connect_with_whitelist status: 0x%02x (%s)\r\n", status, fast ? "fast" : "slow");
+        printf("ble whitelist conn st=%02x (%s)\r\n", status, fast ? "fast" : "slow");
         if (status == ERROR_CODE_SUCCESS)
         {
             s_whitelist_active = true;
@@ -544,7 +544,7 @@ static void ble_sync_reconnect(void)
 
 static void handle_outgoing_connection_error(hci_con_handle_t con_handle)
 {
-    printf("Error occurred for connection 0x%04x, disconnecting\r\n", con_handle);
+    printf("ble err h=%04x, disc\r\n", con_handle);
     gap_disconnect(con_handle);
 }
 
@@ -568,7 +568,7 @@ static void ble_copy_descriptor(BleConnectionContext *ctx, uint16_t cid)
     else
     {
         // oversized, truncated or missing: create with no descriptor rather than parse part of one
-        printf("BLE report map unusable (cid 0x%04x, len %u, status 0x%02x)\r\n", cid, len, status);
+        printf("ble report map bad cid=%04x len=%u st=%02x\r\n", cid, len, status);
         ctx->desc_len = 0;
     }
 }
@@ -586,7 +586,7 @@ static void ble_register_hids_host(BleConnectionContext *ctx, uint16_t cid)
     // The config only database's HID service carries only the vendor config reports, which hidparser keeps none of
     if (ctx->vid == SANTROLLER_VID && ctx->pid == SANTROLLER_PID && parse_result == HID_PARSE_NoUnfilteredReportItems)
     {
-        printf("BLE Santroller %s has no profile using bluetooth, waiting for it to start one\r\n", bd_addr_to_str(ctx->addr));
+        printf("ble santroller %s no bt profile, waiting\r\n", bd_addr_to_str(ctx->addr));
         ctx->config_only = true;
         return;
     }
@@ -605,7 +605,7 @@ static void ble_register_hids_host(BleConnectionContext *ctx, uint16_t cid)
     host->on_connected();
     bt_host_add_interface(host);
     bt_host_save_pairing(host, true);
-    printf("BLE host registered and interface added: VID=0x%04x PID=0x%04x name='%s'\r\n",
+    printf("ble host added %04x:%04x '%s'\r\n",
            ctx->vid, ctx->pid, host->m_name);
 }
 
@@ -646,7 +646,7 @@ static void handle_gatt_client_event(uint8_t packet_type, uint16_t channel,
             {
                 gatt_event_characteristic_query_result_get_characteristic(packet, &ctx->midi_characteristic);
                 ctx->found_midi_char = true;
-                printf("BLE MIDI characteristic found for handle 0x%04x, value_handle=0x%04x\r\n",
+                printf("ble midi char h=%04x val=%04x\r\n",
                        handle, ctx->midi_characteristic.value_handle);
             }
             else if (ctx->is_steam_controller && ctx->steam_probe)
@@ -654,21 +654,21 @@ static void handle_gatt_client_event(uint8_t packet_type, uint16_t channel,
                 gatt_event_characteristic_query_result_get_characteristic(packet, &ctx->triton_characteristic);
                 ctx->found_triton_char = true;
                 ctx->triton_report_id = ctx->steam_probe == 1 ? TRITON_REPORT_STATE_BLE : TRITON_REPORT_STATE_TIMESTAMP;
-                printf("Steam Controller (2026) input characteristic found for handle 0x%04x, value_handle=0x%04x, report 0x%02x\r\n",
+                printf("steam2026 char h=%04x val=%04x report=%02x\r\n",
                        handle, ctx->triton_characteristic.value_handle, ctx->triton_report_id);
             }
             else if (ctx->is_steam_controller)
             {
                 gatt_event_characteristic_query_result_get_characteristic(packet, &ctx->steam_characteristic);
                 ctx->found_steam_char = true;
-                printf("Steam Controller characteristic found for handle 0x%04x, value_handle=0x%04x\r\n",
+                printf("steam char h=%04x val=%04x\r\n",
                        handle, ctx->steam_characteristic.value_handle);
             }
             else
             {
                 gatt_event_characteristic_query_result_get_characteristic(packet, &ctx->ghl_characteristic);
                 ctx->found_ghl_char = true;
-                printf("GHL iOS Guitar characteristic found for handle 0x%04x, value_handle=0x%04x\r\n",
+                printf("ghl char h=%04x val=%04x\r\n",
                        handle, ctx->ghl_characteristic.value_handle);
             }
         }
@@ -687,7 +687,7 @@ static void handle_gatt_client_event(uint8_t packet_type, uint16_t channel,
         }
         else if (ctx->found_midi_char)
         {
-            printf("BLE MIDI query complete, subscribing to notifications for handle 0x%04x\r\n", handle);
+            printf("ble midi notif sub h=%04x\r\n", handle);
             gatt_client_listen_for_characteristic_value_updates(
                 &ctx->midi_notification,
                 handle_gatt_client_event,
@@ -726,7 +726,7 @@ static void handle_gatt_client_event(uint8_t packet_type, uint16_t channel,
         }
         else if (ctx->found_triton_char)
         {
-            printf("Steam Controller (2026) query complete, subscribing to notifications for handle 0x%04x\r\n", handle);
+            printf("steam2026 notif sub h=%04x\r\n", handle);
             gatt_client_listen_for_characteristic_value_updates(
                 &ctx->triton_notification,
                 handle_gatt_client_event,
@@ -759,7 +759,7 @@ static void handle_gatt_client_event(uint8_t packet_type, uint16_t channel,
         }
         else if (ctx->found_steam_char)
         {
-            printf("Steam Controller query complete, subscribing to notifications for handle 0x%04x\r\n", handle);
+            printf("steam notif sub h=%04x\r\n", handle);
             gatt_client_listen_for_characteristic_value_updates(
                 &ctx->steam_notification,
                 handle_gatt_client_event,
@@ -791,7 +791,7 @@ static void handle_gatt_client_event(uint8_t packet_type, uint16_t channel,
         }
         else if (ctx->found_ghl_char)
         {
-            printf("GHL iOS query complete, subscribing to notifications for handle 0x%04x\r\n", handle);
+            printf("ghl notif sub h=%04x\r\n", handle);
             gatt_client_listen_for_characteristic_value_updates(
                 &ctx->ghl_notification,
                 handle_gatt_client_event,
@@ -838,7 +838,7 @@ static void handle_gatt_client_event(uint8_t packet_type, uint16_t channel,
 
         if (status == ERROR_CODE_SUCCESS)
         {
-            printf("HID service connected, cid=0x%04x, instances=%d\r\n", cid,
+            printf("hids conn cid=%04x n=%d\r\n", cid,
                    gattservice_subevent_hid_service_connected_get_num_instances(packet));
 
             if (!ctx->host && !ctx->host_create_queued)
@@ -852,7 +852,7 @@ static void handle_gatt_client_event(uint8_t packet_type, uint16_t channel,
         }
         else
         {
-            printf("HID service connection failed (err 0x%02x) - trying direct characteristic query\r\n", status);
+            printf("hids conn fail %02x, try direct char query\r\n", status);
             if (ctx->is_steam_controller)
             {
                 gatt_client_discover_characteristics_for_handle_range_by_uuid128(
@@ -880,7 +880,7 @@ static void handle_gatt_client_event(uint8_t packet_type, uint16_t channel,
         status = gattservice_subevent_device_information_pnp_id_get_att_status(packet);
         if (status != ATT_ERROR_SUCCESS)
         {
-            printf("PNP ID read failed, ATT Error 0x%02x\n", status);
+            printf("pnp read fail att err %02x\n", status);
             break;
         }
         hci_con_handle_t handle = gattservice_subevent_device_information_pnp_id_get_con_handle(packet);
@@ -890,7 +890,7 @@ static void handle_gatt_client_event(uint8_t packet_type, uint16_t channel,
             ctx->vid = gattservice_subevent_device_information_pnp_id_get_vendor_id(packet);
             ctx->pid = gattservice_subevent_device_information_pnp_id_get_product_id(packet);
             ctx->version = gattservice_subevent_device_information_pnp_id_get_product_version(packet);
-            printf("BLE PnP (handle 0x%04x): VID=0x%04x PID=0x%04x\r\n", handle, ctx->vid, ctx->pid);
+            printf("ble pnp h=%04x %04x:%04x\r\n", handle, ctx->vid, ctx->pid);
         }
         break;
     }
@@ -900,12 +900,12 @@ static void handle_gatt_client_event(uint8_t packet_type, uint16_t channel,
         auto ctx = ble_context_by_handle(handle);
         if (ctx)
         {
-            printf("Device info done for handle 0x%04x\r\n", handle);
+            printf("dis done h=%04x\r\n", handle);
             uint16_t hids_cid = 0;
             uint8_t err = hids_host_connect(handle, handle_gatt_client_event, protocol_mode, &hids_cid);
             if (err != ERROR_CODE_SUCCESS)
             {
-                printf("hids_host_connect failed, err=0x%02x\r\n", err);
+                printf("hids_host_connect fail %02x\r\n", err);
             }
             else
             {
@@ -976,7 +976,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         {
         case BTSTACK_EVENT_STATE: {
             uint8_t state = btstack_event_state_get_state(packet);
-            printf("BLE BTstack state: %d (WORKING=%d)\r\n", state, HCI_STATE_WORKING);
+            printf("ble state %d (working=%d)\r\n", state, HCI_STATE_WORKING);
             if (state != HCI_STATE_WORKING)
                 break;
             s_fast_reconnect_until = millis() + BLE_FAST_RECONNECT_MS;
@@ -1099,7 +1099,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
 
             if (is_hid)
             {
-                printf("Found BLE HID device: '%s' [%s] type %d\r\n", dev_name, bd_addr_to_str(address), addr_type);
+                printf("ble found '%s' %s t=%d\r\n", dev_name, bd_addr_to_str(address), addr_type);
                 gap_stop_scan();
                 btstack_run_loop_remove_timer(&s_scan_timer);
                 s_ble_scanning = false;
@@ -1116,12 +1116,12 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                         sizeof(scan_devices[0].name_buffer) - 1);
                 scan_devices[0].is_midi = is_midi;
 
-                printf("Connecting to BLE device %s (type %d)...\r\n", bd_addr_to_str(address), addr_type);
+                printf("ble conn %s t=%d\r\n", bd_addr_to_str(address), addr_type);
                 ble_set_connection_scan(BLE_DIRECT_SCAN_INTERVAL, BLE_DIRECT_SCAN_WINDOW);
                 uint8_t status = gap_connect(address, addr_type);
                 if (status != ERROR_CODE_SUCCESS)
                 {
-                    printf("BLE direct connect failed to start (status 0x%02x)\r\n", status);
+                    printf("ble direct conn start fail st=%02x\r\n", status);
                     s_direct_connect_pending = false;
                     ble_sync_reconnect();
                     break;
@@ -1138,7 +1138,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             auto ctx = ble_context_by_handle(handle);
             if (ctx)
             {
-                printf("BLE device disconnected (handle 0x%04x, addr %s)\r\n", handle, bd_addr_to_str(ctx->addr));
+                printf("ble disc h=%04x %s\r\n", handle, bd_addr_to_str(ctx->addr));
                 // it is likely to come back soon, so look for it quickly for a while
                 s_fast_reconnect_until = millis() + BLE_FAST_RECONNECT_MS;
                 if (ctx->hids_cid != 0)
@@ -1164,7 +1164,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             if (gap_subevent_le_connection_complete_get_status(packet) == ERROR_CODE_SUCCESS &&
                 gap_subevent_le_connection_complete_get_role(packet) != HCI_ROLE_MASTER)
             {
-                printf("BLE connection 0x%04x is incoming, not handling it as a controller\r\n",
+                printf("ble h=%04x incoming, not a ctrl\r\n",
                        gap_subevent_le_connection_complete_get_connection_handle(packet));
                 break;
             }
@@ -1181,7 +1181,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
 
             if (gap_subevent_le_connection_complete_get_status(packet) != ERROR_CODE_SUCCESS)
             {
-                printf("LE connection failed (status 0x%02x)\r\n",
+                printf("ble conn fail st=%02x\r\n",
                        gap_subevent_le_connection_complete_get_status(packet));
                 ble_sync_reconnect();
                 return;
@@ -1207,7 +1207,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 DeviceFactory::BluetoothPairingStateData paired_state = {};
                 if (DeviceFactory::find_bluetooth_pairing_state_by_mac(peer_addr, paired_state) && paired_state.ble)
                 {
-                    printf("BLE device is already paired: name='%s' type=%d vid=0x%04x pid=0x%04x subtype=%d\r\n",
+                    printf("ble already paired '%s' t=%d %04x:%04x st=%d\r\n",
                            paired_state.name, (int)paired_state.controller_type, paired_state.vid, paired_state.pid, (int)paired_state.subtype);
                     ctx->vid = paired_state.vid;
                     ctx->pid = paired_state.pid;
@@ -1238,25 +1238,25 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                         if (scan_devices[i].is_midi)
                         {
                             ctx->is_midi = true;
-                            printf("Connecting device identified as BLE MIDI\r\n");
+                            printf("ble is midi\r\n");
                             break;
                         }
                         else if (strstr(scan_devices[i].name_buffer, "Ble Guitar") != nullptr)
                         {
                             ctx->is_ghl_guitar = true;
-                            printf("Connecting device identified as GHL BLE Guitar\r\n");
+                            printf("ble is ghl\r\n");
                             break;
                         }
                         else if (strstr(scan_devices[i].name_buffer, "Steam") != nullptr)
                         {
                             ctx->is_steam_controller = true;
-                            printf("Connecting device identified as Steam Controller\r\n");
+                            printf("ble is steam\r\n");
                             break;
                         }
                     }
                 }
 
-                printf("BLE connection complete (handle 0x%04x) for %s (type %d)\r\n",
+                printf("ble conn h=%04x %s t=%d\r\n",
                        handle, bd_addr_to_str(peer_addr), peer_addr_type);
                 sm_request_pairing(handle);
                 ble_sync_reconnect();
@@ -1268,7 +1268,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             {
             case HCI_SUBEVENT_LE_CONNECTION_COMPLETE: {
                 uint16_t conn_interval = hci_subevent_le_connection_complete_get_conn_interval(packet);
-                printf("LE Connection Complete: interval %u.%02u ms\r\n",
+                printf("ble interval %u.%02ums\r\n",
                        conn_interval * 125 / 100, 25 * (conn_interval & 3));
                 break;
             }
@@ -1303,16 +1303,16 @@ static void sm_packet_handler(uint8_t packet_type, uint16_t channel,
     switch (hci_event_packet_get_type(packet))
     {
     case SM_EVENT_JUST_WORKS_REQUEST:
-        printf("Just works requested\r\n");
+        printf("ble just works\r\n");
         sm_just_works_confirm(sm_event_just_works_request_get_handle(packet));
         break;
     case SM_EVENT_NUMERIC_COMPARISON_REQUEST:
-        printf("Confirming numeric comparison: %" PRIu32 "\r\n",
+        printf("ble numeric cmp %" PRIu32 "\r\n",
                sm_event_numeric_comparison_request_get_passkey(packet));
         sm_numeric_comparison_confirm(sm_event_passkey_display_number_get_handle(packet));
         break;
     case SM_EVENT_PASSKEY_DISPLAY_NUMBER:
-        printf("Display Passkey: %" PRIu32 "\r\n",
+        printf("ble passkey %" PRIu32 "\r\n",
                sm_event_passkey_display_number_get_passkey(packet));
         break;
     case SM_EVENT_PAIRING_COMPLETE: {
@@ -1325,10 +1325,10 @@ static void sm_packet_handler(uint8_t packet_type, uint16_t channel,
         uint8_t reason = sm_event_pairing_complete_get_reason(packet);
         if (status == ERROR_CODE_SUCCESS || ctx->is_ghl_guitar || ctx->is_steam_controller || ctx->is_midi || reason == SM_REASON_PAIRING_NOT_SUPPORTED)
         {
-            printf("Pairing complete for handle 0x%04x (status=0x%02x, reason=0x%02x)\r\n", handle, status, reason);
+            printf("ble pair done h=%04x st=%02x reason=%02x\r\n", handle, status, reason);
             if (ctx->is_midi)
             {
-                printf("Connecting to BLE MIDI GATT characteristic...\r\n");
+                printf("ble midi gatt conn\r\n");
                 gatt_client_discover_characteristics_for_handle_range_by_uuid128(
                     handle_gatt_client_event,
                     handle,
@@ -1338,7 +1338,7 @@ static void sm_packet_handler(uint8_t packet_type, uint16_t channel,
             }
             else if (ctx->is_steam_controller)
             {
-                printf("Connecting to Steam Controller GATT characteristic...\r\n");
+                printf("steam gatt conn\r\n");
                 gatt_client_discover_characteristics_for_handle_range_by_uuid128(
                     handle_gatt_client_event,
                     handle,
@@ -1348,7 +1348,7 @@ static void sm_packet_handler(uint8_t packet_type, uint16_t channel,
             }
             else if (ctx->is_ghl_guitar)
             {
-                printf("Connecting to iOS GHL guitar GATT characteristic...\r\n");
+                printf("ghl gatt conn\r\n");
                 gatt_client_discover_characteristics_for_handle_range_by_uuid128(
                     handle_gatt_client_event,
                     handle,
@@ -1358,12 +1358,12 @@ static void sm_packet_handler(uint8_t packet_type, uint16_t channel,
             }
             else if (ble_can_skip_dis(ctx))
             {
-                printf("Paired BLE device: skipping DIS query, connecting HIDS directly\r\n");
+                printf("ble paired, skip dis, hids direct\r\n");
                 uint16_t hids_cid = 0;
                 uint8_t err = hids_host_connect(handle, handle_gatt_client_event, protocol_mode, &hids_cid);
                 if (err != ERROR_CODE_SUCCESS)
                 {
-                    printf("hids_host_connect failed, err=0x%02x\r\n", err);
+                    printf("hids_host_connect fail %02x\r\n", err);
                 }
                 else
                 {
@@ -1377,7 +1377,7 @@ static void sm_packet_handler(uint8_t packet_type, uint16_t channel,
         }
         else
         {
-            printf("Pairing failed for handle 0x%04x, status = 0x%02x, reason = 0x%02x\r\n", handle, status, reason);
+            printf("ble pair fail h=%04x st=%02x reason=%02x\r\n", handle, status, reason);
             gap_disconnect(handle);
         }
         break;
@@ -1391,10 +1391,10 @@ static void sm_packet_handler(uint8_t packet_type, uint16_t channel,
         uint8_t status = sm_event_reencryption_complete_get_status(packet);
         if (status != ERROR_CODE_SUCCESS)
         {
-            printf("Re-encryption failed for handle 0x%04x (status 0x%02x)\r\n", handle, status);
+            printf("ble reenc fail h=%04x st=%02x\r\n", handle, status);
             if (status == ERROR_CODE_PIN_OR_KEY_MISSING)
             {
-                printf("Bonding info missing on remote device, requesting new pairing...\r\n");
+                printf("ble remote lost bond, re-pair\r\n");
                 gap_delete_bonding(ctx->addr_type, ctx->addr);
                 sm_request_pairing(handle);
             }
@@ -1405,10 +1405,10 @@ static void sm_packet_handler(uint8_t packet_type, uint16_t channel,
             break;
         }
 
-        printf("Re-encryption complete for handle 0x%04x\r\n", handle);
+        printf("ble reenc done h=%04x\r\n", handle);
         if (ctx->is_midi)
         {
-            printf("Connecting to BLE MIDI GATT characteristic...\r\n");
+            printf("ble midi gatt conn\r\n");
             gatt_client_discover_characteristics_for_handle_range_by_uuid128(
                 handle_gatt_client_event,
                 handle,
@@ -1418,7 +1418,7 @@ static void sm_packet_handler(uint8_t packet_type, uint16_t channel,
         }
         else if (ctx->is_steam_controller)
         {
-            printf("Connecting to Steam Controller GATT characteristic...\r\n");
+            printf("steam gatt conn\r\n");
             gatt_client_discover_characteristics_for_handle_range_by_uuid128(
                 handle_gatt_client_event,
                 handle,
@@ -1437,12 +1437,12 @@ static void sm_packet_handler(uint8_t packet_type, uint16_t channel,
         }
         else if (ble_can_skip_dis(ctx))
         {
-            printf("Paired BLE device: skipping DIS query, connecting HIDS directly\r\n");
+            printf("ble paired, skip dis, hids direct\r\n");
             uint16_t hids_cid = 0;
             uint8_t err = hids_host_connect(handle, handle_gatt_client_event, protocol_mode, &hids_cid);
             if (err != ERROR_CODE_SUCCESS)
             {
-                printf("hids_host_connect failed, err=0x%02x\r\n", err);
+                printf("hids_host_connect fail %02x\r\n", err);
             }
             else
             {
@@ -1466,7 +1466,7 @@ static void sm_packet_handler(uint8_t packet_type, uint16_t channel,
 
 int ble_main(void)
 {
-    printf("BLE init\r\n");
+    printf("ble init\r\n");
 
     sm_init();
     sm_set_io_capabilities(IO_CAPABILITY_NO_INPUT_NO_OUTPUT);

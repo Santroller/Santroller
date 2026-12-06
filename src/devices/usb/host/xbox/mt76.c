@@ -26,7 +26,7 @@ static int mt76_usb_bulk_out_blocking(struct mt76_dev *dev, uint8_t ep, uint8_t 
         tud_task();
         if (time_reached(deadline))
         {
-            printf("MT76: Bulk OUT transfer timed out on 0x%02X\n", ep);
+            printf("mt76 bulk out timeout ep %02X\n", ep);
             tuh_edpt_abort_xfer(dev->dev_addr, ep);
             return -1;
         }
@@ -163,7 +163,7 @@ int mt76_begin_firmware_compressed(struct mt76_dev *dev, const uint8_t *compress
     uint32_t dma_addr = mt76_read_register(dev, MT_FCE_DMA_ADDR | MT_VEND_TYPE_CFG);
     if (dma_addr)
     {
-        printf("MT76: Firmware already loaded (FCE_DMA_ADDR=0x%08lX), resetting...\n", dma_addr);
+        printf("mt76 fw loaded (dma=%08lX), reset\n", dma_addr);
         if (mt76_reset_firmware(dev) < 0)
         {
             return -1;
@@ -176,7 +176,7 @@ int mt76_begin_firmware_compressed(struct mt76_dev *dev, const uint8_t *compress
         firmware_stream_dictionary = (uint8_t *)malloc(32768);
         if (!firmware_stream_dictionary)
         {
-            printf("MT76: Failed to allocate decompression dictionary\n");
+            printf("mt76 fw dict alloc fail\n");
             return -1;
         }
     }
@@ -236,14 +236,14 @@ bool mt76_init(struct mt76_dev *dev, uint8_t dev_addr)
     dev->dev_addr = dev_addr;
     dev->initialized = false;
 
-    printf("MT76: Initializing device at address %d\n", dev_addr);
+    printf("mt76 init addr %d\n", dev_addr);
 
     uint32_t asic_ver = mt76_read_register(dev, MT_ASIC_VERSION);
-    printf("MT76: ASIC version: 0x%08lX\n", asic_ver);
+    printf("mt76 asic %08lX\n", asic_ver);
 
     if (asic_ver == 0 || asic_ver == 0xFFFFFFFF)
     {
-        printf("MT76: Failed to read ASIC version\n");
+        printf("mt76 asic rd fail\n");
         return false;
     }
 
@@ -283,13 +283,13 @@ uint32_t mt76_read_register(struct mt76_dev *dev, uint32_t addr)
 
     if (!tuh_control_xfer(&xfer))
     {
-        printf("MT76: Register read failed at 0x%08lX\n", addr);
+        printf("mt76 reg rd fail %08lX\n", addr);
         return 0;
     }
 
     if (xfer.result != XFER_RESULT_SUCCESS)
     {
-        printf("MT76: Register read transfer failed at 0x%08lX\n", addr);
+        printf("mt76 reg rd xfer fail %08lX\n", addr);
         return 0;
     }
 
@@ -325,13 +325,13 @@ void mt76_write_register(struct mt76_dev *dev, uint32_t addr, uint32_t val)
 
     if (!tuh_control_xfer(&xfer))
     {
-        printf("MT76: Register write failed at 0x%08lX\n", addr);
+        printf("mt76 reg wr fail %08lX\n", addr);
         return;
     }
 
     if (xfer.result != XFER_RESULT_SUCCESS)
     {
-        printf("MT76: Register write transfer failed at 0x%08lX\n", addr);
+        printf("mt76 reg wr xfer fail %08lX\n", addr);
     }
 }
 
@@ -348,14 +348,14 @@ bool mt76_poll(struct mt76_dev *dev, uint32_t offset, uint32_t mask, uint32_t va
         sleep_ms(20);
     }
 
-    printf("MT76: Poll timeout at 0x%08lX (expected=0x%08lX, got=0x%08lX, masked=0x%08lX)\n",
+    printf("mt76 poll timeout %08lX want=%08lX got=%08lX masked=%08lX\n",
            offset, val, reg, reg & mask);
     return false;
 }
 
 int mt76_load_ivb(struct mt76_dev *dev)
 {
-    printf("MT76: Loading IVB\n");
+    printf("mt76 load ivb\n");
 
     tusb_control_request_t const setup = {
         .bmRequestType = 0x40,
@@ -374,7 +374,7 @@ int mt76_load_ivb(struct mt76_dev *dev)
 
     if (!tuh_control_xfer(&xfer) || xfer.result != XFER_RESULT_SUCCESS)
     {
-        printf("MT76: IVB load failed\n");
+        printf("mt76 ivb load fail\n");
         return -1;
     }
 
@@ -385,7 +385,7 @@ int mt76_reset_firmware(struct mt76_dev *dev)
 {
     firmware_stream_active = false;
     mt76_free_dictionary();
-    printf("MT76: Resetting firmware...\n");
+    printf("mt76 fw reset\n");
 
     /* Apply power-on RF patch */
     uint32_t val = mt76_read_register(dev, MT_RF_PATCH | MT_VEND_TYPE_CFG);
@@ -393,14 +393,14 @@ int mt76_reset_firmware(struct mt76_dev *dev)
 
     if (mt76_load_ivb(dev) < 0)
     {
-        printf("MT76: Reset IVB load failed\n");
+        printf("mt76 reset ivb load fail\n");
         return -1;
     }
 
     /* Wait for reset */
     if (!mt76_poll(dev, MT_FCE_DMA_ADDR | MT_VEND_TYPE_CFG, 0x80000000, 0x80000000))
     {
-        printf("MT76: Firmware reset timeout\n");
+        printf("mt76 fw reset timeout\n");
         return -1;
     }
 
@@ -409,7 +409,7 @@ int mt76_reset_firmware(struct mt76_dev *dev)
      * firmware reset before it can handle bulk USB commands (matches xone).
      * The caller waits MT76_FIRMWARE_RESET_DELAY_MS before the next command.
      */
-    printf("MT76: Firmware reset complete\n");
+    printf("mt76 fw reset done\n");
     return 0;
 }
 
@@ -425,7 +425,7 @@ int mt76_start_firmware(struct mt76_dev *dev)
 
     if (mt76_load_ivb(dev) < 0)
     {
-        printf("MT76: IVB load failed\n");
+        printf("mt76 ivb load fail\n");
         return -1;
     }
 
@@ -440,11 +440,11 @@ int mt76_finish_firmware(struct mt76_dev *dev)
      */
     if (!mt76_poll(dev, MT_FCE_DMA_ADDR | MT_VEND_TYPE_CFG, 0x01, 0x01))
     {
-        printf("MT76: IVB completion timeout\n");
+        printf("mt76 ivb timeout\n");
         return -1;
     }
 
-    printf("MT76: IVB loaded successfully\n");
+    printf("mt76 ivb ok\n");
     return 0;
 }
 
@@ -497,7 +497,7 @@ int mt76_send_command(struct mt76_dev *dev, const uint8_t *data, uint16_t len, e
 {
     if (len > sizeof(dev->bulk_buffer) - MT_CMD_HDR_LEN * 2)
     {
-        printf("MT76: Command too large\n");
+        printf("mt76 cmd too big\n");
         return -1;
     }
 
@@ -515,7 +515,7 @@ int mt76_send_command(struct mt76_dev *dev, const uint8_t *data, uint16_t len, e
 
     if (mt76_usb_bulk_out_blocking(dev, MT_EP_OUT, dev->bulk_buffer, total_len) < 0)
     {
-        printf("MT76: Bulk transfer failed\n");
+        printf("mt76 cmd xfer fail\n");
         return -1;
     }
 
@@ -532,7 +532,7 @@ int mt76_send_wlan(struct mt76_dev *dev, const uint8_t *data, uint16_t len)
 
     if (len > sizeof(dev->bulk_buffer) - MT_CMD_HDR_LEN * 2)
     {
-        printf("MT76: WLAN packet too large\n");
+        printf("mt76 wlan pkt too big\n");
         return -1;
     }
 
@@ -541,7 +541,7 @@ int mt76_send_wlan(struct mt76_dev *dev, const uint8_t *data, uint16_t len)
 
     if (mt76_usb_bulk_out_blocking(dev, MT_EP_OUT_WLAN, dev->bulk_buffer, total_len) < 0)
     {
-        printf("MT76: WLAN transfer failed\n");
+        printf("mt76 wlan xfer fail\n");
         return -1;
     }
 
@@ -588,9 +588,6 @@ static int mt76_send_firmware_part(struct mt76_dev *dev, uint32_t base_offset,
         uint32_t chunk_size = (len - offset > MT_FW_TRANSFER_CHUNK_SIZE) ? MT_FW_TRANSFER_CHUNK_SIZE : (len - offset);
         uint32_t chunk_len_aligned = (chunk_size + 3) & ~3;
 
-        printf("MT76: Loading chunk at offset 0x%06lX, size %lu (aligned %lu)\n",
-               (unsigned long)(base_offset + offset), chunk_size, chunk_len_aligned);
-
         // Write DMA registers BEFORE sending data (like xone)
         mt76_write_register(dev, MT_FCE_DMA_ADDR | MT_VEND_TYPE_CFG,
                             base_offset + offset);
@@ -600,7 +597,7 @@ static int mt76_send_firmware_part(struct mt76_dev *dev, uint32_t base_offset,
         // Send firmware chunk with MCU message header (cmd=0 for firmware data)
         if (mt76_send_command(dev, data + offset, chunk_size, 0) < 0)
         {
-            printf("MT76: Firmware chunk send failed at offset 0x%06lX\n",
+            printf("mt76 fw chunk send fail @%06lX\n",
                    (unsigned long)(base_offset + offset));
             return -1;
         }
@@ -609,7 +606,7 @@ static int mt76_send_firmware_part(struct mt76_dev *dev, uint32_t base_offset,
         uint32_t expected = 0xc0000000 | (chunk_len_aligned << 16);
         if (!mt76_poll(dev, MT_FCE_DMA_LEN | MT_VEND_TYPE_CFG, 0xffffffff, expected))
         {
-            printf("MT76: Firmware chunk completion timeout at offset 0x%06lX\n",
+            printf("mt76 fw chunk timeout @%06lX\n",
                    (unsigned long)(base_offset + offset));
             return -1;
         }
@@ -622,11 +619,9 @@ static int mt76_send_firmware_part(struct mt76_dev *dev, uint32_t base_offset,
 
 int mt76_usb_bulk_out(struct mt76_dev *dev, const uint8_t *data, uint16_t len)
 {
-    printf("MT76: USB bulk OUT, len=%d\n", len);
-
     if (len > sizeof(dev->tx_buffer))
     {
-        printf("MT76: TX packet too large: %d\n", len);
+        printf("mt76 tx too big %d\n", len);
         return -1;
     }
 
@@ -638,7 +633,7 @@ int mt76_usb_bulk_out(struct mt76_dev *dev, const uint8_t *data, uint16_t len)
 
     if (mt76_usb_bulk_out_blocking(dev, MT_EP_OUT, dev->tx_buffer, len) < 0)
     {
-        printf("MT76: Bulk OUT transfer failed\n");
+        printf("mt76 bulk out fail\n");
         return -1;
     }
 

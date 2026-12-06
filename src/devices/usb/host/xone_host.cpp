@@ -2,6 +2,7 @@
 #include "devices/usb/host/xone_host.h"
 #include "xgip_protocol.h"
 #include "usb/auth_broker.h"
+#include "managers/profile_manager.hpp"
 #include "class/hid/hid.h"
 #include "host/usbh.h"
 #include "host/usbh_pvt.h"
@@ -75,7 +76,7 @@ XboxOneHost::~XboxOneHost()
 {
     if (m_auth_registered)
     {
-        auth_broker.unregister_handler(ModeXboxOne);
+        auth_broker.remove_signer(ModeXboxOne, this);
         m_auth_registered = false;
     }
 
@@ -87,7 +88,7 @@ void XboxOneHost::disconnect()
 {
     if (m_auth_registered)
     {
-        auth_broker.unregister_handler(ModeXboxOne);
+        auth_broker.remove_signer(ModeXboxOne, this);
         m_auth_registered = false;
     }
 
@@ -102,7 +103,7 @@ void XboxOneHost::send_report_from_host(XGIPProtocol *report)
     bool const auth_ready = report->getDataLength() == 2 && report->getData()[0] == 0x01 && report->getData()[1] == 0x00;
     if (m_console_auth_done && !auth_ready)
     {
-        printf("GIP: console restarted auth, resetting controller\n");
+        printf("gip console restarted auth, reset ctrl\n");
         m_console_auth_done = false;
         uint8_t data[] = {GIP_STATE_RESET};
         send_feedback_packet(GIP_SET_STATE, true, data, sizeof(data));
@@ -140,18 +141,25 @@ void XboxOneHost::send_power_on_sequence()
 
 void XboxOneHost::register_auth_handler(std::shared_ptr<XboxOneHost> self)
 {
-    if (m_auth_registered || auth_broker.has_handler(ModeXboxOne))
+    if (m_auth_registered)
     {
         return;
     }
 
+    // A signer whatever else is plugged in, the broker picks which one the console's auth goes to
     std::weak_ptr<XboxOneHost> weak_self = self;
-    auth_broker.register_handler(ModeXboxOne, [weak_self](XGIPProtocol *packet) {
-        if (auto host = weak_self.lock())
-        {
-            host->send_report_from_host(packet);
-        }
-    });
+    auth_broker.add_signer(
+        ModeXboxOne, this,
+        [weak_self](XGIPProtocol *packet) {
+            if (auto host = weak_self.lock())
+            {
+                host->send_report_from_host(packet);
+            }
+        },
+        // Removed before this is destroyed, so owner is always this
+        [](const void *owner) {
+            return ProfileManager::instance().xbox_one_signer_priority(static_cast<const XboxOneHost *>(owner));
+        });
     m_auth_registered = true;
 }
 
@@ -282,7 +290,7 @@ static void xone_queue_packet_wrapper(void *context, const uint8_t *data, uint16
     if (!host || !gip_report_queue_push(host->m_report_queue, data, len))
     {
 #if GIP_TRACE_ENABLED
-        printf("XboxOneHost: Failed to queue GIP packet len=%d\r\n", len);
+        printf("xone gip queue fail len=%d\r\n", len);
 #endif
     }
 }

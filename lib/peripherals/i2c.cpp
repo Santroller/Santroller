@@ -254,7 +254,7 @@ static int i2c_dma_init_intern(i2c_dma_t *i2c_dma)
     if (i2c_dma->tx_chan < 0 || i2c_dma->rx_chan < 0)
     {
         // Out of channels. Keep the device counted, transfers just won't run without both channels
-        printf("i2c: no free DMA channels\r\n");
+        printf("i2c: no DMA ch\r\n");
         if (i2c_dma->tx_chan >= 0)
         {
             dma_channel_unclaim(i2c_dma->tx_chan);
@@ -314,7 +314,7 @@ static void i2c_dma_update_baudrate(i2c_dma_t *i2c_dma)
     const uint32_t lcnt = period * 3 / 5;
     const uint32_t hcnt = period - lcnt;
     const uint32_t hold = clock < 1000000 ? ((freq_in * 3) / 10000000) + 1 : ((freq_in * 3) / 25000000) + 1;
-    printf("i2c: bus clock %u -> %u\r\n", (unsigned)i2c_dma->baudrate, (unsigned)clock);
+    printf("i2c: clk %u->%u\r\n", (unsigned)i2c_dma->baudrate, (unsigned)clock);
     const uint32_t irq_status = save_and_disable_interrupts();
     i2c_dma->fs_scl_hcnt = hcnt;
     i2c_dma->fs_scl_lcnt = lcnt;
@@ -583,7 +583,7 @@ void I2CMasterInterface::dmaInit(uint8_t addr, I2CDMAInterface *dmaInterface)
     // The block can only be on one set of pins. Taking it over would cut off the devices already on it
     if (i2c_dma->device_count && (i2c_dma->sda_gpio != m_sda || i2c_dma->scl_gpio != m_scl))
     {
-        printf("i2c: %02x wants GP%d / GP%d, but the bus is already on GP%d / GP%d\r\n", addr, m_sda, m_scl,
+        printf("i2c: %02x wants %d/%d, bus on %d/%d\r\n", addr, m_sda, m_scl,
                i2c_dma->sda_gpio, i2c_dma->scl_gpio);
         i2c_dma = nullptr;
         return;
@@ -598,7 +598,7 @@ void I2CMasterInterface::dmaInit(uint8_t addr, I2CDMAInterface *dmaInterface)
     }
     if (!slot)
     {
-        printf("i2c: no free slot for %02x\r\n", addr);
+        printf("i2c: no slot for %02x\r\n", addr);
         return;
     }
     slot->dmaInterface = dmaInterface;
@@ -660,7 +660,7 @@ static void i2c_dma_drain(i2c_dma_t *i2c_dma, const void *master)
     uint32_t irq_status = save_and_disable_interrupts();
     if (i2c_dma->running && i2c_dma->runningFor == master)
     {
-        printf("i2c: stopping a transfer that didn't finish\r\n");
+        printf("i2c: stop unfinished xfer\r\n");
         cancel_alarm(i2c_dma->timeout_alarm_id);
         i2c_dma->timeout_alarm_id = 0;
         dma_channel_abort(i2c_dma->tx_chan);

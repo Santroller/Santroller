@@ -74,7 +74,7 @@ void InactivityManager::tick()
 
 void InactivityManager::go_to_sleep()
 {
-    printf("sleeping until pin %d\r\n", m_wake_pin);
+    printf("sleep, wake pin=%d\r\n", m_wake_pin);
     set_leds_off(true);
     // Push the LEDs being off out to the LED devices, and give them time to send it
     DeviceManager::instance().update(false, false);

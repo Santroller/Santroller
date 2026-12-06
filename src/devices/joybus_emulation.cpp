@@ -30,7 +30,7 @@ void JoybusEmulationDevice::begin()
     // Don't answer the console until a profile is assigned, just watch for it
     if (!m_controller.begin())
     {
-        printf("Joybus emulation: no free PIO state machine or DMA channel\r\n");
+        printf("joybus emu: no PIO sm or DMA ch\r\n");
     }
 }
 
@@ -50,7 +50,7 @@ void JoybusEmulationDevice::update(bool full_poll, bool send_events)
     if (comm != m_last_communicating)
     {
         m_last_communicating = comm;
-        printf("Joybus emulation communication state changed: %d\r\n", comm);
+        printf("joybus emu comm=%d\r\n", comm);
         reload();
     }
 }

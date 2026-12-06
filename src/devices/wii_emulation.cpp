@@ -51,7 +51,7 @@ void WiiExtensionEmulationDevice::update(bool full_poll, bool send_events)
     if (comm != m_last_communicating)
     {
         m_last_communicating = comm;
-        printf("Wii extension emulation communication state changed: %d\r\n", comm);
+        printf("wii emu comm=%d\r\n", comm);
         reload();
     }
 }

@@ -311,7 +311,7 @@ XboxOneGamepadDevice::XboxOneGamepadDevice()
     last_report_counter = 1; // 0x00 is reserved
 
     xbone_led_mode = 0;
-    auth_handler_connected = auth_broker.has_handler(ModeXboxOne);
+    auth_handler_generation = auth_broker.handler_generation(ModeXboxOne);
     auth_broker.register_response_handler(ModeXboxOne, [this](XGIPProtocol *report) { send_report_from_controller(report); }, this);
 }
 
@@ -348,7 +348,7 @@ uint16_t XboxOneGamepadDevice::open(tusb_desc_interface_t const *itf_desc, uint1
     legacy_ghl_report_valid = false;
     legacy_ghl_navigation_pending = false;
     memset(legacy_report_valid, 0, sizeof(legacy_report_valid));
-    auth_handler_connected = auth_broker.has_handler(ModeXboxOne);
+    auth_handler_generation = auth_broker.handler_generation(ModeXboxOne);
     report_queue_head = 0;
     report_queue_count = 0;
     incomingXGIP.reset();
@@ -408,7 +408,7 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
         {
             xone_debug.last_ghl_output = trace;
             xone_debug.ghl_output_count++;
-            printf("xb1 GHL output: seq=%u len=%u data=", in.getSequence(), in.getDataLength());
+            printf("xb1 ghl out seq=%u len=%u ", in.getSequence(), in.getDataLength());
             for (size_t i = 0; i < std::min<size_t>(in.getDataLength(), 32); i++)
             {
                 printf("%02x ", in.getData()[i]);
@@ -432,13 +432,13 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
             {
                 xboxOneDescriptor = xb1_descriptor_legacy_adapter_gamepad;
                 len = sizeof(xb1_descriptor_legacy_adapter_gamepad);
-                printf("Using legacy adapter descriptor with gamepad\n");
+                printf("xb1 legacy desc + gamepad\n");
             }
             else if (is_legacy_adapter())
             {
                 xboxOneDescriptor = xb1_descriptor_legacy_adapter;
                 len = sizeof(xb1_descriptor_legacy_adapter);
-                printf("Using legacy adapter descriptor\n");
+                printf("xb1 legacy desc\n");
             }
             else
             {
@@ -751,18 +751,18 @@ void XboxOneGamepadDevice::process_report_queue(uint32_t now)
 
 void XboxOneGamepadDevice::process_auth_device_connection(uint32_t now)
 {
-    const bool handler_connected = auth_broker.has_handler(ModeXboxOne);
-    if (!handler_connected)
-    {
-        auth_handler_connected = false;
-        return;
-    }
-    if (auth_handler_connected)
+    // A new signer, either one connecting or one taking over from another. Whatever the console was
+    // saying to the old one went nowhere, so it has to start over with this one
+    const uint32_t generation = auth_broker.handler_generation(ModeXboxOne);
+    if (generation == auth_handler_generation)
     {
         return;
     }
-
-    auth_handler_connected = true;
+    auth_handler_generation = generation;
+    if (!auth_broker.has_handler(ModeXboxOne))
+    {
+        return;
+    }
     // Only the console's auth-complete counts here: auth_completed is also set when START arrived
     // before any handler, and then the console's auth went nowhere and has to be restarted
     if (auth_broker.is_auth_completed(ModeXboxOne))
@@ -777,7 +777,7 @@ void XboxOneGamepadDevice::process_auth_device_connection(uint32_t now)
         return;
     }
 
-    printf("Xbox One auth device connected; scheduling USB re-enumeration\r\n");
+    printf("xb1 auth dev conn, re-enum\r\n");
     config_mgr.request_device_stack_reinit();
     config_mgr.schedule_reinit(now);
 }
@@ -827,7 +827,7 @@ bool XboxOneGamepadDevice::update_identity()
     // The console would ask to authenticate again, and nothing could answer it
     if (changed && !forced_mode && auth_broker.is_console_authenticated(ModeXboxOne) && !auth_broker.has_handler(ModeXboxOne))
     {
-        printf("xb1 keeping legacy=%d sub=%d, nothing to authenticate (wanted legacy=%d sub=%d)\r\n", m_is_legacy_adapter, m_native_subtype, legacy, native);
+        printf("xb1 keep legacy=%d sub=%d, no auth (want legacy=%d sub=%d)\r\n", m_is_legacy_adapter, m_native_subtype, legacy, native);
         m_player_matches_identity = m_is_legacy_adapter ? legacy_supported : (count == 0 || native == m_native_subtype);
         legacy = m_is_legacy_adapter;
         native = m_native_subtype;
@@ -984,7 +984,7 @@ void XboxOneGamepadDevice::process(bool full_poll, bool send_events)
     case EMU_SETUP_AUTH:
         if (!auth_packet_seen && (now - auth_setup_time) > AUTH_START_TIMEOUT)
         {
-            printf("Xbox One host never started auth, skipping\r\n");
+            printf("xb1 host no auth, skip\r\n");
             xboneDriverState = XboxOneDriverState::EMU_AUTH_DONE;
             auth_completed = true;
             auth_broker.set_auth_completed(ModeXboxOne, true);
@@ -1283,7 +1283,7 @@ void XboxOneGamepadDevice::send_legacy_disconnection(uint8_t user_index)
     packet[sizeof(GipHeader_t)] = user_index;
 
     queue_xbone_report(packet, sizeof(packet));
-    printf("Sent legacy disconnection for user_index %d\n", user_index);
+    printf("xb1 legacy disconn user=%d\n", user_index);
 
     // With the gamepad descriptor, GameInput on Xbox drops everything but 0x20 reports, so the disconnect is
     // repeated in-band. Queued so it stays in order with device info and disconnects

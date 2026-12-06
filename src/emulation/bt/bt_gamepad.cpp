@@ -136,7 +136,7 @@ static uint8_t send_report(uint8_t size, uint8_t *report)
     static uint8_t s_last_status = ERROR_CODE_SUCCESS;
     if (status != s_last_status)
     {
-        printf("BT: input report send status 0x%02x (free ACL slots %d)\r\n", status,
+        printf("bt in report st=%02x acl free=%d\r\n", status,
                hci_number_free_acl_slots_for_handle(con_handle));
         s_last_status = status;
     }
@@ -212,7 +212,7 @@ void BTGamepadDevice::deinitialize()
     bt_gatt_changes_deinit();
     att_server_deinit();
     m_initialized = false;
-    printf("btgamepaddevice deinit\r\n");
+    printf("bt pad deinit\r\n");
 }
 
 // Sets s_name for this instance, returning true if it changed
@@ -258,7 +258,7 @@ void BTGamepadDevice::apply_name()
     // The GAP name is read from s_name, so only the advertisement needs redoing. A connected host keeps the name it
     // has until it reads it again.
     set_advertisement(s_appearance);
-    printf("BT: now advertising as %s\r\n", s_name);
+    printf("bt adv as %s\r\n", s_name);
 }
 
 void BTGamepadDevice::initialize()
@@ -272,13 +272,13 @@ void BTGamepadDevice::initialize()
     }
     if (!ConfigManager::instance().has_bluetooth())
     {
-        printf("BT: gamepad not started, bluetooth isn't enabled in the config\r\n");
+        printf("bt pad off, bt disabled in cfg\r\n");
         return;
     }
-    printf("btgamepaddevice init%s\r\n", m_config_only ? " (config only)" : "");
+    printf("bt pad init%s\r\n", m_config_only ? " (config only)" : "");
     if (!BluetoothStack::instance().begin())
     {
-        printf("BT: gamepad not started, the bluetooth stack failed to start\r\n");
+        printf("bt pad off, stack start fail\r\n");
         return;
     }
     s_instance = this;
@@ -378,7 +378,7 @@ void BTGamepadDevice::initialize()
         bd_addr_t local_addr;
         uint8_t local_addr_type;
         gap_le_get_own_advertisements_address(&local_addr_type, local_addr);
-        printf("BT: advertising as %s from %s, %s %d\r\n", s_name, bd_addr_to_str(local_addr), m_config_only ? "config only, subtype" : "subtype", subtype);
+        printf("bt adv %s from %s, %s %d\r\n", s_name, bd_addr_to_str(local_addr), m_config_only ? "cfg only, st" : "st", subtype);
     }
 
     // register for HCI events
@@ -624,7 +624,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         {
             bd_addr_t local_addr;
             gap_local_bd_addr(local_addr);
-            printf("BT: stack up, address %s\r\n", bd_addr_to_str(local_addr));
+            printf("bt stack up, addr %s\r\n", bd_addr_to_str(local_addr));
         }
         break;
     case HCI_EVENT_META_GAP:
@@ -638,7 +638,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
     case HCI_EVENT_DISCONNECTION_COMPLETE: {
         hci_con_handle_t handle = hci_event_disconnection_complete_get_connection_handle(packet);
         // 0x05 auth failure, 0x08 supervision timeout, 0x13 remote closed, 0x16 we closed, 0x3d MIC failure (bad keys)
-        printf("BT: disconnected handle 0x%04x reason 0x%02x\r\n", handle, hci_event_disconnection_complete_get_reason(packet));
+        printf("bt disc h=%04x reason=%02x\r\n", handle, hci_event_disconnection_complete_get_reason(packet));
         // Every connection's disconnects come through here, including classic ones (e.g. a host reconnecting to a
         // bonded Wii Remote at the public address), which mustn't drop the host we're sending reports to
         if (handle != peripheral_handle && handle != con_handle)
@@ -652,83 +652,83 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         break;
     }
     case HCI_EVENT_ENCRYPTION_CHANGE:
-        printf("BT: encryption change handle 0x%04x status 0x%02x enabled %u\r\n", hci_event_encryption_change_get_connection_handle(packet), hci_event_encryption_change_get_status(packet), hci_event_encryption_change_get_encryption_enabled(packet));
+        printf("bt enc change h=%04x st=%02x on=%u\r\n", hci_event_encryption_change_get_connection_handle(packet), hci_event_encryption_change_get_status(packet), hci_event_encryption_change_get_encryption_enabled(packet));
         break;
     case SM_EVENT_PAIRING_STARTED: {
         bd_addr_t addr;
         sm_event_pairing_started_get_address(packet, addr);
-        printf("BT: pairing started with %s\r\n", bd_addr_to_str(addr));
+        printf("bt pair start %s\r\n", bd_addr_to_str(addr));
         break;
     }
     case SM_EVENT_REENCRYPTION_STARTED: {
         bd_addr_t addr;
         sm_event_reencryption_started_get_address(packet, addr);
-        printf("BT: re-encryption started with %s\r\n", bd_addr_to_str(addr));
+        printf("bt reenc start %s\r\n", bd_addr_to_str(addr));
         break;
     }
     case SM_EVENT_REENCRYPTION_COMPLETE:
         // a failure here usually means one side lost the bond, remove the device on the host and pair again
-        printf("BT: re-encryption complete status 0x%02x\r\n", sm_event_reencryption_complete_get_status(packet));
+        printf("bt reenc done st=%02x\r\n", sm_event_reencryption_complete_get_status(packet));
         break;
     case SM_EVENT_IDENTITY_RESOLVING_SUCCEEDED: {
         bd_addr_t addr;
         sm_event_identity_resolving_succeeded_get_address(packet, addr);
-        printf("BT: resolved bonded identity %s\r\n", bd_addr_to_str(addr));
+        printf("bt bonded id %s\r\n", bd_addr_to_str(addr));
         break;
     }
     case SM_EVENT_IDENTITY_RESOLVING_FAILED: {
         bd_addr_t addr;
         sm_event_identity_resolving_failed_get_address(packet, addr);
-        printf("BT: %s is not bonded\r\n", bd_addr_to_str(addr));
+        printf("bt %s not bonded\r\n", bd_addr_to_str(addr));
         break;
     }
     case SM_EVENT_IDENTITY_CREATED: {
         bd_addr_t addr;
         sm_event_identity_created_get_address(packet, addr);
-        printf("BT: bond stored for %s\r\n", bd_addr_to_str(addr));
+        printf("bt bond stored %s\r\n", bd_addr_to_str(addr));
         break;
     }
     case SM_EVENT_AUTHORIZATION_RESULT:
-        printf("BT: authorization result %u\r\n", sm_event_authorization_result_get_authorization_result(packet));
+        printf("bt authz %u\r\n", sm_event_authorization_result_get_authorization_result(packet));
         break;
     case ATT_EVENT_CONNECTED:
-        printf("BT: ATT connected handle 0x%04x\r\n", att_event_connected_get_handle(packet));
+        printf("bt att conn h=%04x\r\n", att_event_connected_get_handle(packet));
         break;
     case ATT_EVENT_DISCONNECTED:
-        printf("BT: ATT disconnected handle 0x%04x\r\n", att_event_disconnected_get_handle(packet));
+        printf("bt att disc h=%04x\r\n", att_event_disconnected_get_handle(packet));
         break;
     case ATT_EVENT_MTU_EXCHANGE_COMPLETE:
-        printf("BT: MTU %u\r\n", att_event_mtu_exchange_complete_get_MTU(packet));
+        printf("bt mtu %u\r\n", att_event_mtu_exchange_complete_get_MTU(packet));
         break;
     case SM_EVENT_JUST_WORKS_REQUEST:
-        printf("Just Works requested\r\n");
+        printf("just works\r\n");
         sm_just_works_confirm(sm_event_just_works_request_get_handle(packet));
         break;
     case SM_EVENT_NUMERIC_COMPARISON_REQUEST:
-        printf("Confirming numeric comparison: %" PRIu32 "\r\n", sm_event_numeric_comparison_request_get_passkey(packet));
+        printf("numeric cmp %" PRIu32 "\r\n", sm_event_numeric_comparison_request_get_passkey(packet));
         sm_numeric_comparison_confirm(sm_event_passkey_display_number_get_handle(packet));
         break;
     case SM_EVENT_PASSKEY_DISPLAY_NUMBER:
-        printf("Display Passkey: %" PRIu32 "\r\n", sm_event_passkey_display_number_get_passkey(packet));
+        printf("passkey %" PRIu32 "\r\n", sm_event_passkey_display_number_get_passkey(packet));
         break;
     case SM_EVENT_PAIRING_COMPLETE:
         switch (sm_event_pairing_complete_get_status(packet))
         {
         case ERROR_CODE_SUCCESS:
-            printf("Pairing complete, success\r\n");
+            printf("pair ok\r\n");
             break;
         case ERROR_CODE_CONNECTION_TIMEOUT:
-            printf("Pairing failed, timeout\r\n");
+            printf("pair fail timeout\r\n");
             break;
         case ERROR_CODE_REMOTE_USER_TERMINATED_CONNECTION:
-            printf("Pairing failed, disconnected\r\n");
+            printf("pair fail disc\r\n");
             break;
         case ERROR_CODE_AUTHENTICATION_FAILURE:
             // reason is an SM_REASON_* code, e.g. 0x05 pairing not supported, 0x08 unspecified, 0x0b DHKey check failed
-            printf("Pairing failed, authentication failure with reason = 0x%02x\r\n", sm_event_pairing_complete_get_reason(packet));
+            printf("pair fail auth reason=%02x\r\n", sm_event_pairing_complete_get_reason(packet));
             break;
         default:
-            printf("Pairing failed, status 0x%02x reason 0x%02x\r\n", sm_event_pairing_complete_get_status(packet), sm_event_pairing_complete_get_reason(packet));
+            printf("pair fail st=%02x reason=%02x\r\n", sm_event_pairing_complete_get_status(packet), sm_event_pairing_complete_get_reason(packet));
             break;
         }
         break;
@@ -739,7 +739,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             // used instead of LE_CONNECTION_COMPLETE when address resolution is enabled
             bd_addr_t addr;
             hci_subevent_le_enhanced_connection_complete_v1_get_peer_addresss(packet, addr);
-            printf("BT: LE connection status 0x%02x handle 0x%04x role %u peer %s (type %u)\r\n",
+            printf("bt le conn st=%02x h=%04x role=%u %s t=%u\r\n",
                    hci_subevent_le_enhanced_connection_complete_v1_get_status(packet),
                    hci_subevent_le_enhanced_connection_complete_v1_get_connection_handle(packet),
                    hci_subevent_le_enhanced_connection_complete_v1_get_role(packet),
@@ -750,24 +750,24 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case HCI_SUBEVENT_LE_CONNECTION_COMPLETE: {
             bd_addr_t addr;
             hci_subevent_le_connection_complete_get_peer_address(packet, addr);
-            printf("BT: LE connection status 0x%02x handle 0x%04x role %u peer %s\r\n",
+            printf("bt le conn st=%02x h=%04x role=%u %s\r\n",
                    hci_subevent_le_connection_complete_get_status(packet),
                    hci_subevent_le_connection_complete_get_connection_handle(packet),
                    hci_subevent_le_connection_complete_get_role(packet),
                    bd_addr_to_str(addr));
             // print connection parameters (without using float operations)
             uint16_t conn_interval = hci_subevent_le_connection_complete_get_conn_interval(packet);
-            printf("LE Connection Complete:\r\n");
-            printf("- Connection Interval: %u.%02u ms\r\n", conn_interval * 125 / 100, 25 * (conn_interval & 3));
-            printf("- Connection Latency: %u\r\n", hci_subevent_le_connection_complete_get_conn_latency(packet));
+            printf("le conn done\r\n");
+            printf(" interval %u.%02ums\r\n", conn_interval * 125 / 100, 25 * (conn_interval & 3));
+            printf(" latency %u\r\n", hci_subevent_le_connection_complete_get_conn_latency(packet));
             break;
         }
         case HCI_SUBEVENT_LE_CONNECTION_UPDATE_COMPLETE: {
             // print connection parameters (without using float operations)
             uint16_t conn_interval = hci_subevent_le_connection_update_complete_get_conn_interval(packet);
-            printf("LE Connection Update:\r\n");
-            printf("- Connection Interval: %u.%02u ms\r\n", conn_interval * 125 / 100, 25 * (conn_interval & 3));
-            printf("- Connection Latency: %u\r\n", hci_subevent_le_connection_update_complete_get_conn_latency(packet));
+            printf("le conn update\r\n");
+            printf(" interval %u.%02ums\r\n", conn_interval * 125 / 100, 25 * (conn_interval & 3));
+            printf(" latency %u\r\n", hci_subevent_le_connection_update_complete_get_conn_latency(packet));
             break;
         }
         default:
@@ -780,31 +780,29 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case HIDS_SUBEVENT_INPUT_REPORT_ENABLE:
             con_handle = hids_subevent_input_report_enable_get_con_handle(packet);
             gap_request_connection_parameter_update(con_handle, 6, 7, 0, 100);
-            printf("Input Report Characteristic Subscribed %u\r\n", hids_subevent_input_report_enable_get_enable(packet));
+            printf("in report sub %u\r\n", hids_subevent_input_report_enable_get_enable(packet));
             break;
         case HIDS_SUBEVENT_OUTPUT_REPORT_ENABLE:
             con_handle = hids_subevent_output_report_enable_get_con_handle(packet);
-            printf("Output Report Characteristic Subscribed %u\r\n", hids_subevent_output_report_enable_get_enable(packet));
+            printf("out report sub %u\r\n", hids_subevent_output_report_enable_get_enable(packet));
             break;
         case HIDS_SUBEVENT_FEATURE_REPORT_ENABLE:
             con_handle = hids_subevent_feature_report_enable_get_con_handle(packet);
-            printf("Feature Report Characteristic Subscribed %u\r\n", hids_subevent_feature_report_enable_get_enable(packet));
+            printf("feat report sub %u\r\n", hids_subevent_feature_report_enable_get_enable(packet));
             break;
         case HIDS_SUBEVENT_BOOT_KEYBOARD_INPUT_REPORT_ENABLE:
             con_handle = hids_subevent_boot_keyboard_input_report_enable_get_con_handle(packet);
-            printf("Boot Keyboard Characteristic Subscribed %u\r\n", hids_subevent_boot_keyboard_input_report_enable_get_enable(packet));
+            printf("boot kbd sub %u\r\n", hids_subevent_boot_keyboard_input_report_enable_get_enable(packet));
             break;
         case HIDS_SUBEVENT_PROTOCOL_MODE:
             protocol_mode = hids_subevent_protocol_mode_get_protocol_mode(packet);
-            printf("Protocol Mode: %s mode\r\n", hids_subevent_protocol_mode_get_protocol_mode(packet) ? "Report" : "Boot");
+            printf("proto mode %s\r\n", hids_subevent_protocol_mode_get_protocol_mode(packet) ? "Report" : "Boot");
             break;
         case HIDS_SUBEVENT_SET_REPORT: {
             uint8_t report_id = hids_subevent_set_report_get_report_id(packet);
             uint8_t report_type = hids_subevent_set_report_get_report_type(packet);
             uint8_t report_len = hids_subevent_set_report_get_report_length(packet);
             const uint8_t *report_data = hids_subevent_set_report_get_report_data(packet);
-
-            printf("set report id=%d, type=%d, len=%d\r\n", report_id, report_type, report_len);
 
             if (report_type == HID_REPORT_TYPE_OUTPUT)
             {
@@ -849,7 +847,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             break;
         }
         case HIDS_SUBEVENT_CAN_SEND_NOW: {
-            printf("can send now\r\n");
+            printf("can send\r\n");
             if (s_capabilities_pending && s_instance)
             {
                 const uint8_t caps[2] = {s_instance->subtype, s_instance->capabilities};

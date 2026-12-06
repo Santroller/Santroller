@@ -151,7 +151,7 @@ bool BluetoothStack::begin()
     if (m_pins.valid() && !radio_fw_cyw43_present())
     {
         // Missing, or the configurator's write of it didn't finish. It can be written again over USB
-        printf("BT: no CYW43 firmware, not starting the CYW43\r\n");
+        printf("bt no cyw43 fw\r\n");
     }
     else if (m_pins.valid())
     {
@@ -162,7 +162,7 @@ bool BluetoothStack::begin()
         wl_pins[CYW43_PIN_INDEX_WL_HOST_WAKE] = m_pins.data;
         wl_pins[CYW43_PIN_INDEX_WL_CLOCK] = m_pins.clock;
         wl_pins[CYW43_PIN_INDEX_WL_CS] = m_pins.cs;
-        printf("BT: CYW43 on GP%d (on) GP%d (data) GP%d (cs) GP%d (clock)\r\n", m_pins.reg_on, m_pins.data, m_pins.cs,
+        printf("bt cyw43 on=%d data=%d cs=%d clk=%d\r\n", m_pins.reg_on, m_pins.data, m_pins.cs,
                m_pins.clock);
         cyw43_tried = true;
         cyw43_err = cyw43_set_pins_wl(wl_pins);
@@ -173,7 +173,7 @@ bool BluetoothStack::begin()
     }
     else
     {
-        printf("BT: CYW43 pins GP%d GP%d GP%d GP%d aren't usable\r\n", m_pins.reg_on, m_pins.data, m_pins.cs, m_pins.clock);
+        printf("bt cyw43 bad pins %d %d %d %d\r\n", m_pins.reg_on, m_pins.data, m_pins.cs, m_pins.clock);
     }
     if (cyw43_err == 0)
     {
@@ -190,14 +190,14 @@ bool BluetoothStack::begin()
         }
         else
         {
-            printf("BT: CYW43 HCI open failed (%d), falling back to USB bluetooth adapter\r\n", cyw43_err);
+            printf("bt cyw43 hci open fail %d, use usb dongle\r\n", cyw43_err);
             cyw43_arch_deinit();
             s_context = nullptr;
         }
     }
     else if (cyw43_tried)
     {
-        printf("BT: CYW43 initialization failed (%d)\r\n", cyw43_err);
+        printf("bt cyw43 init fail %d\r\n", cyw43_err);
     }
     if (!use_cyw43 && m_pins.valid())
     {
@@ -209,11 +209,11 @@ bool BluetoothStack::begin()
     {
         // Use the USB adapter when the CYW43 HCI transport is unavailable. BTstack gets its own
         // context, polled from the main loop like TinyUSB, so the two never run at the same time.
-        printf(usb_dongle_present() ? "BT: using a USB bluetooth adapter\r\n"
-                                    : "BT: no CYW43, waiting for a USB bluetooth adapter\r\n");
+        printf(usb_dongle_present() ? "bt usb dongle\r\n"
+                                    : "bt no cyw43, wait usb dongle\r\n");
         if (!async_context_poll_init_with_defaults(&s_poll_context))
         {
-            printf("BT: couldn't create the bluetooth context\r\n");
+            printf("bt ctx create fail\r\n");
             return false;
         }
         s_context = &s_poll_context.core;
@@ -225,7 +225,7 @@ bool BluetoothStack::begin()
         // BTstack's own hardware error handling leaves HCI off, so restart it properly instead
         hci_set_hardware_error_callback(usb_dongle_hardware_error);
     }
-    printf("BT: stack initialised\r\n");
+    printf("bt stack up\r\n");
 #ifdef BT_HCI_DUMP
     // very verbose, logs every HCI packet, including the controller's startup sequence
     hci_dump_init(hci_dump_embedded_stdout_get_instance());
@@ -262,7 +262,7 @@ void BluetoothStack::power_on()
     if (m_initialized && !m_powered)
     {
         int err = hci_power_control(HCI_POWER_ON);
-        printf("BT: power on (%d)\r\n", err);
+        printf("bt pwr on %d\r\n", err);
         m_powered = true;
         // In case powering the radio back up reset the CYW43's LED
         m_led_known = false;
@@ -274,7 +274,7 @@ void BluetoothStack::power_off()
     BtStackLock lock;
     if (m_initialized && m_powered)
     {
-        printf("BT: power off\r\n");
+        printf("bt pwr off\r\n");
         hci_power_control(HCI_POWER_OFF);
         m_powered = false;
     }
@@ -392,7 +392,7 @@ void BluetoothStack::tick()
             {
                 if (hci_get_state() == HCI_STATE_OFF)
                 {
-                    printf("BT dongle: restarting bluetooth\r\n");
+                    printf("bt dongle restart\r\n");
                     hci_power_control(HCI_POWER_ON);
                     m_restarting = false;
                 }
@@ -413,7 +413,7 @@ void BluetoothStack::tick()
         if (!logged || state != last_state)
         {
             static const char *const names[] = {"off", "initializing", "working", "halting", "sleeping", "falling asleep"};
-            printf("BT: HCI state %s, powered %d\r\n", state < 6 ? names[state] : "?", m_powered);
+            printf("bt hci %s pwr=%d\r\n", state < 6 ? names[state] : "?", m_powered);
             if (state == HCI_STATE_WORKING)
             {
                 bd_addr_t local;
@@ -421,7 +421,7 @@ void BluetoothStack::tick()
                     BtStackLock lock;
                     gap_local_bd_addr(local);
                 }
-                printf("BT: address %s\r\n", bd_addr_to_str(local));
+                printf("bt addr %s\r\n", bd_addr_to_str(local));
             }
             last_state = state;
             logged = true;

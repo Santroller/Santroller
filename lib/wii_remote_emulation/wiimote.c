@@ -313,7 +313,6 @@ void read_register(struct wiimote_state *state, uint32_t offset, uint16_t size)
         if (((offset & 0xff) == 0xf6) || ((offset & 0xff) == 0xf7))
         {
           tries += 1;
-          printf("%d \n", tries);
           if (tries == 5)
           {
             state->sys.register_a6[0xf7] = 0x0e;
@@ -531,7 +530,7 @@ void write_register(struct wiimote_state *state, uint32_t offset, uint8_t size, 
       {
         state->sys.wmp_state = 1;
         state->sys.extension_report_type = (buf[0] & 0x7);
-        printf("activate wmp\n");
+        printf("wmp on\n");
 
         init_extension(state);
 

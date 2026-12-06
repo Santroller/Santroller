@@ -273,7 +273,7 @@ bool ConfigLoader::apply(const ConfigImage &image, ConsoleMode current_mode)
     // controller, so leave PS3 mode. The mode no longer matching makes the main loop load again.
     if (config_mgr.is_rpcs3_detected() && profile_mgr.usb_gamepad_count() > 1)
     {
-        printf("rpcs3 mode dropped, %zu gamepads\r\n", profile_mgr.usb_gamepad_count());
+        printf("rpcs3 mode dropped, %zu pads\r\n", profile_mgr.usb_gamepad_count());
         config_mgr.clear_rpcs3_detected();
     }
     return ret;

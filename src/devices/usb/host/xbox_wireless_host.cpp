@@ -72,9 +72,9 @@ extern "C" void xbox_adapter_process_gip_data(struct mt76_dev *dev, uint8_t wcid
     if (!host || wcid == 0)
     {
         if (!host)
-            printf("xbox_adapter_process_gip_data: no host\n");
+            printf("xbw gip no host\n");
         if (wcid == 0)
-            printf("xbox_adapter_process_gip_data: wcid=0\n");
+            printf("xbw gip wcid=0\n");
         return;
     }
 
@@ -86,7 +86,7 @@ extern "C" void xbox_adapter_process_gip_data(struct mt76_dev *dev, uint8_t wcid
     uint8_t controller_idx = wcid - 1;
     if (controller_idx >= XBOX_MAX_CONTROLLERS)
     {
-        printf("xbox_adapter_process_gip_data: controller_idx=%d out of range\n", controller_idx);
+        printf("xbw gip ctrl %d out of range\n", controller_idx);
         return;
     }
 
@@ -97,7 +97,7 @@ extern "C" void xbox_adapter_process_gip_data(struct mt76_dev *dev, uint8_t wcid
     }
     else
     {
-        printf("  No controller interface for idx %d\n", controller_idx);
+        printf("xbw gip no ctrl itf %d\n", controller_idx);
     }
 }
 
@@ -109,7 +109,7 @@ XboxWirelessHost::XboxWirelessHost(uint8_t dev_addr, uint8_t interface, uint16_t
     m_gip_queue_head = 0;
     m_gip_queue_count = 0;
 
-    printf("XboxWirelessHost: Created for dev_addr=%d, interface=%d\r\n", dev_addr, interface);
+    printf("xbw created addr=%d itf=%d\r\n", dev_addr, interface);
 }
 
 XboxWirelessHost::~XboxWirelessHost()
@@ -126,7 +126,7 @@ XboxWirelessHost::~XboxWirelessHost()
     mt76_deinit(&m_mt76_dev);
 
     usb_host_remove_enumerating_interface(this);
-    printf("XboxWirelessHost: Destroyed\r\n");
+    printf("xbw destroyed\r\n");
 }
 
 std::shared_ptr<UsbHostInterface> XboxWirelessHost::open(std::shared_ptr<UsbHostDevice> list, tusb_desc_interface_t const *desc_itf, uint16_t max_len, uint16_t *out_len)
@@ -150,7 +150,7 @@ std::shared_ptr<UsbHostInterface> XboxWirelessHost::open(std::shared_ptr<UsbHost
     intf->set_subtype(SubType_Unknown);
     intf->m_adapter_pid = pid;
     uint8_t endpoints = desc_itf->bNumEndpoints;
-    printf("XboxWirelessHost: Parsing %d endpoints\r\n", endpoints);
+    printf("xbw %d eps\r\n", endpoints);
 
     while (endpoints--)
     {
@@ -161,14 +161,14 @@ std::shared_ptr<UsbHostInterface> XboxWirelessHost::open(std::shared_ptr<UsbHost
 
         if (desc_ep->bEndpointAddress & 0x80)
         {
-            printf("XboxWirelessHost: Bulk IN endpoint 0x%02X, size=%d\r\n",
+            printf("xbw in ep %02X size=%d\r\n",
                    desc_ep->bEndpointAddress, desc_ep->wMaxPacketSize);
             TU_VERIFY(tuh_edpt_open(dev_addr, desc_ep), nullptr);
             list->host_devices_by_endpoint_in[desc_ep->bEndpointAddress & (~0x80)] = intf;
         }
         else
         {
-            printf("XboxWirelessHost: Bulk OUT endpoint 0x%02X, size=%d\r\n",
+            printf("xbw out ep %02X size=%d\r\n",
                    desc_ep->bEndpointAddress, desc_ep->wMaxPacketSize);
             TU_VERIFY(tuh_edpt_open(dev_addr, desc_ep), nullptr);
             list->host_devices_by_endpoint_out[desc_ep->bEndpointAddress] = intf;
@@ -177,14 +177,14 @@ std::shared_ptr<UsbHostInterface> XboxWirelessHost::open(std::shared_ptr<UsbHost
 
     usb_host_add_enumerating_interface(intf);
 
-    printf("XboxWirelessHost: Interface opened, size=%d\r\n", size);
+    printf("xbw itf open size=%d\r\n", size);
     *out_len = size;
     return intf;
 }
 
 bool XboxWirelessHost::set_config()
 {
-    printf("XboxWirelessHost::set_config\r\n");
+    printf("xbw set_config\r\n");
     UsbHostInterface::set_config();
 
     initialize_adapter();
@@ -201,12 +201,12 @@ void XboxWirelessHost::initialize_adapter()
         return;
     }
 
-    printf("XboxWirelessHost: Initializing MT76 adapter\r\n");
+    printf("xbw mt76 init\r\n");
     m_init_start_time = to_ms_since_boot(get_absolute_time());
 
     if (!mt76_init(&m_mt76_dev, m_dev_addr))
     {
-        printf("XboxWirelessHost: MT76 init failed\r\n");
+        printf("xbw mt76 init fail\r\n");
         return;
     }
 
@@ -215,7 +215,7 @@ void XboxWirelessHost::initialize_adapter()
 
     m_adapter_initialized = true;
 
-    printf("XboxWirelessHost: MT76 adapter initialized and ready\r\n");
+    printf("xbw mt76 ready\r\n");
 }
 
 void XboxWirelessHost::create_controller_interface(uint8_t controller_idx, uint8_t subtype)
@@ -227,11 +227,11 @@ void XboxWirelessHost::create_controller_interface(uint8_t controller_idx, uint8
 
     if (m_controller_interfaces[controller_idx])
     {
-        printf("XboxWirelessHost: Controller %d interface already exists\r\n", controller_idx);
+        printf("xbw ctrl %d itf exists\r\n", controller_idx);
         return;
     }
 
-    printf("XboxWirelessHost: Creating virtual interface for controller %d (subtype %d)\r\n",
+    printf("xbw ctrl %d create itf subtype %d\r\n",
            controller_idx, subtype);
 
     auto controller_intf = std::make_shared<XboxWirelessController>(
@@ -241,7 +241,7 @@ void XboxWirelessHost::create_controller_interface(uint8_t controller_idx, uint8
 
     m_controller_interfaces[controller_idx] = controller_intf;
 
-    printf("XboxWirelessHost: Controller %d virtual interface created and assignable\r\n",
+    printf("xbw ctrl %d itf created\r\n",
            controller_idx);
 }
 
@@ -268,7 +268,7 @@ void XboxWirelessHost::remove_controller_interface(uint8_t controller_idx)
         return;
     }
 
-    printf("XboxWirelessHost: Removing virtual interface for controller %d\r\n", controller_idx);
+    printf("xbw ctrl %d rm itf\r\n", controller_idx);
 
     controller_intf->remove_chatpad();
     usb_host_remove_assignable_interface(controller_intf.get());
@@ -278,7 +278,7 @@ void XboxWirelessHost::remove_controller_interface(uint8_t controller_idx)
 
     m_controller_interfaces[controller_idx].reset();
 
-    printf("XboxWirelessHost: Controller %d virtual interface removed\r\n", controller_idx);
+    printf("xbw ctrl %d itf removed\r\n", controller_idx);
 }
 
 void XboxWirelessHost::disconnect_controller(uint8_t controller_idx)
@@ -296,7 +296,7 @@ bool XboxWirelessHost::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t x
 {
     if (result != XFER_RESULT_SUCCESS)
     {
-        printf("XboxWirelessHost: EP 0x%02X transfer result %d\r\n", ep_addr, result);
+        printf("xbw ep %02X xfer result %d\r\n", ep_addr, result);
     }
     if (ep_addr == MT_EP_IN_CMD)
     {
@@ -403,7 +403,7 @@ void XboxWirelessHost::update(bool full_poll, bool send_events)
             static uint32_t last_warn_time = 0;
             if (now - last_warn_time > 5000)
             {
-                printf("XboxWirelessHost: adapter firmware %s\r\n", radio_fw_writing() ? "is being written" : "is missing");
+                printf("xbw fw %s\r\n", radio_fw_writing() ? "is being written" : "is missing");
                 last_warn_time = now;
             }
             return;
@@ -419,14 +419,14 @@ void XboxWirelessHost::update(bool full_poll, bool send_events)
                                                               firmware_compressed_len, firmware_len);
             if (begin_result == 0)
             {
-                printf("XboxWirelessHost: Firmware already loaded, warm reset complete\r\n");
+                printf("xbw fw already loaded, warm reset\r\n");
                 m_init_stage = InitStage::WaitBoot;
                 m_init_wait_until = now + MT76_FIRMWARE_RESET_DELAY_MS + MT76_BOOT_DELAY_MS;
                 return;
             }
             if (begin_result < 0)
             {
-                printf("XboxWirelessHost: Firmware decompression failed\r\n");
+                printf("xbw fw decompress fail\r\n");
                 return;
             }
             m_firmware_loading = true;
@@ -441,11 +441,11 @@ void XboxWirelessHost::update(bool full_poll, bool send_events)
         if (stream_result < 0)
         {
             m_firmware_loading = false;
-            printf("XboxWirelessHost: Firmware decompression failed\r\n");
+            printf("xbw fw decompress fail\r\n");
             return;
         }
 
-        printf("XboxWirelessHost: Firmware loaded successfully\r\n");
+        printf("xbw fw loaded\r\n");
         m_firmware_loading = false;
         m_init_stage = InitStage::StartFirmware;
         return;
@@ -470,24 +470,24 @@ void XboxWirelessHost::update(bool full_poll, bool send_events)
     case InitStage::WaitIvb:
         if (mt76_finish_firmware(&m_mt76_dev) == 0)
         {
-            printf("XboxWirelessHost: IVB loaded successfully\r\n");
+            printf("xbw ivb ok\r\n");
         }
         else
         {
-            printf("XboxWirelessHost: IVB load failed\r\n");
+            printf("xbw ivb fail\r\n");
         }
         m_init_stage = InitStage::WaitBoot;
         m_init_wait_until = now + MT76_BOOT_DELAY_MS;
         return;
     case InitStage::WaitBoot:
-        printf("XboxWirelessHost: Initializing radio\r\n");
+        printf("xbw radio init\r\n");
         if (mt76_init_radio(&m_mt76_dev) != 0)
         {
-            printf("XboxWirelessHost: Radio init failed\r\n");
+            printf("xbw radio init fail\r\n");
             m_init_wait_until = now + MT76_BOOT_DELAY_MS;
             return;
         }
-        printf("XboxWirelessHost: Radio initialized successfully\r\n");
+        printf("xbw radio ok\r\n");
         mt76_begin_channels(&m_mt76_dev);
         m_channel_eval_index = 0;
         m_init_stage = InitStage::EvaluateChannels;
@@ -495,7 +495,7 @@ void XboxWirelessHost::update(bool full_poll, bool send_events)
     case InitStage::EvaluateChannels:
         if (mt76_evaluate_channel(&m_mt76_dev, m_channel_eval_index) != 0)
         {
-            printf("XboxWirelessHost: Channel evaluation failed\r\n");
+            printf("xbw chan eval fail\r\n");
             m_init_stage = InitStage::ChannelSettle;
             return;
         }
@@ -514,17 +514,17 @@ void XboxWirelessHost::update(bool full_poll, bool send_events)
     case InitStage::RadioOff:
         if (mt76_channels_radio_on(&m_mt76_dev) == 0)
         {
-            printf("XboxWirelessHost: Channels initialized\r\n");
+            printf("xbw chans ok\r\n");
         }
         // Mandatory delay after a channel change before the beacon goes out (matches xone)
         m_init_stage = InitStage::ChannelSettle;
         m_init_wait_until = now + MT76_CHANNEL_SETTLE_DELAY_MS;
         return;
     case InitStage::ChannelSettle:
-        printf("XboxWirelessHost: Disabling pairing mode\r\n");
+        printf("xbw pairing off\r\n");
         if (mt76_set_pairing(&m_mt76_dev, false) == 0)
         {
-            printf("XboxWirelessHost: Pairing mode disabled\r\n");
+            printf("xbw pairing disabled\r\n");
             m_init_stage = InitStage::Ready;
             // Windows opens pairing after init so already-paired controllers reconnect (matches xone)
             wireless_enable_pairing(&m_mt76_dev);

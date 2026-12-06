@@ -46,7 +46,7 @@ void BtWiiHost::send_status_request()
     BtStackLock lock;
     m_cmd_buf[0] = 0x00;
     uint8_t res = hid_host_send_report(m_cid, WIIPROTO_REQ_SREQ, m_cmd_buf, 1);
-    printf("Wiimote send_status_request: cid=0x%04x status=0x%02x\r\n", m_cid, res);
+    printf("wii status req cid=%04x st=%02x\r\n", m_cid, res);
 }
 
 void BtWiiHost::send_init_extension()
@@ -60,7 +60,7 @@ void BtWiiHost::send_init_extension()
     m_cmd_buf[4] = 0x01;
     m_cmd_buf[5] = 0x55;
     uint8_t res = hid_host_send_report(m_cid, WIIPROTO_REQ_WMEM, m_cmd_buf, 21);
-    printf("Wiimote send_init_extension: status=0x%02x\r\n", res);
+    printf("wii ext init st=%02x\r\n", res);
 }
 
 void BtWiiHost::send_disable_encryption()
@@ -74,7 +74,7 @@ void BtWiiHost::send_disable_encryption()
     m_cmd_buf[4] = 0x01;
     m_cmd_buf[5] = 0x00;
     uint8_t res = hid_host_send_report(m_cid, WIIPROTO_REQ_WMEM, m_cmd_buf, 21);
-    printf("Wiimote send_disable_encryption: status=0x%02x\r\n", res);
+    printf("wii ext no-crypt st=%02x\r\n", res);
 }
 
 void BtWiiHost::send_read_extension_id()
@@ -83,7 +83,7 @@ void BtWiiHost::send_read_extension_id()
     static const uint8_t req[6] = {0x04, 0xa4, 0x00, 0xfa, 0x00, 0x06};
     memcpy(m_cmd_buf, req, sizeof(req));
     uint8_t res = hid_host_send_report(m_cid, WIIPROTO_REQ_RMEM, m_cmd_buf, sizeof(req));
-    printf("Wiimote send_read_extension_id: status=0x%02x\r\n", res);
+    printf("wii ext id read st=%02x\r\n", res);
 }
 
 void BtWiiHost::send_report_mode(uint8_t mode)
@@ -92,7 +92,7 @@ void BtWiiHost::send_report_mode(uint8_t mode)
     m_cmd_buf[0] = 0x00;
     m_cmd_buf[1] = mode;
     uint8_t res = hid_host_send_report(m_cid, WIIPROTO_REQ_DRM, m_cmd_buf, 2);
-    printf("Wiimote send_report_mode(0x%02x): status=0x%02x\r\n", mode, res);
+    printf("wii mode %02x st=%02x\r\n", mode, res);
 }
 
 void BtWiiHost::send_player_led(uint8_t led)
@@ -100,7 +100,7 @@ void BtWiiHost::send_player_led(uint8_t led)
     BtStackLock lock;
     m_cmd_buf[0] = led;
     uint8_t res = hid_host_send_report(m_cid, WIIPROTO_REQ_LED, m_cmd_buf, 1);
-    printf("Wiimote send_player_led(0x%02x): status=0x%02x\r\n", led, res);
+    printf("wii led %02x st=%02x\r\n", led, res);
 }
 
 void BtWiiHost::send_feedback()
@@ -193,7 +193,7 @@ void BtWiiHost::handle_report(const uint8_t *data, uint16_t len)
             if (!m_ready)
             {
                 set_ready(true);
-                printf("Wiimote ready (standalone), subtype=%d\r\n", (int)m_subtype);
+                printf("wii ready st=%d\r\n", (int)m_subtype);
             }
             else
             {
@@ -216,7 +216,7 @@ void BtWiiHost::handle_report(const uint8_t *data, uint16_t len)
         {
             if (m_fsm_state == WII_FSM_W4_INIT_ACK || m_fsm_state == WII_FSM_W4_ENC_ACK)
             {
-                printf("Wiimote extension write failed: 0x%02x\r\n", data[4]);
+                printf("wii ext write fail %02x\r\n", data[4]);
                 retry_extension_init();
             }
             break;
@@ -244,7 +244,7 @@ void BtWiiHost::handle_report(const uint8_t *data, uint16_t len)
             uint16_t read_addr = (uint16_t)((data[4] << 8) | data[5]);
             if (read_error != 0 || read_addr != 0x00FA)
             {
-                printf("Wiimote extension ID read failed: err=%u addr=0x%04x\r\n", read_error, read_addr);
+                printf("wii ext id read fail err=%u addr=%04x\r\n", read_error, read_addr);
                 retry_extension_init();
                 break;
             }
@@ -266,7 +266,7 @@ void BtWiiHost::handle_report(const uint8_t *data, uint16_t len)
             if (!m_ready)
             {
                 set_ready(true);
-                printf("Wiimote ready (extension), subtype=%d\r\n", (int)m_subtype);
+                printf("wii ready ext st=%d\r\n", (int)m_subtype);
             }
             else
             {
@@ -383,7 +383,7 @@ void BtWiiHost::retry_extension_init()
 {
     if (m_ext_init_attempts >= 5)
     {
-        printf("Wiimote extension init gave up after %u attempts\r\n", m_ext_init_attempts);
+        printf("wii ext init fail, %u tries\r\n", m_ext_init_attempts);
         m_fsm_state = WII_FSM_READY;
         return;
     }

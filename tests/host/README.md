@@ -9,8 +9,9 @@ ctest --test-dir build-tests --output-on-failure
 ```
 
 An installed GoogleTest is used when there is one, otherwise it is downloaded. Tests build with ASan and
-UBSan by default; pass `-DSANTROLLER_TESTS_SANITIZE=OFF` to turn them off. The only submodule needed is
-`lib/tinyusb`, for its HID / MIDI definitions.
+UBSan by default; pass `-DSANTROLLER_TESTS_SANITIZE=OFF` to turn them off. The submodules needed are
+`lib/tinyusb` (HID / MIDI definitions), `lib/btstack`, `lib/uzlib` (the radio tests' crc32) and `lib/pico_pio_usb`
+(the hub tests), the same ones `.github/workflows/host-tests.yml` checks out.
 
 ## Layout
 

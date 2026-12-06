@@ -52,7 +52,7 @@ void PSXEmulationDevice::update(bool full_poll, bool send_events)
     if (comm != m_last_communicating)
     {
         m_last_communicating = comm;
-        printf("PSX emulation communication state changed: %d\r\n", comm);
+        printf("psx emu comm=%d\r\n", comm);
         reload();
     }
 }

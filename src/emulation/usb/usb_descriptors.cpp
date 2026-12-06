@@ -442,7 +442,7 @@ bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, tusb_control_requ
                         uint8_t itf = XInputGamepadDevice::xinputInterfaces[XInputGamepadDevice::lastIntfSerial];
                         uint32_t serial = XInputGamepadDevice::controller_serial(itf);
 
-                        printf("controller_serial: itf=%u serial=%08x\n", itf, serial);
+                        printf("serial itf=%u %08x\n", itf, serial);
                         tud_control_xfer(rhport, request, &serial, sizeof(serial));
                     }
                     // served, on to the next pad for the next read

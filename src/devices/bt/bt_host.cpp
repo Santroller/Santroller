@@ -127,7 +127,7 @@ void bt_host_update_interfaces(bool full_poll, bool send_events)
         }
         else if (millis() - device->connected_at() > 3000)
         {
-            printf("BT device %lu timed out waiting for descriptor/readiness, defaulting to subtype=%d\r\n",
+            printf("bt dev %lu ready timeout, subtype=%d\r\n",
                    (unsigned long)device->source_id(), (int)device->subtype());
             device->handle_feature_report_failed();
             it = bt_pending_interfaces.erase(it);
@@ -167,7 +167,7 @@ void bt_forget_pairing(int32_t id)
     {
         return;
     }
-    printf("BT: forgetting pairing %ld (%s)\r\n", (long)id, bd_addr_to_str(state.mac));
+    printf("bt forget %ld %s\r\n", (long)id, bd_addr_to_str(state.mac));
     {
         BtStackLock lock;
         if (state.ble)
@@ -220,7 +220,7 @@ void bt_host_power_off(uint32_t source_id)
 
 void bt_forget_hosts()
 {
-    printf("BT: forgetting paired hosts\r\n");
+    printf("bt forget hosts\r\n");
     // Bonds for controllers we paired with as a receiver are left for bt_forget_pairing
     auto is_host = [](const uint8_t *mac) { return DeviceFactory::find_bluetooth_pairing_id_by_mac(mac) < 0; };
     BtStackLock lock;
@@ -336,7 +336,7 @@ void bt_host_save_pairing(const std::shared_ptr<BluetoothHostInterface> &device,
     update_aux_bluetooth_pairing(id, device->m_addr, name, is_ble,
                                  device->subtype(), controller_type,
                                  vid, pid, link_key);
-    printf("BT pairing saved: id=%ld, MAC=%02x:%02x:%02x:%02x:%02x:%02x, name='%s', ble=%d, subtype=%d, type=%d, vid=0x%04x, pid=0x%04x\r\n",
+    printf("bt pair saved %ld %02x:%02x:%02x:%02x:%02x:%02x '%s' ble=%d st=%d t=%d %04x:%04x\r\n",
            (long)id, device->m_addr[0], device->m_addr[1], device->m_addr[2],
            device->m_addr[3], device->m_addr[4], device->m_addr[5],
            name, (int)is_ble, (int)device->subtype(), (int)controller_type,
@@ -350,7 +350,7 @@ void bt_host_save_pairing(const std::shared_ptr<BluetoothHostInterface> &device,
 void BluetoothHostInterface::disconnect()
 {
     BtStackLock lock;
-    printf("disconnecting bt controller %s\r\n", m_name);
+    printf("bt disc ctrl %s\r\n", m_name);
     if (m_is_ble)
     {
         ble_disconnect(m_addr);

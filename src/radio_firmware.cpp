@@ -274,7 +274,7 @@ bool radio_fw_write_begin(uint32_t size)
 {
     if (RADIO_FW_SIZE == 0 || size != RADIO_FW_SIZE)
     {
-        printf("radio fw: image is %lu bytes, the area is %u\r\n", (unsigned long)size, RADIO_FW_SIZE);
+        printf("radio fw: image %lu > area %u\r\n", (unsigned long)size, RADIO_FW_SIZE);
         return false;
     }
     s_writing = true;
@@ -331,7 +331,7 @@ bool radio_fw_write_block(uint32_t offset, const uint8_t *data, uint32_t len)
                 if (!all_ff(page_data, FLASH_PAGE_SIZE))
                 {
                     flash_write_end();
-                    printf("radio fw: image has data in the marker page\r\n");
+                    printf("radio fw: data in marker page\r\n");
                     return false;
                 }
                 continue;
@@ -355,7 +355,7 @@ bool radio_fw_write_finish(void)
     }
     if (!s_have_toc_page || !toc_valid(s_toc_page))
     {
-        printf("radio fw: image has no valid table of contents\r\n");
+        printf("radio fw: no valid toc\r\n");
         radio_fw_write_abort();
         return false;
     }
@@ -383,7 +383,7 @@ bool radio_fw_write_finish(void)
         uint32_t crc = crc32(area() + entry.offset, entry.stored_len) ^ 0xFFFFFFFF;
         if (crc != entry.crc)
         {
-            printf("radio fw: entry %u (type %u) failed its crc\r\n", (unsigned)i, entry.type);
+            printf("radio fw: entry %u type %u crc fail\r\n", (unsigned)i, entry.type);
             radio_fw_write_abort();
             return false;
         }
@@ -397,7 +397,7 @@ bool radio_fw_write_finish(void)
     flash_write_end();
     s_writing = false;
     s_state = AreaState::Unknown;
-    printf("radio fw: written, content version %lu\r\n", (unsigned long)radio_fw_content_version());
+    printf("radio fw: written ver=%lu\r\n", (unsigned long)radio_fw_content_version());
     return state() == AreaState::Toc;
 }
 
@@ -482,7 +482,7 @@ uint32_t radio_fw_cyw43_clm_len(void)
         uintptr_t expected = radio_fw_cyw43_address() + ((radio_fw_cyw43_wifi_len() + 511) & ~511u);
         if (reinterpret_cast<uintptr_t>(blob.data) != expected)
         {
-            printf("radio fw: CYW43 CLM isn't where the driver will look for it\r\n");
+            printf("radio fw: CYW43 CLM misplaced\r\n");
             return 0;
         }
         return blob.raw_len;

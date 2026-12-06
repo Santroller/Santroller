@@ -159,7 +159,7 @@ std::shared_ptr<UsbHostInterface> Ps5Host::open(std::shared_ptr<UsbHostDevice> l
             p_desc = tu_desc_next(p_desc);
             tusb_desc_endpoint_t const *desc_ep =
                 (tusb_desc_endpoint_t const *)p_desc;
-            printf("%02x, %02x, %02x, %02x\r\n", TUSB_DESC_ENDPOINT, desc_ep->bDescriptorType, desc_ep->bEndpointAddress, desc_ep->wMaxPacketSize);
+            printf("%02x %02x %02x %02x\r\n", TUSB_DESC_ENDPOINT, desc_ep->bDescriptorType, desc_ep->bEndpointAddress, desc_ep->wMaxPacketSize);
             TU_VERIFY(TUSB_DESC_ENDPOINT == desc_ep->bDescriptorType, nullptr);
             if (desc_ep->bEndpointAddress & 0x80)
             {
@@ -183,7 +183,7 @@ std::shared_ptr<UsbHostInterface> Ps5Host::open(std::shared_ptr<UsbHostDevice> l
         {
             list->host_devices_by_endpoint_in[intf->m_ep_in & (~0x80)] = intf;
         }
-        printf("ps5 host found!\r\n");
+        printf("ps5 found\r\n");
 
         // Register as auth provider for P5 general
         if (!auth_broker.has_handler(ModePs5) && auth_only)
@@ -290,7 +290,7 @@ void Ps5Host::update(bool full_poll, bool send_events)
         if (m_out_result != XFER_RESULT_SUCCESS)
         {
             m_output_dirty = true;
-            printf("PS5 output failed: dev=%u ep=%u result=%u\r\n", m_dev_addr, m_ep_out, unsigned(m_out_result));
+            printf("ps5 out fail dev=%u ep=%u res=%u\r\n", m_dev_addr, m_ep_out, unsigned(m_out_result));
         }
     }
     if (!m_output_dirty || m_out_pending ||
@@ -299,7 +299,7 @@ void Ps5Host::update(bool full_poll, bool send_events)
     if (!send_ps5_output())
     {
         if (!m_out_submit_failed)
-            printf("PS5 output submission failed: dev=%u ep=%u\r\n", m_dev_addr, m_ep_out);
+            printf("ps5 out submit fail dev=%u ep=%u\r\n", m_dev_addr, m_ep_out);
         m_out_submit_failed = true;
         return;
     }

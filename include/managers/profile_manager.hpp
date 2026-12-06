@@ -168,6 +168,9 @@ public:
     // Whether any profile on USB wants to jump to PS3 mode when RPCS3 probes it. RPCS3's passthrough only
     // takes a single controller, so never with several gamepads on USB
     bool ps3_on_rpcs3() const;
+    // How suited an Xbox One controller is to signing the console's auth, as an AuthBroker::SIGNER_*:
+    // one an auth-only profile claimed is best, one someone is playing on is the last resort
+    uint8_t xbox_one_signer_priority(const Device *device) const;
     std::shared_ptr<UsbDevice> get_usb_instance_by_epin(uint8_t ep);
     void set_usb_instance_by_epin(uint8_t ep, std::shared_ptr<UsbDevice> instance);
     std::shared_ptr<UsbDevice> get_usb_instance_by_epout(uint8_t ep);

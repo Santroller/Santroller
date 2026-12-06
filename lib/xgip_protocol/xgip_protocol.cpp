@@ -129,7 +129,7 @@ bool XGIPProtocol::parse(const uint8_t *buffer, uint16_t len)
                 }
                 if (dataLength != total_len_or_offset)
                 {
-                    printf("XGIP: chunk fail - end of chunk mismatch (dataLength=%d != total=%d, recvd=%d)\n",
+                    printf("xgip chunk fail end mismatch len=%d total=%d recvd=%d\n",
                            dataLength, total_len_or_offset, actualDataReceived);
                     isValidPacket = false;
                     return false;
@@ -154,7 +154,7 @@ bool XGIPProtocol::parse(const uint8_t *buffer, uint16_t len)
 
             if (chunk_offset + packet_len > sizeof(data) || packet + packet_len > buffer + len)
             {
-                printf("XGIP: chunk fail - bounds check (offset=%d, packet_len=%d, available_in_buf=%ld, max_buf=%ld)\n",
+                printf("xgip chunk fail bounds off=%d len=%d avail=%ld max=%ld\n",
                        chunk_offset, packet_len, (long)(buffer + len - packet), (long)sizeof(data));
                 isValidPacket = false;
                 return false;

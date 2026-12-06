@@ -296,7 +296,7 @@ void secondary_pico_handle_ota_command(const uint8_t *rx_buf, size_t rx_len)
         }
         else
         {
-            printf("Secondary Pico: firmware image verification failed\r\n");
+            printf("2nd pico: fw verify fail\r\n");
         }
     }
 }

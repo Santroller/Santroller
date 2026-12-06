@@ -135,7 +135,7 @@ bool UARTInterface::transfer_done()
 
 void UARTInterface::setup_interrupts(uint8_t *dest, uint8_t start_char, size_t maxlen)
 {
-    printf("uart interrupts: %02x %d\r\n", start_char, maxlen);
+    printf("uart irq %02x %d\r\n", start_char, maxlen);
     if (uart == uart0)
     {
         running_0 = true;
@@ -168,7 +168,7 @@ void UARTInterface::setup_interrupts(uint8_t *dest, uint8_t start_char, size_t m
 
 void UARTInterface::disable_interrupts()
 {
-    printf("disable interrupts uart\r\n");
+    printf("uart irq off\r\n");
     // Remove the handler too, so another driver (eg MIDI serial) can install its own on this UART
     if (uart == uart0)
     {

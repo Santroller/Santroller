@@ -75,7 +75,7 @@ void WiiDevice::update(bool full_poll, bool send_events)
     if (m_extension.mType != m_lastExtType || full_poll)
     {
         bool changed = m_extension.mType != m_lastExtType;
-        printf("found wii ext: %d %d\r\n", m_lastExtType, m_extension.mType);
+        printf("wii ext %d %d\r\n", m_lastExtType, m_extension.mType);
         m_lastExtType = m_extension.mType;
         proto_Event event = {which_event : proto_Event_wii_tag, event : {wii : {m_id, m_lastExtType}}};
         HIDConfigDevice::send_event(event, true);

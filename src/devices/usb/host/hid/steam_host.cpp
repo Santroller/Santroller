@@ -83,7 +83,7 @@ std::shared_ptr<UsbHostInterface> SteamHost::open(std::shared_ptr<UsbHostDevice>
             }
         }
     }
-    printf("steam_open: opened itf %d successfully (ep_in: %02x, ep_out: %02x)\r\n", itf_desc->bInterfaceNumber, intf->m_ep_in, intf->m_ep_out);
+    printf("steam open itf %d in=%02x out=%02x\r\n", itf_desc->bInterfaceNumber, intf->m_ep_in, intf->m_ep_out);
     if (intf->m_ep_out)
     {
         list->host_devices_by_endpoint_out[intf->m_ep_out] = intf;
@@ -106,7 +106,7 @@ std::shared_ptr<UsbHostInterface> SteamHost::open(std::shared_ptr<UsbHostDevice>
 
 void SteamHost::configure_controller()
 {
-    printf("steam: configuring controller on itf %d\r\n", m_interface);
+    printf("steam cfg itf %d\r\n", m_interface);
     bool status = false;
 
     // Clear digital mappings via Feature Report (0x81)
@@ -167,26 +167,16 @@ bool SteamHost::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_
     {
         if (result == XFER_RESULT_SUCCESS && xferred_bytes > 0)
         {
-            // Log any non-input packets (connect/disconnect/status)
-            if (m_ep_in_buf[2] != 0x01)
-            {
-                printf("steam packet on itf %d: len %ld [%02x %02x %02x %02x %02x]\r\n",
-                       m_interface, (long)xferred_bytes,
-                       m_ep_in_buf[0], m_ep_in_buf[1], m_ep_in_buf[2],
-                       xferred_bytes > 3 ? m_ep_in_buf[3] : 0,
-                       xferred_bytes > 4 ? m_ep_in_buf[4] : 0);
-            }
-
             // Check for wireless connect/disconnect events from dongle
             if (xferred_bytes >= 5 && m_ep_in_buf[0] == 0x01 && m_ep_in_buf[1] == 0x00 && m_ep_in_buf[2] == 0x03)
             {
                 uint8_t event_type = m_ep_in_buf[4];
-                printf("steam dongle event on itf %d: 0x%02x\r\n", m_interface, event_type);
+                printf("steam dongle evt itf %d %02x\r\n", m_interface, event_type);
                 if (event_type == 0x01) // Disconnected
                 {
                     if (m_connected)
                     {
-                        printf("Steam controller disconnected on itf %d\r\n", m_interface);
+                        printf("steam disconn itf %d\r\n", m_interface);
                         m_connected = false;
                         usb_host_remove_assignable_interface(this);
                         usb_host_add_enumerating_interface(host_devices[m_dev_addr]->host_devices_by_itf[m_interface]);
@@ -197,7 +187,7 @@ bool SteamHost::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_
                 {
                     if (!m_connected)
                     {
-                        printf("Steam controller connected on itf %d\r\n", m_interface);
+                        printf("steam conn itf %d\r\n", m_interface);
                         m_connected = true;
                         usb_host_remove_enumerating_interface(this);
                         usb_host_add_assignable_interface(host_devices[m_dev_addr]->host_devices_by_itf[m_interface]);
@@ -217,7 +207,7 @@ bool SteamHost::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_
             {
                 if (!m_connected && m_ep_in_buf[0] == 0x01 && m_ep_in_buf[1] == 0x00 && m_ep_in_buf[2] == 0x01)
                 {
-                    printf("steam: input received on itf %d without connect event, configuring\r\n", m_interface);
+                    printf("steam input w/o conn evt itf %d, cfg\r\n", m_interface);
                     m_connected = true;
                     usb_host_remove_enumerating_interface(this);
                     usb_host_add_assignable_interface(host_devices[m_dev_addr]->host_devices_by_itf[m_interface]);

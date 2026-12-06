@@ -97,7 +97,7 @@ void XboxHidHost::update(bool full_poll, bool send_events)
         if (m_out_result != XFER_RESULT_SUCCESS)
         {
             m_rumble.dirty = true;
-            printf("Xbox HID output failed: dev=%u ep=%u result=%u\r\n", m_dev_addr, m_ep_out, unsigned(m_out_result));
+            printf("xbhid out fail dev=%u ep=%u res=%u\r\n", m_dev_addr, m_ep_out, unsigned(m_out_result));
         }
     }
 
@@ -107,7 +107,7 @@ void XboxHidHost::update(bool full_poll, bool send_events)
     if (!send_rumble())
     {
         if (!m_out_submit_failed)
-            printf("Xbox HID output submission failed: dev=%u ep=%u\r\n", m_dev_addr, m_ep_out);
+            printf("xbhid out submit fail dev=%u ep=%u\r\n", m_dev_addr, m_ep_out);
         m_out_submit_failed = true;
         return;
     }

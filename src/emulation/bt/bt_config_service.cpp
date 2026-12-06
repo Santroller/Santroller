@@ -248,7 +248,7 @@ static int att_write_callback(hci_con_handle_t con_handle, uint16_t att_handle, 
         if (buffer_size >= 2)
         {
             target->notifications = little_endian_read_16(buffer, 0);
-            printf("BT: config events %s (%s)\r\n", target->notifications ? "enabled" : "disabled", target == &s_event_targets[ServiceWeb] ? "web bluetooth" : "hid");
+            printf("bt cfg events %s (%s)\r\n", target->notifications ? "on" : "off", target == &s_event_targets[ServiceWeb] ? "web" : "hid");
             if (target->notifications)
             {
                 // The tool is connected. Every config request is a round trip, so ask for the same
@@ -262,7 +262,7 @@ static int att_write_callback(hci_con_handle_t con_handle, uint16_t att_handle, 
     const ConfigReport *report = report_for_handle(att_handle);
     if (!report || report->type == HID_REPORT_TYPE_INPUT)
     {
-        printf("BT: config write to unexpected handle 0x%04x\r\n", att_handle);
+        printf("bt cfg write bad h=%04x\r\n", att_handle);
         return ATT_ERROR_WRITE_NOT_PERMITTED;
     }
     s_active_service = report->service;
@@ -272,7 +272,7 @@ static int att_write_callback(hci_con_handle_t con_handle, uint16_t att_handle, 
         // command: there is no response to hold back
         if (!queue_write(report, buffer, buffer_size, false))
         {
-            printf("BT: config write queue full, dropped streamed write\r\n");
+            printf("bt cfg write q full, drop stream\r\n");
         }
         return 0;
     }
@@ -302,7 +302,7 @@ static int att_write_callback(hci_con_handle_t con_handle, uint16_t att_handle, 
     config_debug("BT config: write 0x%02x len %u\r\n", report->id, buffer_size);
     if (!queue_write(report, buffer, buffer_size, true))
     {
-        printf("BT: config write queue full\r\n");
+        printf("bt cfg write q full\r\n");
         return ATT_ERROR_INSUFFICIENT_RESOURCES;
     }
     return ATT_ERROR_WRITE_RESPONSE_PENDING;
@@ -362,7 +362,7 @@ void bt_config_service_init(uint16_t start, uint16_t end)
     uint16_t web_end = 0;
     if (!gatt_server_get_handle_range_for_service_with_uuid128(s_web_service_uuid, &web_start, &web_end))
     {
-        printf("BT: web bluetooth config service missing\r\n");
+        printf("bt web cfg svc missing\r\n");
     }
     for (uint8_t id : s_web_report_ids)
     {
@@ -425,7 +425,7 @@ void bt_config_service_init(uint16_t start, uint16_t end)
         att_server_register_service_handler(&s_web_service_handler);
     }
     s_registered = true;
-    printf("BT: config service 0x%04x-0x%04x, web bluetooth 0x%04x-0x%04x, report map 0x%04x, %u reports, events %s\r\n",
+    printf("bt cfg svc %04x-%04x web %04x-%04x map %04x %u reports events %s\r\n",
            start, end, web_start, web_end, s_report_map_handle, s_report_count, s_event_targets[ServiceHid].value_handle ? "ok" : "missing");
 }
 

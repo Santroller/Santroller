@@ -21,7 +21,7 @@ void detect_flash_chip_size()
     {
         s_flash_chip_size = 1u << capacity;
     }
-    printf("flash chip %02x %02x %02x, %lu bytes\r\n", rx[1], rx[2], rx[3], (unsigned long)s_flash_chip_size);
+    printf("flash %02x %02x %02x %lu B\r\n", rx[1], rx[2], rx[3], (unsigned long)s_flash_chip_size);
 }
 
 uint32_t flash_chip_size()

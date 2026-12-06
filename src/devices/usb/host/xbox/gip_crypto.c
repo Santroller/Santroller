@@ -28,7 +28,7 @@ int gip_crypto_init(void)
         return 0;
     }
 
-    printf("GIP Crypto: Initializing\n");
+    printf("gipc init\n");
 
 #ifdef HAVE_MBEDTLS
     const char *pers = "gip_auth";
@@ -41,13 +41,13 @@ int gip_crypto_init(void)
                                 (const unsigned char *)pers, strlen(pers));
     if (ret != 0)
     {
-        printf("GIP Crypto: Failed to seed RNG: -0x%04X\n", -ret);
+        printf("gipc rng seed fail -%04X\n", -ret);
         return -1;
     }
 
-    printf("GIP Crypto: mbedTLS initialized successfully\n");
+    printf("gipc mbedtls ok\n");
 #else
-    printf("GIP Crypto: WARNING - mbedTLS not available, using placeholders\n");
+    printf("gipc no mbedtls, placeholders\n");
 #endif
 
     crypto_initialized = true;
@@ -121,7 +121,7 @@ int gip_crypto_sha256(const uint8_t *input, uint16_t input_len, uint8_t *output)
 
     return (ret == 0) ? 0 : -1;
 #else
-    printf("GIP Crypto: SHA256 not available (mbedTLS not compiled)\n");
+    printf("gipc no sha256\n");
     memset(output, 0, 32);
     return -1;
 #endif
@@ -144,7 +144,7 @@ int gip_crypto_hmac_sha256(const uint8_t *key, uint16_t key_len,
     ret = mbedtls_md_hmac(md_info, key, key_len, input, input_len, output);
     return (ret == 0) ? 0 : -1;
 #else
-    printf("GIP Crypto: HMAC-SHA256 not available (mbedTLS not compiled)\n");
+    printf("gipc no hmac\n");
     memset(output, 0, 32);
     return -1;
 #endif
@@ -161,9 +161,9 @@ int gip_crypto_prf(const char *label,
     uint16_t pos = 0;
 
 #ifdef HAVE_MBEDTLS
-    printf("GIP Crypto: PRF(\"%s\")\n", label);
+    printf("gipc prf %s\n", label);
 #else
-    printf("GIP Crypto: PRF(\"%s\") - WARNING: using placeholder HMAC\n", label);
+    printf("gipc prf %s placeholder hmac\n", label);
 #endif
 
     uint8_t combined_seed[256];
@@ -224,14 +224,14 @@ int gip_crypto_rsa_encrypt(const uint8_t *pubkey, uint16_t pubkey_len,
     ret = mbedtls_pk_parse_public_key(&pk, pubkey, pubkey_len);
     if (ret != 0)
     {
-        printf("GIP Crypto: Failed to parse RSA public key: -0x%04X\n", -ret);
+        printf("gipc rsa key parse fail -%04X\n", -ret);
         mbedtls_pk_free(&pk);
         return -1;
     }
 
     if (!mbedtls_pk_can_do(&pk, MBEDTLS_PK_RSA))
     {
-        printf("GIP Crypto: Key is not RSA\n");
+        printf("gipc key not rsa\n");
         mbedtls_pk_free(&pk);
         return -1;
     }
@@ -246,14 +246,14 @@ int gip_crypto_rsa_encrypt(const uint8_t *pubkey, uint16_t pubkey_len,
 
     if (ret != 0)
     {
-        printf("GIP Crypto: RSA encryption failed: -0x%04X\n", -ret);
+        printf("gipc rsa enc fail -%04X\n", -ret);
         return -1;
     }
 
-    printf("GIP Crypto: RSA encryption successful\n");
+    printf("gipc rsa enc ok\n");
     return 0;
 #else
-    printf("GIP Crypto: RSA not available (mbedTLS not compiled)\n");
+    printf("gipc no rsa\n");
     memset(output, 0xAA, output_len);
     return -1;
 #endif
@@ -274,7 +274,7 @@ int gip_crypto_ecdh_generate_keypair(uint8_t *public_key, uint16_t *public_key_l
     ret = mbedtls_ecdh_setup(&ecdh_ctx, MBEDTLS_ECP_DP_SECP256R1);
     if (ret != 0)
     {
-        printf("Failed to setup ECDH context: %d\n", ret);
+        printf("gipc ecdh setup fail %d\n", ret);
         return ret;
     }
 
@@ -284,7 +284,7 @@ int gip_crypto_ecdh_generate_keypair(uint8_t *public_key, uint16_t *public_key_l
                                    &ctr_drbg);
     if (ret != 0)
     {
-        printf("Failed to generate ECDH keypair: %d\n", ret);
+        printf("gipc ecdh keygen fail %d\n", ret);
         return ret;
     }
 
@@ -319,7 +319,7 @@ int gip_crypto_ecdh_compute_shared(const uint8_t *peer_public_key, uint16_t peer
     ret = mbedtls_ecdh_read_public(&ecdh_ctx, peer_public_key, peer_public_key_len);
     if (ret != 0)
     {
-        printf("Failed to read peer public key: %d\n", ret);
+        printf("gipc ecdh peer key fail %d\n", ret);
         return ret;
     }
 
@@ -329,7 +329,7 @@ int gip_crypto_ecdh_compute_shared(const uint8_t *peer_public_key, uint16_t peer
                                    &ctr_drbg);
     if (ret != 0)
     {
-        printf("Failed to compute shared secret: %d\n", ret);
+        printf("gipc ecdh secret fail %d\n", ret);
         return ret;
     }
 

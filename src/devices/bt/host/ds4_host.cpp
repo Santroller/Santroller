@@ -95,7 +95,7 @@ void BtDs4Host::handle_feature_report(const uint8_t *data, uint16_t len)
 {
     if (m_third_party)
     {
-        printf("PS4 Feature Report received (len=%d): ", len);
+        printf("ps4 feat len=%d: ", len);
         for (int i = 0; i < len; i++)
             printf("%02x ", data[i]);
         printf("\r\n");
@@ -112,13 +112,13 @@ void BtDs4Host::handle_feature_report(const uint8_t *data, uint16_t len)
             m_lightbar_supported = light;
             m_vibration_supported = vib;
             m_touchpad_supported = touch;
-            printf("PS4 3rd-party capabilities: subtype=%d, sensors=%d, light=%d, vib=%d, touch=%d\r\n",
+            printf("ps4 3p caps st=%d sens=%d light=%d vib=%d touch=%d\r\n",
                    (int)m_subtype, (int)m_sensors_supported, (int)m_lightbar_supported,
                    (int)m_vibration_supported, (int)m_touchpad_supported);
         }
         else
         {
-            printf("PS4 3rd-party capabilities: parse failed, keeping subtype=%d\r\n", (int)m_subtype);
+            printf("ps4 3p caps parse fail, st=%d\r\n", (int)m_subtype);
         }
         m_ready = true;
     }

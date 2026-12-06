@@ -104,7 +104,7 @@ bool UsbModeActivationTrigger::forcedConsoleMode(ConsoleMode &mode) const
     // Assumes ConsoleMode stays contiguous
     if (raw < _ConsoleMode_MIN || raw > _ConsoleMode_MAX)
     {
-        printf("Ignoring invalid forced console mode: %d\r\n", (int)raw);
+        printf("bad forced mode %d\r\n", (int)raw);
         return false;
     }
 

@@ -108,7 +108,7 @@ std::shared_ptr<UsbHostInterface> GameCubeAdapterHost::open(std::shared_ptr<UsbH
     {
         intf->m_port_hosts[i] = std::make_shared<GameCubePortHost>(i, dev_addr, itf_desc->bInterfaceNumber, list->m_id, vid, pid);
     }
-    printf("gamecube adapter %04x:%04x itf=%d\r\n", vid, pid, itf_desc->bInterfaceNumber);
+    printf("gc adapter %04x:%04x itf=%d\r\n", vid, pid, itf_desc->bInterfaceNumber);
     // its ports become assignable as controllers are plugged in
     usb_host_add_enumerating_interface(intf);
     *out_len = drv_len;

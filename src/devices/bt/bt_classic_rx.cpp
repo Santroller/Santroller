@@ -129,7 +129,7 @@ static BtClassicSlot *bt_slot_alloc(uint16_t cid)
             return &s;
         }
     }
-    printf("BT Classic connection pool exhausted\r\n");
+    printf("classic conn pool full\r\n");
     return nullptr;
 }
 
@@ -174,7 +174,7 @@ static PendingConnection *pending_connection_alloc(uint16_t cid)
             return &s;
         }
     }
-    printf("Pending connection pool exhausted\r\n");
+    printf("classic pending pool full\r\n");
     return nullptr;
 }
 // static std::unordered_map<uint16_t, PendingConnection> pending_connections;
@@ -379,10 +379,10 @@ static bool connect_stored_switch_controller(const bd_addr_t addr)
     uint8_t status = hid_host_connect_without_sdp(const_cast<uint8_t *>(addr), &cid);
     if (status != ERROR_CODE_SUCCESS)
     {
-        printf("Classic BT: connecting to Switch controller %s failed to start, status 0x%02x\r\n", bd_addr_to_str(addr), status);
+        printf("classic sw conn %s start fail st=%02x\r\n", bd_addr_to_str(addr), status);
         return false;
     }
-    printf("Classic BT: connecting to Switch controller %s, cid=0x%04x\r\n", bd_addr_to_str(addr), cid);
+    printf("classic sw conn %s cid=%04x\r\n", bd_addr_to_str(addr), cid);
     PendingConnection *pending = pending_connection_alloc(cid);
     if (pending)
         memcpy(pending->addr, addr, sizeof(bd_addr_t));
@@ -415,7 +415,7 @@ static void btc_sync_reconnect(void)
             gap_store_link_key_for_bd_addr(const_cast<uint8_t *>(state.mac),
                                            const_cast<uint8_t *>(state.link_key),
                                            COMBINATION_KEY);
-            printf("Classic BT: Seeded stored link key into BTstack for %s\r\n", bd_addr_to_str(const_cast<uint8_t *>(state.mac)));
+            printf("classic seed link key %s\r\n", bd_addr_to_str(const_cast<uint8_t *>(state.mac)));
         } });
     if (!s_switch_wake_pending)
         return;
@@ -451,7 +451,7 @@ static void connect_to_discovered_device(const bd_addr_t addr, const char *name)
         return;
     }
 
-    printf("Connecting to classic device %s (%s)...\r\n", name ? name : "", bd_addr_to_str(addr));
+    printf("classic conn %s (%s)\r\n", name ? name : "", bd_addr_to_str(addr));
     // It was found by discovery, so it's in pairing mode and has forgotten any key it had with
     // us. Offering the old one fails authentication and makes pairing take a second attempt.
     gap_drop_link_key_for_bd_addr(const_cast<uint8_t *>(addr));
@@ -471,7 +471,7 @@ static void connect_to_discovered_device(const bd_addr_t addr, const char *name)
             bt_discovery_on_device_found();
             return;
         }
-        printf("SDP query failed to start (0x%02x), connecting directly\r\n", err);
+        printf("sdp start fail %02x, conn direct\r\n", err);
         s_pnp_sdp.in_progress = false;
     }
 
@@ -486,7 +486,7 @@ static void connect_to_discovered_device(const bd_addr_t addr, const char *name)
     }
     else
     {
-        printf("HID host connect failed, status 0x%02x\r\n", status);
+        printf("hid conn fail st=%02x\r\n", status);
     }
 }
 
@@ -585,7 +585,7 @@ static gap_security_level_t hid_incoming_security_level(const bd_addr_t address,
     }
     if (is_unpaired_ds3_by_cod(address))
     {
-        printf("Classic BT: %s has DS3 COD and no pairing, allowing HID without security\r\n", bd_addr_to_str(address));
+        printf("classic %s ds3 cod unpaired, hid no sec\r\n", bd_addr_to_str(address));
         return LEVEL_0;
     }
     return required_level;
@@ -602,7 +602,7 @@ static int classic_connection_filter(bd_addr_t addr, hci_link_type_t link_type)
     hci_set_master_slave_policy(wii ? HCI_ROLE_MASTER : HCI_ROLE_SLAVE);
     if (wii)
     {
-        printf("Accepting Wii device %s as master\r\n", bd_addr_to_str(addr));
+        printf("classic accept wii %s as master\r\n", bd_addr_to_str(addr));
     }
     return 1;
 }
@@ -679,7 +679,7 @@ static void hid_host_setup(void)
 void btc_start_scan(uint32_t lap)
 {
     BtStackLock lock;
-    printf("Starting inquiry scan (LAP 0x%06lx)..\r\n", (unsigned long)lap);
+    printf("inquiry start lap=%06lx\r\n", (unsigned long)lap);
     if (s_classic_reconnect_timer_active)
     {
         btstack_run_loop_remove_timer(&s_classic_reconnect_timer);
@@ -694,7 +694,7 @@ void btc_start_scan(uint32_t lap)
 void btc_stop_scan(void)
 {
     BtStackLock lock;
-    printf("Stopping inquiry scan..\r\n");
+    printf("inquiry stop\r\n");
     gap_inquiry_stop();
     s_inquiry_active = false;
     btc_schedule_reconnect(2000);
@@ -715,7 +715,7 @@ static void do_next_remote_name_request(void)
         if (devices[i].state == REMOTE_NAME_REQUEST)
         {
             devices[i].state = REMOTE_NAME_INQUIRED;
-            printf("Get remote name of %s...\r\n", bd_addr_to_str(devices[i].address));
+            printf("get name %s\r\n", bd_addr_to_str(devices[i].address));
             gap_remote_name_request(devices[i].address,
                                     devices[i].pageScanRepetitionMode,
                                     devices[i].clockOffset | 0x8000);
@@ -765,11 +765,11 @@ static void handle_sdp_client_query_result(uint8_t packet_type, uint16_t channel
     case SDP_EVENT_QUERY_COMPLETE:
         if (sdp_event_query_complete_get_status(packet))
         {
-            printf("SDP query failed 0x%02x, connecting anyway\r\n", sdp_event_query_complete_get_status(packet));
+            printf("sdp fail %02x, conn anyway\r\n", sdp_event_query_complete_get_status(packet));
         }
         else
         {
-            printf("SDP: VID=0x%04x PID=0x%04x\r\n", s_pnp_sdp.vid, s_pnp_sdp.pid);
+            printf("sdp %04x:%04x\r\n", s_pnp_sdp.vid, s_pnp_sdp.pid);
         }
         {
             bd_addr_t target_addr;
@@ -791,7 +791,7 @@ static void handle_sdp_client_query_result(uint8_t packet_type, uint16_t channel
             }
             else
             {
-                printf("HID host connect failed, status 0x%02x.\r\n", status);
+                printf("hid conn fail (sdp) st=%02x\r\n", status);
             }
         }
         break;
@@ -803,7 +803,7 @@ static void handle_sdp_client_query_result(uint8_t packet_type, uint16_t channel
 
 static bool upgrade_to_ps4(uint16_t cid, std::shared_ptr<BluetoothHostInterface> old_host)
 {
-    printf("Upgrading BT Classic host on cid=0x%04x to BtDs4Host\r\n", cid);
+    printf("classic cid=%04x -> ds4\r\n", cid);
     uint16_t vid = old_host->m_vid ? old_host->m_vid : SONY_VID;
     uint16_t pid = old_host->m_pid ? old_host->m_pid : SONY_DS4_PID_1;
     bool is_inst = (vid == MADCATZ_VID && (pid == PS4_STRAT_PID || pid == PS4_MADCATZ_DRUM_PID)) ||
@@ -853,7 +853,7 @@ static bool upgrade_to_ps4(uint16_t cid, std::shared_ptr<BluetoothHostInterface>
 
 static bool upgrade_to_ps5(uint16_t cid, std::shared_ptr<BluetoothHostInterface> old_host)
 {
-    printf("Upgrading BT Classic host on cid=0x%04x to BtDs5Host\r\n", cid);
+    printf("classic cid=%04x -> ds5\r\n", cid);
     uint16_t vid = old_host->m_vid ? old_host->m_vid : SONY_VID;
     uint16_t pid = old_host->m_pid ? old_host->m_pid : SONY_DS5_PID;
     SubType sub = (old_host->subtype() != SubType_Gamepad && old_host->subtype() != SubType_Unknown)
@@ -913,7 +913,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         {
         case BTSTACK_EVENT_STATE: {
             uint8_t st = btstack_event_state_get_state(packet);
-            printf("Classic BTstack state: %d (WORKING=%d)\r\n", st, HCI_STATE_WORKING);
+            printf("classic state %d (working=%d)\r\n", st, HCI_STATE_WORKING);
             if (st == HCI_STATE_WORKING)
             {
                 // Controllers reconnecting by themselves (a Wii Remote after a button press) only page for a
@@ -941,7 +941,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 if ((cod & 0x1F00) != 0x0500 && (cod & PERIPHERAL_COD) != PERIPHERAL_COD)
                     break;
 
-                printf("Inquiry found peripheral: %s, COD: 0x%06lx\r\n", bd_addr_to_str(addr), (unsigned long)cod);
+                printf("inquiry found %s cod=%06lx\r\n", bd_addr_to_str(addr), (unsigned long)cod);
                 memcpy(devices[deviceCount].address, addr, 6);
                 devices[deviceCount].pageScanRepetitionMode =
                     gap_event_inquiry_result_get_page_scan_repetition_mode(packet);
@@ -964,7 +964,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                            bd_addr_to_str(addr), SIZE_OF_BD_ADDRESS);
                     devices[deviceCount].name_buffer[name_len + SIZE_OF_BD_ADDRESS + 1] = ')';
                     devices[deviceCount].name_buffer[name_len + SIZE_OF_BD_ADDRESS + 2] = 0;
-                    printf("Found device '%s'\r\n", devices[deviceCount].name_buffer);
+                    printf("found '%s'\r\n", devices[deviceCount].name_buffer);
                     devices[deviceCount].state = REMOTE_NAME_FETCHED;
                 }
                 else
@@ -977,7 +977,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
 
         case GAP_EVENT_INQUIRY_COMPLETE:
             s_inquiry_active = false;
-            printf("Inquiry complete, found %d devices\r\n", deviceCount);
+            printf("inquiry done, %d devs\r\n", deviceCount);
             for (int i = 0; i < deviceCount; i++)
                 if (devices[i].state == REMOTE_NAME_INQUIRED)
                     devices[i].state = REMOTE_NAME_REQUEST;
@@ -1024,7 +1024,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     }
                     memcpy(devices[index].name_buffer, name, name_len);
                     devices[index].name_buffer[name_len] = 0;
-                    printf("Found device '%s'\r\n", devices[index].name_buffer);
+                    printf("found '%s'\r\n", devices[index].name_buffer);
                     devices[index].state = REMOTE_NAME_FETCHED;
 
                     if (!is_already_connected_or_pending(devices[index].address))
@@ -1035,7 +1035,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 }
                 else
                 {
-                    printf("Failed to get name: page timeout\r\n");
+                    printf("get name fail: page timeout\r\n");
                     if (!is_already_connected_or_pending(devices[index].address))
                     {
                         connect_to_discovered_device(devices[index].address, devices[index].name_buffer);
@@ -1058,7 +1058,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             if (status == ERROR_CODE_SUCCESS)
             {
                 hci_con_handle_t handle = hci_event_connection_complete_get_connection_handle(packet);
-                printf("Classic ACL connection complete: %s, handle=0x%04x\r\n", bd_addr_to_str(event_addr), handle);
+                printf("classic acl conn %s h=%04x\r\n", bd_addr_to_str(event_addr), handle);
                 // Incoming connections (a DS3 connects to us) otherwise keep the controller's
                 // default packet types, which can force the remote into single-slot packets
                 // and several polls per input report.
@@ -1066,7 +1066,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 if (is_wii_device(event_addr))
                 {
                     hci_connection_t *conn = hci_connection_for_handle(handle);
-                    printf("Wii device %s connected, role=%s\r\n", bd_addr_to_str(event_addr),
+                    printf("wii %s conn role=%s\r\n", bd_addr_to_str(event_addr),
                            conn && conn->role == HCI_ROLE_MASTER ? "master" : "slave");
                     if (conn && conn->role == HCI_ROLE_SLAVE &&
                         gap_request_role(event_addr, HCI_ROLE_MASTER) == ERROR_CODE_SUCCESS)
@@ -1077,7 +1077,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     }
                     else
                     {
-                        printf("Requesting security LEVEL_2 for Wii device %s\r\n", bd_addr_to_str(event_addr));
+                        printf("wii %s req sec lvl2\r\n", bd_addr_to_str(event_addr));
                         gap_request_security_level(handle, LEVEL_2);
                     }
                 }
@@ -1090,7 +1090,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             }
             else if (status != ERROR_CODE_PAGE_TIMEOUT)
             {
-                printf("Classic ACL connection failed: %s, status=0x%02x\r\n", bd_addr_to_str(event_addr), status);
+                printf("classic acl conn fail %s st=%02x\r\n", bd_addr_to_str(event_addr), status);
             }
             break;
         }
@@ -1099,7 +1099,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             // 0 active, 2 sniff: in sniff a link only gets a slot every interval, which shows up as input lag
             hci_con_handle_t handle = hci_event_mode_change_get_handle(packet);
             hci_connection_t *conn = hci_connection_for_handle(handle);
-            printf("Classic BT: mode change for %s, status 0x%02x, mode %u, interval %u slots\r\n",
+            printf("classic mode %s st=%02x mode=%u int=%u\r\n",
                    conn ? bd_addr_to_str(conn->address) : "?", hci_event_mode_change_get_status(packet),
                    hci_event_mode_change_get_mode(packet), hci_event_mode_change_get_interval(packet));
             break;
@@ -1107,7 +1107,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
 
         case HCI_EVENT_ROLE_CHANGE:
             hci_event_role_change_get_bd_addr(packet, event_addr);
-            printf("Classic BT: role change for %s, status 0x%02x, now %s\r\n", bd_addr_to_str(event_addr),
+            printf("classic role %s st=%02x now %s\r\n", bd_addr_to_str(event_addr),
                    hci_event_role_change_get_status(packet),
                    hci_event_role_change_get_role(packet) == HCI_ROLE_MASTER ? "master" : "slave");
             if (s_wii_role_pending && bd_addr_cmp(s_wii_role_pending_addr, event_addr) == 0)
@@ -1117,14 +1117,14 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 hci_connection_t *conn = hci_connection_for_bd_addr_and_type(event_addr, BD_ADDR_TYPE_ACL);
                 if (conn)
                 {
-                    printf("Requesting security LEVEL_2 for Wii device %s\r\n", bd_addr_to_str(event_addr));
+                    printf("wii %s req sec lvl2\r\n", bd_addr_to_str(event_addr));
                     gap_request_security_level(conn->con_handle, LEVEL_2);
                 }
             }
             break;
 
         case HCI_EVENT_DISCONNECTION_COMPLETE: {
-            printf("Classic BT: disconnection complete, handle=0x%04x, status=0x%02x, reason=0x%02x\r\n",
+            printf("classic disc h=%04x st=%02x reason=%02x\r\n",
                    hci_event_disconnection_complete_get_connection_handle(packet),
                    hci_event_disconnection_complete_get_status(packet),
                    hci_event_disconnection_complete_get_reason(packet));
@@ -1154,7 +1154,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             {
                 // The link dropped without HID coming up, which is how a Switch controller
                 // reconnecting by itself ends. Right after that it answers pages, so page it now.
-                printf("Classic BT: Switch controller %s dropped before HID opened, paging it\r\n", bd_addr_to_str(link_addr));
+                printf("classic sw %s dropped pre-hid, paging\r\n", bd_addr_to_str(link_addr));
                 memcpy(s_switch_wake_addr, link_addr, sizeof(bd_addr_t));
                 s_switch_wake_pending = true;
                 btc_schedule_reconnect(SWITCH_PAGE_AFTER_DROP_MS);
@@ -1165,13 +1165,13 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case HCI_EVENT_AUTHENTICATION_COMPLETE_EVENT: {
             status = hci_event_authentication_complete_get_status(packet);
             hci_con_handle_t handle = hci_event_authentication_complete_get_connection_handle(packet);
-            printf("Classic authentication complete: handle=0x%04x, status=0x%02x\r\n", handle, status);
+            printf("classic auth h=%04x st=%02x\r\n", handle, status);
             if (status == ERROR_CODE_AUTHENTICATION_FAILURE || status == ERROR_CODE_PIN_OR_KEY_MISSING)
             {
                 hci_connection_t *conn = hci_connection_for_handle(handle);
                 if (conn)
                 {
-                    printf("Authentication failed (bad pin/key), dropping link key for %s\r\n", bd_addr_to_str(conn->address));
+                    printf("auth fail (bad pin/key), drop link key %s\r\n", bd_addr_to_str(conn->address));
                     gap_drop_link_key_for_bd_addr(conn->address);
                     int32_t pairing_id = DeviceFactory::find_bluetooth_pairing_id_by_mac(conn->address);
                     if (pairing_id >= 0)
@@ -1187,7 +1187,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             hci_con_handle_t handle = gap_event_security_level_get_handle(packet);
             gap_security_level_t sec_level = (gap_security_level_t)gap_event_security_level_get_security_level(packet);
             status = gap_event_security_level_get_status(packet);
-            printf("GAP security level: handle=0x%04x, level=%d, status=0x%02x\r\n", handle, (int)sec_level, status);
+            printf("gap sec h=%04x lvl=%d st=%02x\r\n", handle, (int)sec_level, status);
             break;
         }
 
@@ -1200,7 +1200,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 break;
             if (is_wii_device(event_addr))
             {
-                printf("Pin code request for Nintendo Wii device %s - using reversed host BD_ADDR\r\n", bd_addr_to_str(event_addr));
+                printf("pin req wii %s, reversed host addr\r\n", bd_addr_to_str(event_addr));
                 static bd_addr_t pin_code;
                 bd_addr_t local_addr;
                 gap_local_bd_addr(local_addr);
@@ -1209,7 +1209,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             }
             else
             {
-                printf("Pin code request for %s - using '0000'\r\n", bd_addr_to_str(event_addr));
+                printf("pin req %s, 0000\r\n", bd_addr_to_str(event_addr));
                 gap_pin_code_response(event_addr, "0000");
             }
             break;
@@ -1217,7 +1217,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
 
         case HCI_EVENT_USER_CONFIRMATION_REQUEST: {
             hci_event_user_confirmation_request_get_bd_addr(packet, event_addr);
-            printf("SSP User Confirmation Auto accept for %s\r\n", bd_addr_to_str(event_addr));
+            printf("ssp auto accept %s\r\n", bd_addr_to_str(event_addr));
             gap_ssp_confirmation_response(event_addr);
             break;
         }
@@ -1225,7 +1225,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         case HCI_EVENT_SIMPLE_PAIRING_COMPLETE: {
             status = hci_event_simple_pairing_complete_get_status(packet);
             hci_event_simple_pairing_complete_get_bd_addr(packet, event_addr);
-            printf("Classic SSP pairing complete: %s, status=0x%02x\r\n", bd_addr_to_str(event_addr), status);
+            printf("classic ssp done %s st=%02x\r\n", bd_addr_to_str(event_addr), status);
             break;
         }
 
@@ -1236,11 +1236,11 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 uint16_t cid = hid_subevent_incoming_connection_get_hid_cid(packet);
                 bd_addr_t in_addr = {};
                 hid_subevent_incoming_connection_get_address(packet, in_addr);
-                printf("Classic BT: Incoming HID connection from %s, cid=0x%04x\r\n", bd_addr_to_str(in_addr), cid);
+                printf("classic hid incoming %s cid=%04x\r\n", bd_addr_to_str(in_addr), cid);
                 uint32_t in_cod;
                 if (incoming_cod_for(in_addr, in_cod) && !is_peripheral_cod(in_cod))
                 {
-                    printf("Classic BT: declining HID connection from %s, COD 0x%06lx isn't a peripheral\r\n",
+                    printf("classic hid decline %s cod=%06lx not periph\r\n",
                            bd_addr_to_str(in_addr), (unsigned long)in_cod);
                     hid_host_decline_connection(cid);
                     break;
@@ -1281,11 +1281,11 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     hid_subevent_connection_opened_get_bd_addr(packet, fail_addr);
                     if (status != ERROR_CODE_PAGE_TIMEOUT)
                     {
-                        printf("Connection failed for %s, status 0x%02x\r\n", bd_addr_to_str(fail_addr), status);
+                        printf("hid conn fail %s st=%02x\r\n", bd_addr_to_str(fail_addr), status);
                     }
                     if ((status == 0x67 || status == 0x66) && is_wii_device(fail_addr))
                     {
-                        printf("L2CAP security/resource refusal, dropping stored link key for Wii %s\r\n", bd_addr_to_str(fail_addr));
+                        printf("l2cap sec/res refused, drop link key wii %s\r\n", bd_addr_to_str(fail_addr));
                         gap_drop_link_key_for_bd_addr(fail_addr);
                         int32_t pairing_id = DeviceFactory::find_bluetooth_pairing_id_by_mac(fail_addr);
                         if (pairing_id >= 0)
@@ -1304,7 +1304,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     bd_addr_t opened_addr;
                     hid_subevent_connection_opened_get_bd_addr(packet, opened_addr);
                     hci_connection_t *opened = hci_connection_for_bd_addr_and_type(opened_addr, BD_ADDR_TYPE_ACL);
-                    printf("HID Host connected, cid=0x%04x, we are %s\r\n", cid,
+                    printf("hid conn cid=%04x we=%s\r\n", cid,
                            opened && opened->role == HCI_ROLE_MASTER ? "master" : "slave");
                 }
 
@@ -1341,7 +1341,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
 
                 if (is_paired)
                 {
-                    printf("Device is already paired: VID=0x%04x PID=0x%04x SubType=%d Type=%d\r\n",
+                    printf("already paired %04x:%04x st=%d t=%d\r\n",
                            paired_state.vid, paired_state.pid, (int)paired_state.subtype, (int)paired_state.controller_type);
                     if (!vid && paired_state.vid)
                         vid = paired_state.vid;
@@ -1354,7 +1354,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 auto slot = bt_slot_alloc(cid);
                 if (!slot)
                 {
-                    printf("Classic BT: no free slot for cid=0x%04x, disconnecting\r\n", cid);
+                    printf("classic no slot cid=%04x, disc\r\n", cid);
                     hid_host_disconnect(cid);
                     break;
                 }
@@ -1443,7 +1443,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 status = hid_subevent_descriptor_available_get_status(packet);
                 if (status == ERROR_CODE_SUCCESS)
                 {
-                    printf("HID Descriptor available for cid=0x%04x\r\n", cid);
+                    printf("hid desc ok cid=%04x\r\n", cid);
                     const uint8_t *desc = hid_descriptor_storage_get_descriptor_data(cid);
                     uint16_t desc_len = hid_descriptor_storage_get_descriptor_len(cid);
                     auto slot = bt_slot_by_cid(cid);
@@ -1456,7 +1456,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 }
                 else
                 {
-                    printf("HID Descriptor unavailable: 0x%02x\r\n", status);
+                    printf("hid desc fail %02x\r\n", status);
                 }
                 break;
             }
@@ -1509,7 +1509,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 auto pending = pending_connection_by_cid(cid);
                 if (pending)
                     pending->cid = 0;
-                printf("HID Host disconnected, cid=0x%04x\r\n", cid);
+                printf("hid disc cid=%04x\r\n", cid);
                 btc_schedule_reconnect(1000);
                 break;
             }
@@ -1525,7 +1525,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                         break;
                     if (status != HID_HANDSHAKE_PARAM_TYPE_SUCCESSFUL)
                     {
-                        printf("Error get report for cid 0x%04x, status 0x%02x\r\n", cid, status);
+                        printf("get report err cid=%04x st=%02x\r\n", cid, status);
                         slot->host->handle_feature_report_failed();
                     }
                     else
@@ -1546,9 +1546,9 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             case HID_SUBEVENT_SET_PROTOCOL_RESPONSE: {
                 uint16_t cid = hid_subevent_set_protocol_response_get_hid_cid(packet);
                 status = hid_subevent_set_protocol_response_get_handshake_status(packet);
-                printf("HID Set Protocol Response for cid=0x%04x, status=0x%02x\r\n", cid, status);
+                printf("set proto cid=%04x st=%02x\r\n", cid, status);
                 if (status != HID_HANDSHAKE_PARAM_TYPE_SUCCESSFUL)
-                    printf("Error set protocol, status 0x%02x\r\n", status);
+                    printf("set proto err st=%02x\r\n", status);
                 auto slot = bt_slot_by_cid(cid);
                 if (slot)
                     slot->action = PendingAction::SendInitPackets;
@@ -1575,7 +1575,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
 // ---------------------------------------------------------------------------
 int btstack_classic_main(bool enable_hid_host)
 {
-    printf("btclassic init\r\n");
+    printf("classic init\r\n");
     if (enable_hid_host)
         hid_host_setup();
     hci_set_inquiry_mode(INQUIRY_MODE_RSSI_AND_EIR);

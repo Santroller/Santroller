@@ -173,7 +173,7 @@ uint16_t XInputGamepadDevice::open(tusb_desc_interface_t const *itf_desc, uint16
                 if (xinputInterfaces[i] == 0xFF)
                 {
                     xinputInterfaces[i] = itf_desc->bInterfaceNumber;
-                    printf("assigned: %02x, %02x\r\n", i, itf_desc->bInterfaceNumber);
+                    printf("assigned %02x %02x\r\n", i, itf_desc->bInterfaceNumber);
                     break;
                 }
             }

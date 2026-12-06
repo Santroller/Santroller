@@ -42,7 +42,7 @@ bool DeviceGates::check(uint32_t device_id, const proto_DeviceGate &gate)
         busy_wait_us(200);
     }
     bool open = read(gate);
-    printf("device %d gate pin %d: %s\r\n", (int)device_id, (int)gate.pin, open ? "open" : "closed");
+    printf("dev %d gate pin %d %s\r\n", (int)device_id, (int)gate.pin, open ? "open" : "closed");
     m_gates.push_back({device_id, gate, open});
     return open;
 }

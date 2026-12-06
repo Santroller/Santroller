@@ -36,7 +36,7 @@ void BluetoothDevice::set_up_cyw43_pin_users_again()
     });
     if (clash)
     {
-        printf("bt: devices use the CYW43 pins, setting them up again\r\n");
+        printf("bt devs on cyw43 pins, reinit\r\n");
         ConfigManager::instance().set_full_reload(true);
         reload();
     }
@@ -49,7 +49,7 @@ void BluetoothDevice::restart_if_pins_saved()
         return;
     }
     // The delay lets the tool's save request finish first
-    printf("bt: saved new wireless chip pins, restarting\r\n");
+    printf("bt cyw43 pins saved, restart\r\n");
     ConfigManager::instance().set_bluetooth_available(false);
     watchdog_reboot(0, 0, 200);
 }
@@ -80,7 +80,7 @@ void BluetoothDevice::begin()
         // The stack is already up on the old pins (or gave up on a CYW43 there), and BTstack can't be torn down
         // and started again. The tool applies edits before they're saved, and restarting now would drop the
         // unsaved config, so keep going on the old pins: saving restarts onto the new ones
-        printf("bt: wireless chip pins changed, restarting once saved\r\n");
+        printf("bt cyw43 pins changed, restart on save\r\n");
     }
     if (BluetoothStack::instance().initialized())
     {
@@ -93,18 +93,18 @@ void BluetoothDevice::begin()
         ConfigManager::instance().set_bluetooth_available(BluetoothStack::instance().controller_available());
         return;
     }
-    printf("bt device init\r\n");
+    printf("bt dev init\r\n");
     if (BluetoothStack::instance().begin())
     {
         set_up_cyw43_pin_users_again();
         BluetoothStack::instance().power_on();
         // Without a CYW43 this waits for a USB adapter, see update()
         ConfigManager::instance().set_bluetooth_available(BluetoothStack::instance().controller_available());
-        printf("bt device init success\r\n");
+        printf("bt dev init ok\r\n");
     }
     else
     {
-        printf("bt device init failed\r\n");
+        printf("bt dev init fail\r\n");
         ConfigManager::instance().set_bluetooth_available(false);
     }
 }
@@ -146,7 +146,7 @@ void BluetoothDevice::update(bool full_poll, bool send_events)
     bool available = BluetoothStack::instance().controller_available();
     if (available != ConfigManager::instance().has_bluetooth())
     {
-        printf("bt controller %s\r\n", available ? "available" : "gone");
+        printf("bt ctrl %s\r\n", available ? "available" : "gone");
         ConfigManager::instance().set_bluetooth_available(available);
         reload();
         full_poll = true;
@@ -189,7 +189,7 @@ void BluetoothDevice::update_timeout()
     {
         if (m_timed_out)
         {
-            printf("bt timeout over, powering on\r\n");
+            printf("bt timeout over, pwr on\r\n");
             m_timed_out = false;
             stack.power_on();
         }
@@ -209,7 +209,7 @@ void BluetoothDevice::update_timeout()
     {
         return;
     }
-    printf("bt timed out, powering off\r\n");
+    printf("bt timeout, pwr off\r\n");
     m_timed_out = true;
     bt_discovery_stop();
     stack.power_off();
@@ -261,13 +261,13 @@ void bt_classic_on_inquiry_complete_empty()
     if (s_scan_phase == SCAN_PHASE_CLASSIC_GIAC)
     {
         s_scan_phase = SCAN_PHASE_CLASSIC_LIAC;
-        printf("GIAC inquiry complete without new connection, trying LIAC...\r\n");
+        printf("giac done no conn, try liac\r\n");
         btc_start_scan(GAP_IAC_LIMITED_INQUIRY);
     }
     else if (s_scan_phase == SCAN_PHASE_CLASSIC_LIAC)
     {
         s_scan_phase = SCAN_PHASE_CLASSIC_GIAC;
-        printf("LIAC inquiry complete without new connection, stopping\r\n");
+        printf("liac done no conn, stop\r\n");
         bt_discovery_stop();
     }
 }
@@ -282,7 +282,7 @@ void BluetoothDevice::handle_command(proto_Command command)
 
 void BluetoothDevice::start_discovery()
 {
-    printf("Starting Bluetooth discovery scan cycle (powered=%d)...\r\n", (int)BluetoothStack::instance().is_powered());
+    printf("bt scan start pwr=%d\r\n", (int)BluetoothStack::instance().is_powered());
     bt_discovery_stop();
 
     s_scan_phase = SCAN_PHASE_CLASSIC_GIAC;

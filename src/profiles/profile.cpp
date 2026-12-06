@@ -154,7 +154,7 @@ void Profile::resolve_shortcuts()
                 if (other_mapping->get_input()->hardware_id() == hid)
                 {
                     shortcut_mapping->add_masked_mapping(other_mapping.get());
-                    printf("Shortcut mapping (id=%u) masks base mapping (id=%u)\n",
+                    printf("shortcut %u masks %u\n",
                            shortcut_mapping->id(), other_mapping->id());
                 }
             }

@@ -352,7 +352,7 @@ void SecondaryPicoDevice::transfer_failed(Transfer transfer)
 
     if (m_ota_in_progress && (millis() - m_last_recv > ota_timeout_ms))
     {
-        printf("Secondary Pico stopped responding during OTA\n");
+        printf("2nd pico: no response in OTA\n");
         m_ota_in_progress = false;
         send_ota_event(false, false, m_last_ota_percent, false);
     }
@@ -498,7 +498,7 @@ void SecondaryPicoDevice::version_received()
     else if (m_wrong_chip)
     {
         // This firmware would never boot on it, so it's left as it is
-        printf("Secondary Pico is on a different chip, not updating it\n");
+        printf("2nd pico: other chip, no update\n");
     }
     else if (m_auto_ota_attempts >= max_auto_ota_attempts)
     {
@@ -507,12 +507,12 @@ void SecondaryPicoDevice::version_received()
         if (m_auto_ota_attempts == max_auto_ota_attempts)
         {
             m_auto_ota_attempts++;
-            printf("Secondary Pico still mismatched after %u updates, giving up\n", (unsigned)max_auto_ota_attempts);
+            printf("2nd pico: mismatch after %u updates, giving up\n", (unsigned)max_auto_ota_attempts);
         }
     }
     else
     {
-        printf("Secondary Pico version mismatch! Starting auto-OTA...\n");
+        printf("2nd pico: ver mismatch, auto-OTA\n");
         uint32_t raw_fw_size = firmware_size();
         if (raw_fw_size > 0 && raw_fw_size < 0x200000)
         {
@@ -525,7 +525,7 @@ void SecondaryPicoDevice::version_received()
 #endif
             if (result || raw_fw_size % SECONDARY_PICO_OTA_CHUNK_SIZE)
             {
-                printf("Secondary Pico: cannot hash unaligned firmware or SHA256 failed (%d)\r\n", result);
+                printf("2nd pico: fw unaligned or sha fail (%d)\r\n", result);
                 return;
             }
             // The running app has no on-flash hash trailer after a UF2 install, so generate it.
@@ -675,7 +675,7 @@ void SecondaryPicoDevice::send_config()
     pb_ostream_t stream = pb_ostream_from_buffer(m_config_buf + 1, sizeof(m_config_buf) - 1);
     if (!pb_encode_delimited(&stream, proto_PeripheralDevice_fields, &periph))
     {
-        printf("Secondary Pico config does not fit in %u bytes\n", (unsigned)sizeof(m_config_buf));
+        printf("2nd pico: cfg > %u B\n", (unsigned)sizeof(m_config_buf));
         m_config_dirty = false;
         return;
     }
@@ -884,22 +884,26 @@ void SecondaryPicoDevice::set_auth_modes(uint32_t modes)
     }
     // An Xbox One controller there signs for the console here, as if it was on this pico's USB host
     bool const xb1 = modes & (1u << ModeXboxOne);
-    if (xb1 && !m_xb1_registered && !auth_broker.has_handler(ModeXboxOne))
+    // Which controller there it is isn't known here, so it ranks as an idle one
+    if (xb1 && !m_xb1_registered)
     {
-        auth_broker.register_handler(ModeXboxOne, [this](XGIPProtocol *packet) {
-            uint16_t const len = std::min<uint16_t>(packet->getDataLength(), SECONDARY_PICO_XB1_MAX);
-            memcpy(m_xb1_tx_hdr, &packet->getHeader(), sizeof(m_xb1_tx_hdr));
-            memcpy(m_xb1_tx_data, packet->getData(), len);
-            m_xb1_tx_len = len;
-            m_xb1_tx_off = 0;
-            m_xb1_tx_pending = true;
-            m_xb1_active = millis();
-        });
+        auth_broker.add_signer(
+            ModeXboxOne, this,
+            [this](XGIPProtocol *packet) {
+                uint16_t const len = std::min<uint16_t>(packet->getDataLength(), SECONDARY_PICO_XB1_MAX);
+                memcpy(m_xb1_tx_hdr, &packet->getHeader(), sizeof(m_xb1_tx_hdr));
+                memcpy(m_xb1_tx_data, packet->getData(), len);
+                m_xb1_tx_len = len;
+                m_xb1_tx_off = 0;
+                m_xb1_tx_pending = true;
+                m_xb1_active = millis();
+            },
+            [](const void *) { return AuthBroker::SIGNER_IDLE; });
         m_xb1_registered = true;
     }
     else if (!xb1 && m_xb1_registered)
     {
-        auth_broker.unregister_handler(ModeXboxOne);
+        auth_broker.remove_signer(ModeXboxOne, this);
         m_xb1_registered = false;
         m_xb1_tx_pending = false;
         // Its ids start again when it comes back

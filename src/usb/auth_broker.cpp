@@ -1,5 +1,7 @@
 #include "usb/auth_broker.h"
 #include <memory>
+#include <stdio.h>
+#include <algorithm>
 #include "pico/time.h"
 
 class UsbHostInterface;
@@ -7,20 +9,42 @@ class UsbHostInterface;
 // Global instance
 AuthBroker auth_broker;
 
-void AuthBroker::register_handler(ConsoleMode mode, AuthHandler handler)
+static uint32_t now_ms()
 {
-    unregister_handler(mode);
-    handlers[mode] = std::move(handler);
+    return to_ms_since_boot(get_absolute_time());
 }
 
-void AuthBroker::unregister_handler(ConsoleMode mode)
+void AuthBroker::set_handler(ConsoleMode mode, AuthHandler handler)
+{
+    clear_handler(mode);
+    handlers[mode] = std::move(handler);
+    handler_generations[mode]++;
+}
+
+void AuthBroker::clear_handler(ConsoleMode mode)
 {
     auto it = handlers.find(mode);
     if (it != handlers.end())
     {
+        // Moved out first, the handler may be what's running this
         auto handler = std::move(it->second);
         handlers.erase(it);
+        handler_generations[mode]++;
     }
+}
+
+void AuthBroker::register_handler(ConsoleMode mode, AuthHandler handler)
+{
+    set_handler(mode, std::move(handler));
+}
+
+void AuthBroker::unregister_handler(ConsoleMode mode)
+{
+    signers.erase(std::remove_if(signers.begin(), signers.end(), [mode](const Signer &signer) { return signer.mode == mode; }),
+                  signers.end());
+    active_signers[mode] = nullptr;
+    auth_seen[mode] = false;
+    clear_handler(mode);
 }
 
 bool AuthBroker::forward_auth(ConsoleMode mode, XGIPProtocol *packet)
@@ -28,10 +52,91 @@ bool AuthBroker::forward_auth(ConsoleMode mode, XGIPProtocol *packet)
     auto it = handlers.find(mode);
     if (it != handlers.end() && it->second)
     {
+        last_auth_ms[mode] = now_ms();
+        auth_seen[mode] = true;
         it->second(packet);
         return true;
     }
     return false;
+}
+
+void AuthBroker::add_signer(ConsoleMode mode, const void *owner, AuthHandler handler, SignerPriority priority)
+{
+    for (auto &signer : signers)
+    {
+        if (signer.mode == mode && signer.owner == owner)
+        {
+            signer.handler = std::move(handler);
+            signer.priority = priority;
+            if (active_signers[mode] == owner)
+            {
+                // Same signer, so not a new generation: the console's device has nothing to redo
+                handlers[mode] = signer.handler;
+            }
+            return;
+        }
+    }
+    signers.push_back({mode, owner, std::move(handler), priority});
+    select_signer(mode, false);
+}
+
+void AuthBroker::remove_signer(ConsoleMode mode, const void *owner)
+{
+    signers.erase(std::remove_if(signers.begin(), signers.end(),
+                                 [mode, owner](const Signer &signer) { return signer.mode == mode && signer.owner == owner; }),
+                  signers.end());
+    if (owner && active_signers[mode] == owner)
+    {
+        active_signers[mode] = nullptr;
+        clear_handler(mode);
+        select_signer(mode, false);
+    }
+}
+
+bool AuthBroker::is_active_signer(ConsoleMode mode, const void *owner) const
+{
+    return owner && active_signers[mode] == owner;
+}
+
+uint32_t AuthBroker::handler_generation(ConsoleMode mode) const
+{
+    return handler_generations[mode];
+}
+
+void AuthBroker::select_signer(ConsoleMode mode, bool allow_replace)
+{
+    const void *active = active_signers[mode];
+    const Signer *best = nullptr;
+    uint8_t best_priority = 0;
+    uint8_t active_priority = 0;
+    for (const auto &signer : signers)
+    {
+        if (signer.mode != mode)
+        {
+            continue;
+        }
+        uint8_t const priority = signer.priority ? signer.priority(signer.owner) : SIGNER_IDLE;
+        if (signer.owner == active)
+        {
+            active_priority = priority;
+        }
+        // Strictly better, so the earliest of equals wins
+        if (!best || priority > best_priority)
+        {
+            best = &signer;
+            best_priority = priority;
+        }
+    }
+    if (!best || best->owner == active || (active && (!allow_replace || best_priority <= active_priority)))
+    {
+        return;
+    }
+    if (active)
+    {
+        printf("auth mode=%d better signer prio %u>%u\r\n", mode, best_priority, active_priority);
+    }
+    active_signers[mode] = best->owner;
+    set_handler(mode, best->handler);
 }
 
 bool AuthBroker::has_handler(ConsoleMode mode) const
@@ -155,5 +260,18 @@ uint32_t AuthBroker::auth_source_modes() const
 
 void AuthBroker::task()
 {
-    ps4_auth.task(to_ms_since_boot(get_absolute_time()));
+    uint32_t const now = now_ms();
+    ps4_auth.task(now);
+    // Priorities follow which profiles claim what, so look again now and then
+    if (signers.empty() || now - last_signer_check_ms < 100)
+    {
+        return;
+    }
+    last_signer_check_ms = now;
+    for (size_t i = 0; i < MODES; i++)
+    {
+        ConsoleMode const mode = static_cast<ConsoleMode>(i);
+        bool const idle = !auth_seen[mode] || now - last_auth_ms[mode] > SIGNER_SWAP_IDLE_MS;
+        select_signer(mode, is_auth_completed(mode) || idle);
+    }
 }

@@ -46,7 +46,7 @@ static bool wireless_queue_event(struct mt76_dev *dev, const struct mt76_wireles
     uint8_t next = (dev->event_queue_head + 1) % MT76_EVENT_QUEUE_SIZE;
     if (next == dev->event_queue_tail)
     {
-        printf("Wireless event queue full\n");
+        printf("xbw evt queue full\n");
         return false;
     }
 
@@ -158,7 +158,7 @@ static void wireless_send_pair_response_now(struct mt76_dev *dev, const uint8_t 
         // wireless_task sends it the slow way instead
         return;
     }
-    printf("Pairing request from %02X:%02X:%02X:%02X:%02X:%02X, answered from the RX path\n",
+    printf("xbw pair req %02X:%02X:%02X:%02X:%02X:%02X (rx path)\n",
            addr[0], addr[1], addr[2], addr[3], addr[4], addr[5]);
     // wireless_task closes pairing next, before the controller associates (matches xone)
     dev->pairing_response_sent = true;
@@ -180,7 +180,7 @@ static void wireless_apply_pairing(struct mt76_dev *dev, bool enable)
         dev->pairing_active = was_pairing_active;
         dev->pairing_state = was_pairing_active ? MT76_PAIRING_ACTIVE : MT76_PAIRING_DISABLED;
         dev->pairing_retry_at = to_ms_since_boot(get_absolute_time()) + PAIRING_RETRY_MS;
-        printf("Failed to %s pairing mode\n", enable ? "enable" : "disable");
+        printf("xbw pairing %s fail\n", enable ? "enable" : "disable");
         return;
     }
 
@@ -253,7 +253,7 @@ void wireless_task(struct mt76_dev *dev)
         }
         else if (!dev->pairing_response_sent && now - dev->pairing_start_time >= PAIRING_TIMEOUT_MS)
         {
-            printf("Pairing timeout - disabling pairing mode\n");
+            printf("xbw pairing timeout\n");
             wireless_request_pairing(dev, false);
         }
         else if (!dev->pairing_response_sent)
@@ -279,7 +279,7 @@ static void wireless_process_message(struct mt76_dev *dev, const uint8_t *data, 
         switch (evt_type)
         {
         case XONE_MT_EVT_BUTTON:
-            printf("Pairing button pressed on adapter!\n");
+            printf("xbw pair btn\n");
             wireless_refresh_pairing_scan(dev);
             if (dev->pairing_state == MT76_PAIRING_DISABLED)
             {
@@ -499,7 +499,7 @@ static void remove_client(struct mt76_dev *dev, uint8_t wcid)
         memset(dev->clients[wcid - 1].key, 0, sizeof(dev->clients[wcid - 1].key));
         dev->clients[wcid - 1].encryption_enabled = false;
         xbox_remove_controller(dev, wcid - 1);
-        printf("Client WCID %d removed\n", wcid);
+        printf("xbw wcid %d removed\n", wcid);
     }
 }
 
@@ -521,7 +521,7 @@ static void wireless_handle_client_command(struct mt76_dev *dev, const uint8_t *
             break;
         }
 
-        printf("Pairing request from %02X:%02X:%02X:%02X:%02X:%02X\n",
+        printf("xbw pair req %02X:%02X:%02X:%02X:%02X:%02X\n",
                addr[0], addr[1], addr[2], addr[3], addr[4], addr[5]);
 
         if (mt76_send_pair_response(dev, addr) < 0)
@@ -532,11 +532,11 @@ static void wireless_handle_client_command(struct mt76_dev *dev, const uint8_t *
         // Close pairing before the controller associates (matches xone)
         wireless_request_pairing(dev, false);
 
-        printf("Pairing response sent, pairing mode will disable\n");
+        printf("xbw pair resp sent\n");
         break;
 
     case XONE_MT_CLIENT_ENABLE_ENCRYPTION:
-        printf("Enable encryption request from WCID %d\n", wcid);
+        printf("xbw encrypt req wcid %d\n", wcid);
 
         if (wcid > 0 && wcid <= MT76_MAX_CLIENTS && dev->clients[wcid - 1].used)
         {
@@ -544,7 +544,7 @@ static void wireless_handle_client_command(struct mt76_dev *dev, const uint8_t *
 
             if (mt76_set_client_key(dev, wcid, dev->clients[wcid - 1].key, 16) < 0)
             {
-                printf("Failed to enable encryption for WCID %d\n", wcid);
+                printf("xbw encrypt fail wcid %d\n", wcid);
                 break;
             }
 
@@ -553,16 +553,16 @@ static void wireless_handle_client_command(struct mt76_dev *dev, const uint8_t *
                                          XONE_MT_CLIENT_ENABLE_ENCRYPTION,
                                          ack_data, sizeof(ack_data)) < 0)
             {
-                printf("Failed to acknowledge encryption for WCID %d\n", wcid);
+                printf("xbw encrypt ack fail wcid %d\n", wcid);
                 break;
             }
 
             dev->clients[wcid - 1].encryption_enabled = true;
-            printf("Encryption enabled for WCID %d\n", wcid);
+            printf("xbw encrypt on wcid %d\n", wcid);
         }
         else
         {
-            printf("Invalid WCID %d for encryption\n", wcid);
+            printf("xbw encrypt bad wcid %d\n", wcid);
         }
         break;
 
@@ -574,7 +574,7 @@ static void wireless_handle_client_command(struct mt76_dev *dev, const uint8_t *
 
 static void wireless_handle_disassociation(struct mt76_dev *dev, uint8_t wcid)
 {
-    printf("Disassociation from WCID %d\n", wcid);
+    printf("xbw disassoc wcid %d\n", wcid);
 
     if (wcid == 0 || wcid > MT76_MAX_CLIENTS)
     {
@@ -609,7 +609,7 @@ static void wireless_handle_client_lost(struct mt76_dev *dev, const uint8_t *dat
         return;
     }
 
-    printf("Client lost event: WCID %d\n", wcid);
+    printf("xbw client lost wcid %d\n", wcid);
     mt76_remove_client(dev, wcid);
     remove_client(dev, wcid);
 }
@@ -617,24 +617,24 @@ static void wireless_handle_client_lost(struct mt76_dev *dev, const uint8_t *dat
 void wireless_handle_association(struct mt76_dev *dev, const uint8_t *addr)
 {
     wireless_refresh_pairing_scan(dev);
-    printf("Association request from: %02X:%02X:%02X:%02X:%02X:%02X\n",
+    printf("xbw assoc req %02X:%02X:%02X:%02X:%02X:%02X\n",
            addr[0], addr[1], addr[2], addr[3], addr[4], addr[5]);
     for (int i = 0; i < MT76_MAX_CLIENTS; i++)
     {
         if (dev->clients[i].used && memcmp(dev->clients[i].addr, addr, 6) == 0)
         {
-            printf("Client already seen!\n");
+            printf("xbw client already seen\n");
             return;
         }
     }
     int wcid = find_free_wcid(dev);
     if (wcid < 0)
     {
-        printf("No free WCID slots!\n");
+        printf("xbw no free wcid\n");
         return;
     }
 
-    printf("Allocated WCID %d for controller\n", wcid);
+    printf("xbw alloc wcid %d\n", wcid);
 
     dev->clients[wcid - 1].used = true;
     memcpy(dev->clients[wcid - 1].addr, addr, 6);
@@ -650,7 +650,7 @@ void wireless_handle_association(struct mt76_dev *dev, const uint8_t *addr)
     if (mt76_add_client(dev, wcid, addr) < 0)
     {
         remove_client(dev, (uint8_t)wcid);
-        printf("Failed to add client to MT76\n");
+        printf("xbw mt76 add client fail\n");
         return;
     }
 
@@ -659,7 +659,7 @@ void wireless_handle_association(struct mt76_dev *dev, const uint8_t *addr)
         mt76_set_led_mode(dev, MT_LED_ON);
     }
 
-    printf("Controller associated successfully with WCID %d\n", wcid);
+    printf("xbw assoc wcid %d\n", wcid);
 }
 
 void wireless_queue_disassociation(struct mt76_dev *dev, uint8_t wcid)

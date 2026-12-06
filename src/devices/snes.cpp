@@ -29,7 +29,7 @@ void SNESDevice::begin()
     m_pad.begin();
     if (!m_pad.using_pio())
     {
-        printf("SNES: no free PIO state machine, bit-banging the pad instead\r\n");
+        printf("snes: no PIO sm, bit-banging\r\n");
     }
 }
 

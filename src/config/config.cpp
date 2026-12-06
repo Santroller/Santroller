@@ -400,7 +400,7 @@ bool load_mapping(pb_istream_t *stream, const pb_field_t *field, void **arg)
     if (!pb_decode_ex(stream, proto_Mapping_fields, &proto_mapping,
                       PB_DECODE_NOINIT))
     {
-        printf("couldn't decode mapping: %s\r\n", PB_GET_ERROR(stream));
+        printf("mapping decode fail: %s\r\n", PB_GET_ERROR(stream));
         return false;
     }
 
@@ -506,7 +506,7 @@ bool load_assignment_info(pb_istream_t *stream, const pb_field_t *field,
     if (!pb_decode_ex(stream, proto_ProfileAssignmentInfo_fields,
                       &proto_assignment, PB_DECODE_NOINIT))
     {
-        printf("couldn't decode assignment: %s\r\n", PB_GET_ERROR(stream));
+        printf("assignment decode fail: %s\r\n", PB_GET_ERROR(stream));
         return false;
     }
 
@@ -646,7 +646,7 @@ bool load_assignments(pb_istream_t *stream, const pb_field_t *field,
             {
                 // Switching modes would drop the tool's connection, so apply it once
                 // the tool disconnects
-                printf("mode forced %d deferred, tool is open\r\n", forced_usb_mode);
+                printf("mode forced %d deferred, tool open\r\n", forced_usb_mode);
                 config_mgr.defer_forced_mode(forced_usb_mode);
             }
             else
@@ -663,7 +663,7 @@ bool load_assignments(pb_istream_t *stream, const pb_field_t *field,
             if (HIDConfigDevice::tool_may_be_open())
             {
                 // Same as a forced mode, apply it once the tool disconnects
-                printf("rpcs3 mode deferred, tool is open\r\n");
+                printf("rpcs3 mode deferred, tool open\r\n");
                 config_mgr.defer_forced_mode(ModePs3);
             }
             else
@@ -769,7 +769,7 @@ bool load_leds(pb_istream_t *stream, const pb_field_t *field, void **arg)
     proto_led.device.cb_device.arg = &display;
     if (!pb_decode_ex(stream, proto_Led_fields, &proto_led, PB_DECODE_NOINIT))
     {
-        printf("couldn't decode LED: %s\r\n", PB_GET_ERROR(stream));
+        printf("LED decode fail: %s\r\n", PB_GET_ERROR(stream));
         return false;
     }
 
@@ -1096,7 +1096,7 @@ static bool load_standby_profile(pb_istream_t *stream)
     }
     else
     {
-        printf("standby lighting while suspended p=%u\r\n", profile->profile_id);
+        printf("standby lighting suspended p=%u\r\n", profile->profile_id);
         auto instance = std::make_shared<StandbyLightingInstance>();
         instance->profiles.push_back(profile);
         profile_mgr.set_suspended_standby(instance);
@@ -1435,7 +1435,7 @@ void flush_pending_aux()
         // Still save what's cached rather than dropping a save that was waiting on
         // this
         printf(
-            "couldn't write back the pairings, saving the cached config as is\r\n");
+            "pairings write fail, saving cached cfg\r\n");
         EEPROM.commit();
     }
     aux_pending = false;
@@ -1491,7 +1491,7 @@ void save_config()
     // all arrived
     if (config_storage.upload_active())
     {
-        printf("save waiting for the config upload to finish\r\n");
+        printf("save waits for cfg upload\r\n");
         save_after_upload = true;
         return;
     }
@@ -1514,7 +1514,7 @@ void abort_config_write()
 {
     if (save_after_upload)
     {
-        printf("dropping the save that was waiting on it\r\n");
+        printf("dropping waiting save\r\n");
         save_after_upload = false;
     }
     config_storage.abort_write();
@@ -1541,7 +1541,7 @@ bool write_config(const uint8_t *buffer, uint16_t bufsize, uint32_t start)
         abort_config_write();
         return false;
     }
-    printf("Everything matched, saving!\r\n");
+    printf("cfg matched, saving\r\n");
     UsbDetectionState::instance().disable_console_inference();
     // The triggers may have changed, so pick profiles from scratch
     config_mgr.clear_startup_triggers();
@@ -1571,7 +1571,7 @@ void adopt_config_from_old_layout()
     const uint8_t *old_area = reinterpret_cast<const uint8_t *>(XIP_BASE + 4 * 1024 * 1024 - EEPROM_SIZE_BYTES);
     if (config_storage.adopt_from(old_area))
     {
-        printf("moved the config from the old 4MB layout\r\n");
+        printf("cfg moved from 4MB layout\r\n");
     }
 #endif
 }
@@ -1581,14 +1581,14 @@ bool load()
     ConfigImage image;
     if (!config_storage.read_flash(image, true))
     {
-        printf("no valid config stored\r\n");
+        printf("no valid cfg\r\n");
         return false;
     }
 
     const bool loaded = ConfigLoader::apply(image, config_mgr.get_current_mode());
     if (!loaded)
     {
-        printf("stored config didn't load, keeping it in flash\r\n");
+        printf("cfg load fail, kept in flash\r\n");
     }
     config_mgr.set_loaded_any(loaded);
     return loaded;

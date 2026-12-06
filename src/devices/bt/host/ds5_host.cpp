@@ -128,13 +128,13 @@ void BtDs5Host::handle_feature_report(const uint8_t *data, uint16_t len)
             m_lightbar_supported = light;
             m_vibration_supported = vib;
             m_touchpad_supported = touch;
-            printf("PS5 3rd-party capabilities: subtype=%d, sensors=%d, light=%d, vib=%d, touch=%d\r\n",
+            printf("ps5 3p caps st=%d sens=%d light=%d vib=%d touch=%d\r\n",
                    (int)m_subtype, (int)m_sensors_supported, (int)m_lightbar_supported,
                    (int)m_vibration_supported, (int)m_touchpad_supported);
         }
         else
         {
-            printf("PS5 3rd-party capabilities: parse failed, defaulting to subtype=%d\r\n", (int)m_subtype);
+            printf("ps5 3p caps parse fail, st=%d\r\n", (int)m_subtype);
         }
         m_ready = true;
     }

@@ -81,7 +81,7 @@ int mt76_write_burst(struct mt76_dev *dev, uint32_t offset, const void *data, in
 
     if (len + 4 > sizeof(buf))
     {
-        printf("MT76: Burst write too large\n");
+        printf("mt76 burst too big\n");
         return -1;
     }
 
@@ -101,7 +101,7 @@ int mt76_write_burst(struct mt76_dev *dev, uint32_t offset, const void *data, in
 
 void mt76_init_registers(struct mt76_dev *dev)
 {
-    printf("MT76: Initializing registers\n");
+    printf("mt76 reg init\n");
 
     // Reset MAC and BBP
     mt76_write_register(dev, MT_MAC_SYS_CTRL,
@@ -218,7 +218,7 @@ void mt76_init_registers(struct mt76_dev *dev)
     mt76_write_register(dev, MT_EXT_CCA_CFG, 0xf0e4);
     mt76_write_register(dev, MT_CH_TIME_CFG, 0x015f);
 
-    printf("MT76: Register initialization complete\n");
+    printf("mt76 reg init done\n");
 }
 
 // Crystal Calibration
@@ -231,13 +231,13 @@ int mt76_calibrate_crystal(struct mt76_dev *dev)
     uint32_t ctrl;
     int err;
 
-    printf("MT76: Calibrating crystal\n");
+    printf("mt76 xtal cal\n");
 
     // Read crystal trim from EFUSE
     err = mt76_read_efuse(dev, MT_EE_XTAL_TRIM_2, trim, sizeof(trim));
     if (err)
     {
-        printf("MT76: Failed to read XTAL trim\n");
+        printf("mt76 xtal trim rd fail\n");
         return err;
     }
 
@@ -259,7 +259,7 @@ int mt76_calibrate_crystal(struct mt76_dev *dev)
         err = mt76_read_efuse(dev, MT_EE_XTAL_TRIM_1, trim, sizeof(trim));
         if (err)
         {
-            printf("MT76: Failed to read XTAL trim 1\n");
+            printf("mt76 xtal trim1 rd fail\n");
             return err;
         }
 
@@ -282,7 +282,7 @@ int mt76_calibrate_crystal(struct mt76_dev *dev)
     mt76_write_register(dev, MT_XO_CTRL6 | MT_VEND_TYPE_CFG, MT_XO_CTRL6_C2_CTRL);
     mt76_write_register(dev, MT_CMB_CTRL, 0x0091a7ff);
 
-    printf("MT76: Crystal calibration complete (trim=0x%02x)\n", val);
+    printf("mt76 xtal trim=%02x\n", val);
     return 0;
 }
 
@@ -292,7 +292,7 @@ int mt76_calibrate_radio(struct mt76_dev *dev)
 {
     int err;
 
-    printf("MT76: Calibrating radio\n");
+    printf("mt76 radio cal\n");
 
     // Configure AGC
     mt76_write_register(dev, MT_BBP(AGC, 8), 0x18365efa);
@@ -306,7 +306,7 @@ int mt76_calibrate_radio(struct mt76_dev *dev)
     err = mt76_calibrate(dev, MT_MCU_CAL_TEMP_SENSOR, 0);
     if (err)
     {
-        printf("MT76: Temperature sensor calibration failed\n");
+        printf("mt76 temp cal fail\n");
         return err;
     }
 
@@ -314,7 +314,7 @@ int mt76_calibrate_radio(struct mt76_dev *dev)
     err = mt76_calibrate(dev, MT_MCU_CAL_RXDCOC, 1);
     if (err)
     {
-        printf("MT76: RXDCOC calibration failed\n");
+        printf("mt76 rxdcoc cal fail\n");
         return err;
     }
 
@@ -322,7 +322,7 @@ int mt76_calibrate_radio(struct mt76_dev *dev)
     err = mt76_calibrate(dev, MT_MCU_CAL_RC, 0);
     if (err)
     {
-        printf("MT76: RC calibration failed\n");
+        printf("mt76 rc cal fail\n");
         return err;
     }
 
@@ -330,7 +330,7 @@ int mt76_calibrate_radio(struct mt76_dev *dev)
     mt76_write_register(dev, MT_MAC_SYS_CTRL,
                         MT_MAC_SYS_CTRL_ENABLE_RX | MT_MAC_SYS_CTRL_ENABLE_TX);
 
-    printf("MT76: Radio calibration complete\n");
+    printf("mt76 radio cal done\n");
     return 0;
 }
 
@@ -459,7 +459,7 @@ int mt76_send_pair_response(struct mt76_dev *dev, const uint8_t *addr)
 {
     static uint8_t frame[64];
 
-    printf("MT76: Sending pairing response to controller\n");
+    printf("mt76 send pair resp\n");
     return mt76_send_wlan_frame(dev, frame, mt76_build_pair_response(dev, addr, frame));
 }
 
@@ -481,17 +481,17 @@ int mt76_set_client_key(struct mt76_dev *dev, uint8_t wcid, const uint8_t *key, 
 
     if (key_len != 16)
     { // XONE_MT_WCID_KEY_LEN
-        printf("MT76: Invalid key length %d (expected 16)\n", key_len);
+        printf("mt76 bad key len %d\n", key_len);
         return -1;
     }
 
-    printf("MT76: Setting encryption key for WCID %d\n", wcid);
+    printf("mt76 set key wcid %d\n", wcid);
 
     // Write key to WCID key table
     err = mt76_write_burst(dev, MT_WCID_KEY(wcid), key, key_len);
     if (err)
     {
-        printf("MT76: Failed to write WCID key\n");
+        printf("mt76 wcid key wr fail\n");
         return err;
     }
 
@@ -500,7 +500,7 @@ int mt76_set_client_key(struct mt76_dev *dev, uint8_t wcid, const uint8_t *key, 
     err = mt76_write_burst(dev, MT_WCID_IV(wcid), iv, sizeof(iv));
     if (err)
     {
-        printf("MT76: Failed to write WCID IV\n");
+        printf("mt76 wcid iv wr fail\n");
         return err;
     }
 
@@ -510,11 +510,11 @@ int mt76_set_client_key(struct mt76_dev *dev, uint8_t wcid, const uint8_t *key, 
     err = mt76_write_burst(dev, MT_WCID_ATTR(wcid), (uint8_t *)&attr, sizeof(attr));
     if (err)
     {
-        printf("MT76: Failed to write WCID attributes\n");
+        printf("mt76 wcid attr wr fail\n");
         return err;
     }
 
-    printf("MT76: Encryption enabled for WCID %d\n", wcid);
+    printf("mt76 encrypt on wcid %d\n", wcid);
     return 0;
 }
 
@@ -565,7 +565,7 @@ int mt76_send_client_command(struct mt76_dev *dev, uint8_t wcid, const uint8_t *
         offset += len;
     }
 
-    printf("MT76: Sending client command 0x%02X to WCID %d, total_len=%d\n", cmd, wcid, offset);
+    printf("mt76 client cmd %02X wcid %d len=%d\n", cmd, wcid, offset);
 
     // Send via USB bulk OUT (not MCU command)
     return mt76_send_command(dev, frame, offset, 0);
@@ -635,7 +635,7 @@ int mt76_remove_client(struct mt76_dev *dev, uint8_t wcid)
 {
     int err;
 
-    printf("MT76: Removing client wcid=%d\n", wcid);
+    printf("mt76 rm client wcid %d\n", wcid);
 
     // Send REMOVE_CLIENT command to firmware
     // Data format: [wcid-1, 0x00, 0x00, 0x00]
@@ -643,7 +643,7 @@ int mt76_remove_client(struct mt76_dev *dev, uint8_t wcid)
     err = mt76_send_ms_command(dev, XONE_MT_REMOVE_CLIENT, data, sizeof(data));
     if (err)
     {
-        printf("MT76: Failed to send REMOVE_CLIENT command\n");
+        printf("mt76 REMOVE_CLIENT fail\n");
         return err;
     }
 
@@ -655,32 +655,32 @@ int mt76_remove_client(struct mt76_dev *dev, uint8_t wcid)
     err = mt76_write_burst(dev, MT_WCID_ADDR(wcid), zero_addr, sizeof(zero_addr));
     if (err)
     {
-        printf("MT76: Failed to clear WCID address\n");
+        printf("mt76 wcid addr clr fail\n");
         return err;
     }
 
     err = mt76_write_burst(dev, MT_WCID_IV(wcid), zero_iv, sizeof(zero_iv));
     if (err)
     {
-        printf("MT76: Failed to clear WCID IV\n");
+        printf("mt76 wcid iv clr fail\n");
         return err;
     }
 
     err = mt76_write_burst(dev, MT_WCID_ATTR(wcid), &zero_attr, sizeof(zero_attr));
     if (err)
     {
-        printf("MT76: Failed to clear WCID attributes\n");
+        printf("mt76 wcid attr clr fail\n");
         return err;
     }
 
     err = mt76_write_burst(dev, MT_WCID_KEY(wcid), zero_key, sizeof(zero_key));
     if (err)
     {
-        printf("MT76: Failed to clear WCID key\n");
+        printf("mt76 wcid key clr fail\n");
         return err;
     }
 
-    printf("MT76: Client removed successfully\n");
+    printf("mt76 client removed\n");
     return 0;
 }
 
@@ -689,14 +689,14 @@ int mt76_add_client(struct mt76_dev *dev, uint8_t wcid, const uint8_t *addr)
 {
     int err;
 
-    printf("MT76: Adding client wcid=%d, addr=%02X:%02X:%02X:%02X:%02X:%02X\n",
+    printf("mt76 add client wcid %d %02X:%02X:%02X:%02X:%02X:%02X\n",
            wcid, addr[0], addr[1], addr[2], addr[3], addr[4], addr[5]);
 
     // Write client MAC address to WCID table
     err = mt76_write_burst(dev, MT_WCID_ADDR(wcid), addr, 6);
     if (err)
     {
-        printf("MT76: Failed to write WCID address\n");
+        printf("mt76 wcid addr wr fail\n");
         return err;
     }
 
@@ -706,20 +706,20 @@ int mt76_add_client(struct mt76_dev *dev, uint8_t wcid, const uint8_t *addr)
     err = mt76_send_ms_command(dev, XONE_MT_ADD_CLIENT, data, sizeof(data));
     if (err)
     {
-        printf("MT76: Failed to send ADD_CLIENT command\n");
+        printf("mt76 ADD_CLIENT fail\n");
         return err;
     }
 
     // Send association response frame
-    printf("MT76: Sending association response\n");
+    printf("mt76 send assoc resp\n");
     err = mt76_send_assoc_response(dev, wcid, addr);
     if (err)
     {
-        printf("MT76: Failed to send association response\n");
+        printf("mt76 assoc resp fail\n");
         return err;
     }
 
-    printf("MT76: Client added successfully\n");
+    printf("mt76 client added\n");
     return 0;
 }
 
@@ -729,17 +729,17 @@ int mt76_init_address(struct mt76_dev *dev)
 {
     int err;
 
-    printf("MT76: Initializing MAC address\n");
+    printf("mt76 mac init\n");
 
     // Read MAC address from EFUSE
     err = mt76_read_efuse(dev, MT_EE_MAC_ADDR, dev->mac_address, MT76_MAC_ADDR_LEN);
     if (err)
     {
-        printf("MT76: Failed to read MAC address from EFUSE\n");
+        printf("mt76 efuse mac rd fail\n");
         return err;
     }
 
-    printf("MT76: EFUSE MAC: %02x:%02x:%02x:%02x:%02x:%02x\n",
+    printf("mt76 efuse mac %02x:%02x:%02x:%02x:%02x:%02x\n",
            dev->mac_address[0], dev->mac_address[1], dev->mac_address[2],
            dev->mac_address[3], dev->mac_address[4], dev->mac_address[5]);
 
@@ -750,21 +750,21 @@ int mt76_init_address(struct mt76_dev *dev)
     {
         static const uint8_t windows_fallback[MT76_MAC_ADDR_LEN] = {0x62, 0x45, 0xbd, 0x77, 0x37, 0x81};
         memcpy(dev->mac_address, windows_fallback, MT76_MAC_ADDR_LEN);
-        printf("MT76: Using the Windows fallback MAC\n");
+        printf("mt76 using win fallback mac\n");
     }
 
     // Write MAC address to registers
     err = mt76_write_burst(dev, MT_MAC_ADDR_DW0, dev->mac_address, MT76_MAC_ADDR_LEN);
     if (err)
     {
-        printf("MT76: Failed to write MAC_ADDR\n");
+        printf("mt76 MAC_ADDR wr fail\n");
         return err;
     }
 
     err = mt76_write_burst(dev, MT_MAC_BSSID_DW0, dev->mac_address, MT76_MAC_ADDR_LEN);
     if (err)
     {
-        printf("MT76: Failed to write BSSID\n");
+        printf("mt76 BSSID wr fail\n");
         return err;
     }
 
@@ -778,11 +778,11 @@ int mt76_init_address(struct mt76_dev *dev)
     err = mt76_send_ms_command(dev, XONE_MT_SET_MAC_ADDRESS, dev->mac_address, MT76_MAC_ADDR_LEN);
     if (err)
     {
-        printf("MT76: Failed to send MAC address to firmware\n");
+        printf("mt76 fw mac send fail\n");
         return err;
     }
 
-    printf("MT76: MAC address: %02x:%02x:%02x:%02x:%02x:%02x\n",
+    printf("mt76 mac %02x:%02x:%02x:%02x:%02x:%02x\n",
            dev->mac_address[0], dev->mac_address[1], dev->mac_address[2],
            dev->mac_address[3], dev->mac_address[4], dev->mac_address[5]);
 
@@ -796,13 +796,13 @@ int mt76_init_radio(struct mt76_dev *dev)
     int err;
 
     // The caller waits MT76_BOOT_DELAY_MS after the firmware load, as the chip may reset after IVB load
-    printf("MT76: Starting radio initialization\n");
+    printf("mt76 radio init\n");
 
     // 1. Select function (Q_SELECT = 1)
     err = mt76_select_function(dev, MT_Q_SELECT, 1);
     if (err)
     {
-        printf("MT76: Function select failed\n");
+        printf("mt76 func select fail\n");
         return err;
     }
 
@@ -810,7 +810,7 @@ int mt76_init_radio(struct mt76_dev *dev)
     err = mt76_set_power_mode(dev, MT_RADIO_ON);
     if (err)
     {
-        printf("MT76: Power mode set failed\n");
+        printf("mt76 power mode fail\n");
         return err;
     }
 
@@ -818,7 +818,7 @@ int mt76_init_radio(struct mt76_dev *dev)
     err = mt76_load_cr(dev, MT_RF_BBP_CR);
     if (err)
     {
-        printf("MT76: Load CR failed\n");
+        printf("mt76 load cr fail\n");
         return err;
     }
 
@@ -829,7 +829,7 @@ int mt76_init_radio(struct mt76_dev *dev)
     err = mt76_calibrate_crystal(dev);
     if (err)
     {
-        printf("MT76: Crystal calibration failed\n");
+        printf("mt76 xtal cal fail\n");
         return err;
     }
 
@@ -837,17 +837,17 @@ int mt76_init_radio(struct mt76_dev *dev)
     err = mt76_init_address(dev);
     if (err)
     {
-        printf("MT76: MAC address init failed\n");
+        printf("mt76 mac init fail\n");
         return err;
     }
 
     // 7. Set idle time to prevent disconnections
-    printf("MT76: Setting idle time\n");
+    printf("mt76 set idle time\n");
     uint32_t idle_time = 64;
     err = mt76_send_ms_command(dev, XONE_MT_SET_IDLE_TIME, &idle_time, sizeof(idle_time));
     if (err)
     {
-        printf("MT76: Set idle time failed\n");
+        printf("mt76 idle time fail\n");
         return err;
     }
 
@@ -855,12 +855,12 @@ int mt76_init_radio(struct mt76_dev *dev)
     err = mt76_calibrate_radio(dev);
     if (err)
     {
-        printf("MT76: Radio calibration failed\n");
+        printf("mt76 radio cal fail\n");
         return err;
     }
 
     dev->initialized = true;
-    printf("MT76: Radio initialization complete!\n");
+    printf("mt76 radio init done\n");
 
     return 0;
 }
@@ -888,7 +888,7 @@ int mt76_switch_channel(struct mt76_dev *dev, struct mt76_channel *chan)
     uint8_t data[20] = {0};
     int err;
 
-    printf("MT76: Switching to channel 0x%02X (band=%d, bw=%d, scan=%d)\n",
+    printf("mt76 chan %02X band=%d bw=%d scan=%d\n",
            chan->index, chan->band, chan->bandwidth, chan->scan);
 
     data[0] = chan->index;
@@ -901,7 +901,7 @@ int mt76_switch_channel(struct mt76_dev *dev, struct mt76_channel *chan)
     err = mt76_send_command(dev, data, sizeof(data), MT_CMD_SWITCH_CHANNEL_OP);
     if (err)
     {
-        printf("MT76: Channel switch failed\n");
+        printf("mt76 chan switch fail\n");
         return err;
     }
 
@@ -950,7 +950,7 @@ int mt76_get_channel_power(struct mt76_dev *dev, struct mt76_channel *chan)
 
 void mt76_begin_channels(struct mt76_dev *dev)
 {
-    printf("MT76: Initializing channels\n");
+    printf("mt76 chan init\n");
 
     // Copy default channel configuration
     memcpy(dev->channels, default_channels, sizeof(default_channels));
@@ -974,7 +974,7 @@ int mt76_evaluate_channel(struct mt76_dev *dev, uint8_t index)
         return -1;
     }
 
-    printf("MT76: Channel 0x%02X power: %d\n", chan->index, chan->power);
+    printf("mt76 chan %02X power %d\n", chan->index, chan->power);
     return 0;
 }
 
@@ -993,7 +993,7 @@ int mt76_channels_radio_off(struct mt76_dev *dev)
         }
     }
 
-    printf("MT76: Best channel: 0x%02X (power=%d)\n", best_chan->index, best_power);
+    printf("mt76 best chan %02X power %d\n", best_chan->index, best_power);
 
     // Switch to best channel with scanning enabled
     best_chan->scan = true;
@@ -1009,7 +1009,7 @@ int mt76_channels_radio_off(struct mt76_dev *dev)
     err = mt76_set_power_mode(dev, MT_RADIO_OFF);
     if (err)
     {
-        printf("MT76: Radio off failed\n");
+        printf("mt76 radio off fail\n");
     }
     return err;
 }
@@ -1019,7 +1019,7 @@ int mt76_channels_radio_on(struct mt76_dev *dev)
     int err = mt76_set_power_mode(dev, MT_RADIO_ON);
     if (err)
     {
-        printf("MT76: Radio on failed\n");
+        printf("mt76 radio on fail\n");
         return err;
     }
 
@@ -1027,18 +1027,18 @@ int mt76_channels_radio_on(struct mt76_dev *dev)
     err = mt76_switch_channel(dev, dev->current_channel);
     if (err)
     {
-        printf("MT76: Final channel switch failed\n");
+        printf("mt76 final chan switch fail\n");
         return err;
     }
 
     err = mt76_set_channel_candidates(dev);
     if (err)
     {
-        printf("MT76: Set channel candidates failed\n");
+        printf("mt76 chan candidates fail\n");
         return err;
     }
 
-    printf("MT76: Channel initialization complete\n");
+    printf("mt76 chan init done\n");
     return 0;
 }
 
@@ -1048,7 +1048,7 @@ int mt76_set_channel_candidates(struct mt76_dev *dev)
     int count = 0;
     uint8_t best_chan = dev->current_channel ? dev->current_channel->index : 0x01;
 
-    printf("MT76: Setting channel candidates\n");
+    printf("mt76 set chan candidates\n");
 
     // Data format from xone: [1, best_chan, num_other_channels, channel_list...]
     data[count++] = 1;                     // Constant
@@ -1157,7 +1157,7 @@ int mt76_write_beacon(struct mt76_dev *dev, bool pair)
     memcpy(beacon_data + offset, ms_ie, sizeof(ms_ie));
     offset += sizeof(ms_ie);
 
-    printf("MT76: Writing beacon (%d bytes, pair=%d)\n", offset, pair);
+    printf("mt76 beacon %d bytes pair=%d\n", offset, pair);
 
     // Write beacon to MT_BEACON_BASE
     return mt76_write_burst(dev, MT_BEACON_BASE, beacon_data, offset);
@@ -1169,7 +1169,7 @@ int mt76_set_pairing(struct mt76_dev *dev, bool enable)
 {
     int err;
 
-    printf("MT76: %s pairing mode\n", enable ? "Enabling" : "Disabling");
+    printf("mt76 %s pairing\n", enable ? "Enabling" : "Disabling");
 
     // Promiscuous RX while pairing (matches xone)
     mt76_write_register(dev, MT_RX_FILTR_CFG, enable ? 0x014f13 : 0x017f17);
@@ -1178,14 +1178,14 @@ int mt76_set_pairing(struct mt76_dev *dev, bool enable)
     err = mt76_write_beacon(dev, enable);
     if (err)
     {
-        printf("MT76: Beacon write failed\n");
+        printf("mt76 beacon wr fail\n");
         return err;
     }
 
     if (dev->current_channel)
     {
         dev->current_channel->scan = enable;
-        printf("MT76: Scan mode %s on channel 0x%02X\n",
+        printf("mt76 scan %s chan %02X\n",
                enable ? "enabled" : "disabled", dev->current_channel->index);
     }
 
@@ -1193,7 +1193,7 @@ int mt76_set_pairing(struct mt76_dev *dev, bool enable)
 
     // Enable beacon transmission timer
     // TSF timer, TBTT timer, AP mode, beacon TX, interval = 0x0640 (100ms)
-    printf("MT76: Enabling beacon timer\n");
+    printf("mt76 beacon timer on\n");
     mt76_write_register(dev, MT_BEACON_TIME_CFG,
                         MT_BEACON_TIME_CFG_BEACON_TX |
                             MT_BEACON_TIME_CFG_TBTT_EN |
@@ -1201,7 +1201,7 @@ int mt76_set_pairing(struct mt76_dev *dev, bool enable)
                             MT_BEACON_TIME_CFG_TIMER_EN |
                             FIELD_PREP(MT_BEACON_TIME_CFG_INTVAL, 0x0640));
 
-    printf("MT76: Pairing mode %s\n", enable ? "enabled" : "disabled");
+    printf("mt76 pairing %s\n", enable ? "enabled" : "disabled");
     return 0;
 }
 
@@ -1228,7 +1228,7 @@ void mt76_scan_channels(struct mt76_dev *dev)
     struct mt76_channel *chan = &dev->channels[current_channel_idx];
     chan->scan = true;
 
-    printf("MT76: Scanning channel 0x%02X (%d/%d)\n",
+    printf("mt76 scan chan %02X (%d/%d)\n",
            chan->index, current_channel_idx + 1, MT76_NUM_CHANNELS);
 
     mt76_switch_channel(dev, chan);

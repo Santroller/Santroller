@@ -47,7 +47,7 @@ void SNESEmulationDevice::update(bool full_poll, bool send_events)
     if (comm != m_last_communicating)
     {
         m_last_communicating = comm;
-        printf("SNES emulation communication state changed: %d\r\n", comm);
+        printf("snes emu comm=%d\r\n", comm);
         reload();
     }
 }

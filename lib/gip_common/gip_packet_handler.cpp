@@ -243,7 +243,7 @@ const gip_device_type_mapping_t *gip_detect_device_type(
         {
             if (strncmp((char *)data, mappings[i].name, str_len) == 0)
             {
-                printf("GIP: Detected device type: %s (subtype %d)\r\n",
+                printf("gip type %s sub %d\r\n",
                        mappings[i].name, mappings[i].subtype);
                 return &mappings[i];
             }

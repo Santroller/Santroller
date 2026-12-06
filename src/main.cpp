@@ -289,7 +289,7 @@ void hid_task(void)
         // The tool went away partway through writing a config (closed, crashed, unplugged from the PC)
         if (config_mgr.working_stalled(now, CONFIG_WRITE_STALL_MS))
         {
-            printf("config write stalled, abandoning it\r\n");
+            printf("cfg write stalled, abandoned\r\n");
             abort_config_write();
             return;
         }
@@ -301,7 +301,7 @@ void hid_task(void)
     flush_pending_aux();
     if (config_mgr.take_device_stack_restart())
     {
-        printf("restarting device stack\r\n");
+        printf("restart dev stack\r\n");
         reinitialize_device_stack();
         return;
     }
@@ -469,7 +469,7 @@ int main()
     }
     if (is_secondary_pico_mode())
     {
-        printf("Entering secondary pico coprocessor mode\r\n");
+        printf("secondary pico mode\r\n");
         secondary_pico_coprocessor_loop();
     }
     printf("init1 %d\r\n", ConfigManager::instance().get_current_mode());

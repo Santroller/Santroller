@@ -219,7 +219,7 @@ void HIDConfigDevice::process(bool full_poll, bool send_events)
                         if (now - m_detect_changed_at[i] >= DETECT_BOUNCE_MS && ++m_detect_transitions[i] > DETECT_NOISY_TRANSITIONS)
                         {
                             // Keeps flicking without being held (a misfiring tilt switch, say), so it would win every detect
-                            printf("ignoring noisy pin: %d\r\n", i);
+                            printf("noisy pin %d\r\n", i);
                             m_detect_noisy |= bit;
                         }
                         m_detect_changed |= bit;
@@ -229,7 +229,7 @@ void HIDConfigDevice::process(bool full_poll, bool send_events)
                     // Only take a pin once it has been held, so brief misfires don't get picked up
                     if (now - m_detect_changed_at[i] >= DETECT_HOLD_MS)
                     {
-                        printf("detected digital: %d %d %d\r\n", i, gpio_get(i), last_digital_vals[i]);
+                        printf("det digital %d %d %d\r\n", i, gpio_get(i), last_digital_vals[i]);
                         detect_done = 0;
                         proto_Event evt;
                         evt.which_event = proto_Event_pin_tag;
@@ -249,7 +249,7 @@ void HIDConfigDevice::process(bool full_poll, bool send_events)
                         if (abs(last_adc_vals[i] - adc_read()) > 100)
                         {
                             // found!
-                            printf("detected adc: %d %d %d\r\n", last_adc_vals[i], adc_read(), i + adc_base_pin());
+                            printf("det adc %d %d %d\r\n", last_adc_vals[i], adc_read(), i + adc_base_pin());
                             detect_done = 0;
                             proto_Event evt;
                             evt.which_event = proto_Event_pin_tag;
@@ -318,7 +318,7 @@ void HIDConfigDevice::process(bool full_poll, bool send_events)
             evt.which_event = proto_Event_inputDetection_tag;
             if (m_input_detector.poll(selected.second, evt.event.inputDetection))
             {
-                printf("detected input: %d %ld\r\n", evt.event.inputDetection.axis, evt.event.inputDetection.value);
+                printf("det input %d %ld\r\n", evt.event.inputDetection.axis, evt.event.inputDetection.value);
                 send_event(evt, true);
             }
         }
@@ -530,7 +530,7 @@ void HIDConfigDevice::handle_command(proto_Command command)
     switch (command.which_command)
     {
     case proto_Command_setProfile_tag: {
-        printf("Set id %lu: %d, instance: %d\r\n", static_cast<unsigned long>(millis()), command.command.setProfile.profileId, command.command.setProfile.instanceId);
+        printf("set id %lu p=%d inst=%d\r\n", static_cast<unsigned long>(millis()), command.command.setProfile.profileId, command.command.setProfile.instanceId);
         profile_selected = true;
         profile_changed = true;
         selected_profile = command.command.setProfile.profileId;
@@ -542,7 +542,7 @@ void HIDConfigDevice::handle_command(proto_Command command)
         return;
     }
     case proto_Command_save_tag: {
-        printf("Save command received\r\n");
+        printf("save cmd\r\n");
         save_config();
         return;
     }
@@ -636,14 +636,14 @@ void HIDConfigDevice::handle_command(proto_Command command)
     }
     case proto_Command_detectInput_tag: {
         // only detect for 10 seconds, like pins
-        printf("detect input: %d %ld\r\n", command.command.detectInput.kind, command.command.detectInput.deviceid);
+        printf("detect input %d %ld\r\n", command.command.detectInput.kind, command.command.detectInput.deviceid);
         m_input_detector.begin(command.command.detectInput, millis() + 10000);
         break;
     }
     case proto_Command_detectPin_tag: {
         // only detect for 10 seconds
 
-        printf("detect: %d\r\n", command.command.detectPin.detectType);
+        printf("detect pin %d\r\n", command.command.detectPin.detectType);
         detect_done = millis() + 10000;
         m_valid_pins = 0;
         m_detect_changed = 0;
@@ -809,7 +809,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
         report_id != ReportId::ReportIdKeepalive &&
         report_id != ReportId::ReportIdBootloader)
     {
-        printf("report 0x%02x refused during fw update\r\n", report_id);
+        printf("report %02x refused in fw update\r\n", report_id);
         return false;
     }
     if (report_type == HID_REPORT_TYPE_FEATURE ||
@@ -830,7 +830,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
             tool_seen = true;
             if (!config_mgr.is_updating_firmware())
             {
-                printf("fw update data before metadata\r\n");
+                printf("fw update data before meta\r\n");
                 return false;
             }
             if (update_state.firmwareSize <= 0 ||
@@ -854,7 +854,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
             uint32_t uploaded_before = firmware_offset + chunk_offset;
             if (uploaded_before >= firmware_size)
             {
-                printf("fw update received data past end\r\n");
+                printf("fw update data past end\r\n");
                 finish_firmware_update();
                 return false;
             }
@@ -884,7 +884,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
                         uint32_t len = std::min<uint32_t>(256, send_len - i);
                         if (!m_target_secondary_pico->send_ota_chunk(firmware_offset + i, fw_update_tmp + i, len))
                         {
-                            printf("failed to send secondary fw update chunk\r\n");
+                            printf("2nd fw chunk send fail\r\n");
                             finish_firmware_update();
                             return false;
                         }
@@ -895,7 +895,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
                         finish_firmware_update();
                         if (!finished)
                         {
-                            printf("failed to finish secondary fw update\r\n");
+                            printf("2nd fw finish fail\r\n");
                             return false;
                         }
                     }
@@ -916,7 +916,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
                     if (ok && uploaded >= firmware_size)
                     {
                         ok = radio_fw_write_finish();
-                        printf(ok ? "radio fw update done\r\n" : "radio fw update failed its checks\r\n");
+                        printf(ok ? "radio fw update done\r\n" : "radio fw update check fail\r\n");
                         m_radio_update = false;
                         finish_firmware_update();
                         // Nothing reboots, the configurator reads radioFirmwareVersion back to check it
@@ -924,7 +924,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
                     }
                     if (!ok)
                     {
-                        printf("failed to write radio fw at 0x%lx\r\n", (unsigned long)firmware_offset);
+                        printf("radio fw write fail at %lx\r\n", (unsigned long)firmware_offset);
                         finish_firmware_update();
                         return false;
                     }
@@ -945,14 +945,14 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
                         write_size);
                     if (write_failed)
                     {
-                        printf("failed to write update! %02x\r\n", firmware_offset);
+                        printf("fw write fail %02x\r\n", firmware_offset);
                     }
                     if (!write_failed && uploaded >= firmware_size)
                     {
-                        printf("fw uploaded! checking\r\n");
+                        printf("fw uploaded, checking\r\n");
                         if (pfb_firmware_sha256_check(firmware_size))
                         {
-                            printf("sha failed!\r\n");
+                            printf("sha fail\r\n");
                         }
                         else
                         {
@@ -979,21 +979,21 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
         case ReportId::ReportIdUpdateFirmware: {
             if (config_mgr.is_working() || config_mgr.is_reloading())
             {
-                printf("fw update refused during config write or reload\r\n");
+                printf("fw update refused: cfg write/reload\r\n");
                 return false;
             }
             // An update written with this firmware's layout would be swapped in by the bootloader from where its
             // own layout puts the download slot. Only a UF2 (bootloader included) can update it safely
             if (!pfb_bootloader_layout_matches())
             {
-                printf("Bootloader layout doesn't match, refusing an OTA update\r\n");
+                printf("OTA refused: bootloader layout mismatch\r\n");
                 finish_firmware_update();
                 return false;
             }
             proto_FirmwareUpdate decoded;
             if (!decode_firmware_update(buffer, bufsize, &decoded))
             {
-                printf("Didn't decode fw update?\r\n");
+                printf("fw update decode fail\r\n");
                 finish_firmware_update();
                 return false;
             }
@@ -1012,19 +1012,19 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
             if (config_mgr.is_updating_firmware() && !m_target_secondary_pico && decoded.offset > 0 &&
                 !(decoded.has_deviceId && decoded.deviceId > 0) && decoded.offset != update_state.offset)
             {
-                printf("fw update at 0x%lx, expected 0x%lx\r\n", (unsigned long)decoded.offset, (unsigned long)update_state.offset);
+                printf("fw update at %lx, expected %lx\r\n", (unsigned long)decoded.offset, (unsigned long)update_state.offset);
                 return false;
             }
             bool radio = decoded.has_radioFirmware && decoded.radioFirmware;
             if (radio && decoded.has_deviceId && decoded.deviceId > 0)
             {
-                printf("radio fw updates can't go to another device\r\n");
+                printf("radio fw update: not for other dev\r\n");
                 finish_firmware_update();
                 return false;
             }
             if (decoded.offset > 0 && radio != m_radio_update)
             {
-                printf("fw update switched between app and radio fw\r\n");
+                printf("fw update switched app/radio\r\n");
                 finish_firmware_update();
                 return false;
             }
@@ -1049,7 +1049,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
                 {
                     if (!m_target_secondary_pico->send_ota_begin(update_state.firmwareSize))
                     {
-                        printf("failed to begin secondary fw update\r\n");
+                        printf("2nd fw begin fail\r\n");
                         finish_firmware_update();
                         return false;
                     }
@@ -1059,7 +1059,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
 #if defined(ENABLE_XBOX_WIRELESS) && ENABLE_XBOX_WIRELESS
                     if (mt76_firmware_stream_active())
                     {
-                        printf("radio fw update refused while the xbox adapter loads its firmware\r\n");
+                        printf("radio fw update refused: xbox adapter loading fw\r\n");
                         finish_firmware_update();
                         return false;
                     }
@@ -1077,7 +1077,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
                     // The download slot is past the end of the chip, so it would wrap around onto the firmware
                     if (flash_chip_smaller_than_layout())
                     {
-                        printf("flash chip is %lu bytes, too small for an OTA update\r\n", (unsigned long)flash_chip_size());
+                        printf("flash %lu B too small for OTA\r\n", (unsigned long)flash_chip_size());
                         finish_firmware_update();
                         return false;
                     }
@@ -1086,7 +1086,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
                     flash_write_end();
                     if (result)
                     {
-                        printf("failed to initialize fw update slot\r\n");
+                        printf("fw update slot init fail\r\n");
                         finish_firmware_update();
                         return false;
                     }
@@ -1128,7 +1128,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
             pb_istream_t inputStream = pb_istream_from_buffer(buffer, bufsize);
             if (!pb_decode_delimited(&inputStream, proto_Command_fields, &cmd))
             {
-                printf("Didn't decode cmd?\r\n");
+                printf("cmd decode fail\r\n");
                 break;
             }
             handle_command(cmd);
@@ -1159,7 +1159,7 @@ void HIDConfigDevice::finish_firmware_update()
     {
         // The update didn't happen, so bring the devices back
         m_torn_down = false;
-        printf("fw update abandoned, loading the config again\r\n");
+        printf("fw update abandoned, reload cfg\r\n");
         reload();
     }
 }
@@ -1176,7 +1176,7 @@ void HIDConfigDevice::tear_down_for_firmware_update()
         return;
     }
     bool over_bluetooth = instance->m_transport == ConfigTransport::Bluetooth;
-    printf("fw update started, ending devices (over bluetooth: %d)\r\n", over_bluetooth);
+    printf("fw update start, ending devs bt=%d\r\n", over_bluetooth);
     instance->m_torn_down = true;
     DeviceManager::instance().end_devices_for_firmware_update(over_bluetooth);
     // Ending them can take a while (a USB host shutting down), which shouldn't count as the upload stalling
@@ -1187,7 +1187,7 @@ void HIDConfigDevice::check_firmware_update_timeout()
 {
     if (instance && ConfigManager::instance().firmware_update_stalled(millis(), firmware_update_stall_ms))
     {
-        printf("fw update stalled, abandoning it\r\n");
+        printf("fw update stalled, abandoned\r\n");
         instance->finish_firmware_update();
     }
 }

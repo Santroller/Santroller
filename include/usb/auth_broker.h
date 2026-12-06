@@ -3,6 +3,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <vector>
 #include "config/config.hpp"
 #include "usb/ps4_auth_arbiter.hpp"
 
@@ -123,7 +124,48 @@ public:
     // From the main loop
     void task();
 
+    /**
+     * Xbox One signers: every device that could answer the console's auth registers, and the best one
+     * is the handler (see forward_auth). A dedicated signer beats a controller someone is playing on,
+     * and when the handler goes away the next best takes over, so the order things are plugged in
+     * doesn't matter. Higher priority wins, then whichever registered first. A better signer only
+     * takes over while no auth exchange is running, swapping partway through would break it.
+     */
+    // Called with the signer's owner, so it can look at how that's being used now
+    using SignerPriority = uint8_t (*)(const void *owner);
+    static constexpr uint8_t SIGNER_PLAYING = 0;   // a controller a profile is playing on
+    static constexpr uint8_t SIGNER_IDLE = 1;      // a controller nothing claimed, or one we can't tell
+    static constexpr uint8_t SIGNER_HELD = 2;      // a controller an auth-only profile claimed
+    static constexpr uint8_t SIGNER_DEDICATED = 3; // hardware that only signs (the I2C auth chip)
+    // No auth packet for this long and an exchange in progress has been given up on
+    static constexpr uint32_t SIGNER_SWAP_IDLE_MS = 5000;
+    void add_signer(ConsoleMode mode, const void *owner, AuthHandler handler, SignerPriority priority);
+    void remove_signer(ConsoleMode mode, const void *owner);
+    // Whether owner is the signer the console's auth goes to
+    bool is_active_signer(ConsoleMode mode, const void *owner) const;
+    // Changes whenever the handler does, so the console's device can tell a new signer from the old one
+    uint32_t handler_generation(ConsoleMode mode) const;
+
 private:
+    struct Signer
+    {
+        ConsoleMode mode;
+        const void *owner;
+        AuthHandler handler;
+        SignerPriority priority;
+    };
+    static constexpr size_t MODES = _ConsoleMode_ARRAYSIZE;
+    void select_signer(ConsoleMode mode, bool allow_replace);
+    void set_handler(ConsoleMode mode, AuthHandler handler);
+    void clear_handler(ConsoleMode mode);
+    // In the order they registered
+    std::vector<Signer> signers;
+    const void *active_signers[MODES] = {};
+    uint32_t handler_generations[MODES] = {};
+    uint32_t last_auth_ms[MODES] = {};
+    // Whether last_auth_ms has been set, a console has sent auth since the handler list was cleared
+    bool auth_seen[MODES] = {};
+    uint32_t last_signer_check_ms = 0;
     std::map<ConsoleMode, bool> auth_completed;
     std::map<ConsoleMode, bool> console_authenticated;
     std::map<ConsoleMode, AuthHandler> handlers;

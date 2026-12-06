@@ -22,7 +22,7 @@ static void emit_event(const uint8_t *event, uint16_t len)
 void usb_dongle_attached()
 {
     BtStackLock lock;
-    printf("BT dongle: bluetooth adapter connected\r\n");
+    printf("bt dongle conn\r\n");
     // HCI may have been waiting to send the reset, let it know it can now
     static const uint8_t packet_sent[] = {HCI_EVENT_TRANSPORT_PACKET_SENT, 0};
     emit_event(packet_sent, sizeof(packet_sent));
@@ -31,14 +31,14 @@ void usb_dongle_attached()
 void usb_dongle_detached()
 {
     BtStackLock lock;
-    printf("BT dongle: bluetooth adapter disconnected\r\n");
+    printf("bt dongle disc\r\n");
     // restart HCI, so it drops every connection and then waits for the next adapter
     s_restart = true;
 }
 
 void usb_dongle_hardware_error(uint8_t error)
 {
-    printf("BT dongle: adapter reported a hardware error 0x%02x, restarting bluetooth\r\n", error);
+    printf("bt dongle hw err %02x, restart\r\n", error);
     s_restart = true;
 }
 

@@ -22,7 +22,7 @@ void XboxOneAuthDevice::end(bool full)
 {
     if (m_registered)
     {
-        auth_broker.unregister_handler(ModeXboxOne);
+        auth_broker.remove_signer(ModeXboxOne, this);
         m_registered = false;
     }
     m_chip.end();
@@ -48,10 +48,12 @@ void XboxOneAuthDevice::update(bool full_poll, bool send_events)
         proto_Event event = {which_event : proto_Event_device_tag, event : {device : {m_id, m_lastConnected}}};
         HIDConfigDevice::send_event(event, true);
     }
-    // Only claim auth once the chip has answered, and never take over from another provider
-    if (m_chip.is_ready() && !m_registered && !auth_broker.has_handler(ModeXboxOne))
+    // Only a signer once the chip has answered. It does nothing else, so it takes over from any controller
+    if (m_chip.is_ready() && !m_registered)
     {
-        auth_broker.register_handler(ModeXboxOne, [this](XGIPProtocol *packet) { handle_auth(packet); });
+        auth_broker.add_signer(
+            ModeXboxOne, this, [this](XGIPProtocol *packet) { handle_auth(packet); },
+            [](const void *) { return AuthBroker::SIGNER_DEDICATED; });
         m_registered = true;
     }
     if (m_chip.has_response())

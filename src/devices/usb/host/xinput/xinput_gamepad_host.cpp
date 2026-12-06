@@ -157,7 +157,7 @@ bool XInputGamepadHost::set_config()
     }
     if (m_subtype == GuitarHeroGuitar)
     {
-        printf("XInput GH guitar: wt=%u caps lx=%04x rx=%04x vid=%04x pid=%04x\r\n",
+        printf("xinput gh wt=%u lx=%04x rx=%04x vid=%04x pid=%04x\r\n",
                m_wt, caps.leftThumbX, caps.rightThumbX, m_vid, m_pid);
     }
     // request vibration caps since some devices expect it
@@ -199,7 +199,7 @@ void XInputGamepadHost::update(bool full_poll, bool send_events)
                 m_player_led_dirty = true;
             else
                 m_rumble_dirty = true;
-            printf("XInput output failed: dev=%u ep=%u result=%u\r\n",
+            printf("xinput out fail dev=%u ep=%u res=%u\r\n",
                    m_dev_addr, m_ep_out, unsigned(m_out_result));
         }
         m_pending_player_led = false;
@@ -218,7 +218,7 @@ void XInputGamepadHost::update(bool full_poll, bool send_events)
     if (!submitted)
     {
         if (!m_out_submit_failed)
-            printf("XInput output submission failed: dev=%u ep=%u\r\n",
+            printf("xinput out submit fail dev=%u ep=%u\r\n",
                    m_dev_addr, m_ep_out);
         m_out_submit_failed = true;
         return;

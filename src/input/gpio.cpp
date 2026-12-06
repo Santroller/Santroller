@@ -47,7 +47,7 @@ void GPIOInput::setup()
         m_floating = m_input.ignoreWhenFloating && adc_pin_floating(m_pin);
         if (m_floating)
         {
-            printf("gpio %d is floating, ignoring it\r\n", m_pin);
+            printf("gpio %d floating, ignored\r\n", m_pin);
         }
     }
     else

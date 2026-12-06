@@ -1,6 +1,7 @@
 #include "devices/usb/host/xbox_wireless_controller.h"
 #include "devices/usb/host/xbox_wireless_host.h"
 #include "usb/auth_broker.h"
+#include "managers/profile_manager.hpp"
 #include "class/hid/hid.h"
 #include "host/usbh.h"
 #include "host/usbh_pvt.h"
@@ -50,14 +51,14 @@ XboxWirelessController::XboxWirelessController(XboxWirelessHost *adapter, uint8_
     m_controller.gip_device.interface = &wireless_gip_interface;
     m_controller.status = XBOX_CONTROLLER_DISCONNECTED;
 
-    printf("XboxWirelessController: Created virtual interface for controller %d (%p)\r\n", controller_idx, this);
+    printf("xbwc %d created (%p)\r\n", controller_idx, this);
 }
 
 XboxWirelessController::~XboxWirelessController()
 {
     if (m_auth_registered)
     {
-        auth_broker.unregister_handler(ModeXboxOne);
+        auth_broker.remove_signer(ModeXboxOne, this);
         m_auth_registered = false;
     }
     gip_device_cleanup(&m_controller.gip_device);
@@ -67,7 +68,7 @@ void XboxWirelessController::disconnect()
 {
     if (m_auth_registered)
     {
-        auth_broker.unregister_handler(ModeXboxOne);
+        auth_broker.remove_signer(ModeXboxOne, this);
         m_auth_registered = false;
     }
 
@@ -220,14 +221,17 @@ void XboxWirelessController::on_device_descriptor(SubType subtype)
     gip_send_power_on_sequence(&m_controller.gip_device);
     process_delayed_init();
     send_hotplug_event(true);
-    if (!auth_broker.has_handler(ModeXboxOne))
+    if (!m_auth_registered)
     {
-        auth_broker.register_handler(ModeXboxOne, [this](XGIPProtocol *packet) {
-            this->send_report_from_host(packet);
-        });
+        // A signer whatever else is plugged in, the broker picks which one the console's auth goes to
+        auth_broker.add_signer(
+            ModeXboxOne, this, [this](XGIPProtocol *packet) { this->send_report_from_host(packet); },
+            [](const void *owner) {
+                return ProfileManager::instance().xbox_one_signer_priority(static_cast<const XboxWirelessController *>(owner));
+            });
         m_auth_registered = true;
     }
-    printf("Wireless controller %d identified as type %d\n", m_controller_idx, (uint8_t)subtype);
+    printf("xbwc %d type %d\n", m_controller_idx, (uint8_t)subtype);
 }
 
 static void wireless_on_arrival_wrapper(void *context)
@@ -311,14 +315,14 @@ void XboxWirelessController::process_gip_data(const uint8_t *data, uint16_t len)
 {
     if (len < 4)
     {
-        printf("RX GIP to controller %d: len=%d (too short)\n", m_controller_idx, len);
+        printf("xbwc %d rx too short len=%d\n", m_controller_idx, len);
         return;
     }
 
     xbox_controller_t *controller = get_controller_data();
     if (!controller)
     {
-        printf("RX GIP to controller %d: no controller data\n", m_controller_idx);
+        printf("xbwc %d rx no ctrl data\n", m_controller_idx);
         return;
     }
 

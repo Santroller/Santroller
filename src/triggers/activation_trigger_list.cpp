@@ -130,7 +130,7 @@ bool ActivationTriggerList::validate_triggers(bool claim_devices, bool full_poll
     {
         if (!skipped(trigger) && !trigger->validate(true, full_poll, send_events))
         {
-            printf("trigger was not valid, this shouldnt happen!\r\n");
+            printf("invalid trigger\r\n");
             return false;
         }
     }

@@ -45,7 +45,7 @@ void BtSwitchHost::send_init_packets()
     BtStackLock lock;
     uint8_t res = switch_send_subcommand(m_cid, SWITCH_SET_FULL_REPORT_MODE, sizeof(SWITCH_SET_FULL_REPORT_MODE),
                                          m_output.counter);
-    printf("Switch set report mode: cid=0x%04x status=0x%02x t=%lums\r\n", m_cid, res, (unsigned long)millis());
+    printf("sw report mode cid=%04x st=%02x t=%lums\r\n", m_cid, res, (unsigned long)millis());
     if (res == ERROR_CODE_SUCCESS)
     {
         m_mode_sent_at = millis();
@@ -69,7 +69,7 @@ void BtSwitchHost::handle_report(const uint8_t *data, uint16_t len)
     // Subcommand replies carry the ack in byte 13 (high bit set) and the subcommand id in byte 14
     if (!m_is_switch2 && len >= 15 && data[0] == 0x21)
     {
-        printf("Switch subcommand 0x%02x reply, ack=0x%02x\r\n", data[14], data[13]);
+        printf("sw subcmd %02x ack=%02x\r\n", data[14], data[13]);
         if (data[14] == SWITCH_SUBCMD_SET_PLAYER_LIGHTS && (data[13] & 0x80))
         {
             m_player_led_unacked = false;
@@ -98,7 +98,7 @@ void BtSwitchHost::update(bool full_poll, bool send_events)
         // press: in simple mode a Joy-Con only reports when something changes
         if (m_init_packets_sent && now - m_mode_sent_at > SWITCH_MODE_RETRY_MS)
         {
-            printf("Switch: no full reports yet, resending report mode\r\n");
+            printf("sw no full reports, resend mode\r\n");
             m_mode_sent_at = now; // paces the next try even if this send fails
             send_init_packets();
         }
@@ -138,7 +138,7 @@ void BtSwitchHost::update(bool full_poll, bool send_events)
         if (m_player_led_retries < SWITCH_PLAYER_LED_MAX_RETRIES)
         {
             m_player_led_retries++;
-            printf("Switch player lights not acked, resending\r\n");
+            printf("sw player led no ack, resend\r\n");
             m_output.player_dirty = true;
         }
     }

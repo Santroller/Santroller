@@ -40,7 +40,7 @@ void ToggleDevice::toggle()
     m_current_value = !m_current_value;
     proto_Event event = {which_event : proto_Event_toggle_tag, event : {toggle : {m_id, m_current_value}}};
     HIDConfigDevice::send_event(event, true);
-    printf("toggle updated: %d %d\r\n", m_id, m_current_value);
+    printf("toggle %d %d\r\n", m_id, m_current_value);
     update_aux_toggle(m_id, m_current_value);
 }
 

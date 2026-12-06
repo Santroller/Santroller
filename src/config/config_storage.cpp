@@ -248,7 +248,7 @@ void ConfigStorage::save(AuxiliaryWriter writer, void *context)
 {
     if (m_upload_active)
     {
-        printf("cannot save a config upload that is still in progress\r\n");
+        printf("cfg save fail: upload in progress\r\n");
         return;
     }
     m_preserve_flash = false;
@@ -257,7 +257,7 @@ void ConfigStorage::save(AuxiliaryWriter writer, void *context)
         // If aux can't be encoded, still save the valid cached config the user asked to keep.
         if (!update_auxiliary(writer, context, false))
         {
-            printf("couldn't write back the pairings, saving the cached config as is\r\n");
+            printf("pairings write fail, saving cached cfg\r\n");
         }
     }
     EEPROM.commit_now();
@@ -337,7 +337,7 @@ void ConfigStorage::commit_auxiliary() const
     uint8_t *image = static_cast<uint8_t *>(malloc(span));
     if (!image)
     {
-        printf("no memory to save the aux config\r\n");
+        printf("aux cfg save fail: no mem\r\n");
         return;
     }
     const ConfigFooter *old_footer = footer_at(reinterpret_cast<const uint8_t *>(EEPROM_ADDRESS_START) + EEPROM_SIZE_BYTES);

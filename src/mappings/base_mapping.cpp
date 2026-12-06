@@ -337,7 +337,7 @@ void ActionMapping::update_action()
         ConfigManager::instance().request_device_stack_restart();
         break;
     case ActionReloadProfiles:
-        printf("reloading profiles from held buttons\r\n");
+        printf("reload profiles (held btns)\r\n");
         ConfigManager::instance().request_profile_reload(millis());
         break;
     case ActionBootloader:

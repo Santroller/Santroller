@@ -50,7 +50,7 @@ std::shared_ptr<UsbHostInterface> Switch2CommandHost::open(std::shared_ptr<UsbHo
         }
     }
     TU_VERIFY(intf->m_ep_in && intf->m_ep_out, nullptr);
-    printf("switch 2 commands %04x:%04x itf=%d\r\n", vid, pid, itf_desc->bInterfaceNumber);
+    printf("sw2 cmds %04x:%04x itf=%d\r\n", vid, pid, itf_desc->bInterfaceNumber);
     *out_len = drv_len;
     return intf;
 }
@@ -73,7 +73,7 @@ void Switch2CommandHost::send_next()
     memcpy(m_out_buf, command.data, command.len);
     if (!usbh_edpt_xfer(m_dev_addr, m_ep_out, m_out_buf, command.len))
     {
-        printf("switch 2 command %u failed to send\r\n", m_step);
+        printf("sw2 cmd %u send fail\r\n", m_step);
     }
 }
 
@@ -84,7 +84,7 @@ bool Switch2CommandHost::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t
         // then its reply, which ends with a short packet
         if (result != XFER_RESULT_SUCCESS || !usbh_edpt_xfer(m_dev_addr, m_ep_in, m_in_buf, sizeof(m_in_buf)))
         {
-            printf("switch 2 command %u failed: %u\r\n", m_step, unsigned(result));
+            printf("sw2 cmd %u fail %u\r\n", m_step, unsigned(result));
         }
         return true;
     }

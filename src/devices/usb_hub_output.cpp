@@ -78,13 +78,13 @@ void UsbHubOutputDevice::begin()
     if (!wanted())
     {
         // The native port has the console until it's detected as one the hub carries
-        printf("USB hub output idle in mode %d\r\n", ConfigManager::instance().get_requested_mode());
+        printf("hub out idle mode=%d\r\n", ConfigManager::instance().get_requested_mode());
         return;
     }
     // PIO-USB can be a host or the hub output, not both
     if (tuh_inited())
     {
-        printf("USB hub output not started: a USB host is using PIO-USB\r\n");
+        printf("hub out not started: usbh has PIO-USB\r\n");
         return;
     }
     // Like the USB host: PIO-USB's programs fill a whole PIO's instruction memory, so look for a block
@@ -98,7 +98,7 @@ void UsbHubOutputDevice::begin()
     int tx_ch = dma_claim_unused_channel(false);
     if (tx_ch < 0)
     {
-        printf("USB hub output: no free DMA channel\r\n");
+        printf("hub out fail: no DMA ch\r\n");
         return;
     }
     PIO pio = nullptr;
@@ -130,7 +130,7 @@ void UsbHubOutputDevice::begin()
     dma_channel_unclaim(tx_ch);
     if (!pio)
     {
-        printf("USB hub output: no PIO is entirely free\r\n");
+        printf("hub out fail: no free PIO\r\n");
         return;
     }
     pio_sm_unclaim(pio, tx_sm);
@@ -175,7 +175,7 @@ void UsbHubOutputDevice::begin()
             tud_connect();
         }
     }
-    printf("USB hub output on pio%u: %s%s\r\n", pio_get_index(pio), m_started ? "started" : "failed",
+    printf("hub out pio%u %s%s\r\n", pio_get_index(pio), m_started ? "started" : "failed",
            shared ? " (sharing the native port's pins)" : "");
 }
 

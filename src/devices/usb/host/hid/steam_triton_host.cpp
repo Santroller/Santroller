@@ -61,7 +61,7 @@ std::shared_ptr<UsbHostInterface> SteamTritonHost::open(std::shared_ptr<UsbHostD
     }
     if (!intf->m_ep_in)
         return nullptr;
-    printf("steam_triton_open: opened itf %d successfully (ep_in: %02x)\r\n", itf_desc->bInterfaceNumber, intf->m_ep_in);
+    printf("triton open itf %d in=%02x\r\n", itf_desc->bInterfaceNumber, intf->m_ep_in);
     list->host_devices_by_endpoint_in[intf->m_ep_in & (~0x80)] = intf;
     if (intf->m_delayed_init)
         usb_host_add_enumerating_interface(intf);
@@ -101,14 +101,14 @@ void SteamTritonHost::set_connected(bool connected)
     auto itf = host_devices[m_dev_addr]->host_devices_by_itf[m_interface];
     if (connected)
     {
-        printf("Steam Triton controller connected on itf %d\r\n", m_interface);
+        printf("triton conn itf %d\r\n", m_interface);
         usb_host_remove_enumerating_interface(this);
         usb_host_add_assignable_interface(itf);
         m_lizard_dirty = true;
     }
     else
     {
-        printf("Steam Triton controller disconnected on itf %d\r\n", m_interface);
+        printf("triton disconn itf %d\r\n", m_interface);
         m_state = {};
         usb_host_remove_assignable_interface(this);
         usb_host_add_enumerating_interface(itf);

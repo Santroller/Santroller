@@ -33,6 +33,12 @@ public:
     // Tell the config tool about this interface, e.g. when a wireless controller links
     // to or drops from a receiver slot after enumeration
     void send_hotplug_event(bool connected);
+    // Whether the last hotplug event said connected, so it can be said again (eg to a master pico that
+    // reconnected) without announcing interfaces that never were
+    bool announced() const { return m_announced; }
+    // Something the tool shows as a connected controller. Not, say, the security interface of a 360
+    // controller, which is updated with the rest of its device but has nothing to show
+    virtual bool is_controller() const { return true; }
     // Read the product string, then send a hotplug event (straight away if there isn't one)
     void request_name();
     virtual bool tick_digital(proto_Output &type) = 0;
@@ -124,6 +130,7 @@ private:
 
 protected:
     bool m_sent_type = false;
+    bool m_announced = false;
     bool m_has_name = false;
     bool m_delayed_init = false;
     uint16_t m_vid = 0;

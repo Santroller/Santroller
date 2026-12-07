@@ -619,6 +619,10 @@ void SecondaryPicoDevice::decode_events()
         }
         else if (hotplug_device(event, device_id, keep) && owns_sub_device(device_id))
         {
+            if (!keep)
+            {
+                track_sub_hotplug(event);
+            }
             // A device on the secondary pico connecting, or what is plugged into it changing. Passed
             // on to the tool as if it came from a device here
             if (keep)
@@ -631,6 +635,37 @@ void SecondaryPicoDevice::decode_events()
             HIDConfigDevice::send_event(event, true);
         }
         event = proto_Event_init_default;
+    }
+}
+
+// The same controller as in hotplug_device's per-controller events
+static bool same_hotplug(const proto_Event &a, const proto_Event &b)
+{
+    if (a.which_event != b.which_event)
+        return false;
+    if (a.which_event == proto_Event_usb_tag)
+    {
+        return a.event.usb.id == b.event.usb.id && a.event.usb.port == b.event.usb.port &&
+               a.event.usb.interface == b.event.usb.interface;
+    }
+    return a.event.bt.id == b.event.bt.id && a.event.bt.sourceId == b.event.bt.sourceId;
+}
+
+void SecondaryPicoDevice::track_sub_hotplug(const proto_Event &event)
+{
+    for (auto it = m_sub_hotplug.begin(); it != m_sub_hotplug.end(); ++it)
+    {
+        if (same_hotplug(*it, event))
+        {
+            m_sub_hotplug.erase(it);
+            break;
+        }
+    }
+    bool const connected = event.which_event == proto_Event_usb_tag ? event.event.usb.connected : event.event.bt.connected;
+    // A host only has so many, so this can't grow past what's plugged in
+    if (connected && m_sub_hotplug.size() < 16)
+    {
+        m_sub_hotplug.push_back(event);
     }
 }
 
@@ -652,12 +687,25 @@ void SecondaryPicoDevice::send_sub_device_status()
     {
         HIDConfigDevice::send_event(it.second, true);
     }
+    for (const auto &event : m_sub_hotplug)
+    {
+        HIDConfigDevice::send_event(event, true);
+    }
 }
 
 void SecondaryPicoDevice::sub_devices_lost()
 {
     // Whatever was plugged into them is gone with them
     m_sub_device_status.clear();
+    for (auto &event : m_sub_hotplug)
+    {
+        if (event.which_event == proto_Event_usb_tag)
+            event.event.usb.connected = false;
+        else
+            event.event.bt.connected = false;
+        HIDConfigDevice::send_event(event, true);
+    }
+    m_sub_hotplug.clear();
     send_sub_device_status();
 }
 

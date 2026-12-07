@@ -944,6 +944,14 @@ void secondary_pico_coprocessor_loop()
             secondary_pico_handle_config_command(g_pending_config_buf, g_pending_config_len);
             // A new config means the master (re)connected, so it hears about these again
             g_auth_modes_sent = 0xFFFFFFFF;
+            // and what's plugged in here, which is only announced as it connects
+            for (const auto &device : usb_host_assignable_interfaces())
+            {
+                if (device->announced())
+                {
+                    device->send_hotplug_event(true);
+                }
+            }
         }
         if (g_auth_pending)
         {

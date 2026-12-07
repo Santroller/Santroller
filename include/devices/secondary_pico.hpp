@@ -239,6 +239,10 @@ private:
     SecondaryPicoSubDevices m_sub_devices;
     // The latest hotplug event of each kind from each sub-device, by event tag << 16 | device id
     std::unordered_map<uint32_t, proto_Event> m_sub_device_status;
+    // What's connected to its USB host and bluetooth, one entry per controller, sent to the tool again
+    // when it asks for everything, as a host here does
+    std::vector<proto_Event> m_sub_hotplug;
+    void track_sub_hotplug(const proto_Event &event);
     std::unordered_map<uint32_t, bool> m_digital_inputs;
     std::unordered_map<uint32_t, uint16_t> m_analog_inputs;
 

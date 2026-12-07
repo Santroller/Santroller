@@ -867,6 +867,11 @@ void UsbHostInterface::update_pro_instrument_midi()
 
 void UsbHostInterface::send_hotplug_event(bool connected)
 {
+    if (!is_controller())
+    {
+        return;
+    }
+    m_announced = connected;
     proto_Event event = {which_event : proto_Event_usb_tag, event : {usb : {m_id, connected ? m_subtype : SubType_Gamepad, m_dev_addr, m_interface, connected}}};
     event.event.usb.has_sourceId = true;
     event.event.usb.sourceId = source_id();

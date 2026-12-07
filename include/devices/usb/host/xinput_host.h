@@ -153,6 +153,7 @@ public:
     static std::shared_ptr<UsbHostInterface> open(std::shared_ptr<UsbHostDevice> list, tusb_desc_interface_t const *itf_desc, uint16_t max_len, uint16_t *out_len);
     bool tick_digital(proto_Output &type) { return false; }
     uint16_t tick_analog(proto_Output &type) { return 0; }
+    bool is_controller() const override { return false; }
 };
 
 class XInputBigButtonHost : public UsbHostInterface

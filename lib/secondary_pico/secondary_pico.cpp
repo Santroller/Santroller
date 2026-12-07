@@ -104,11 +104,9 @@
 // include/devices/secondary_pico.hpp
 #define SECONDARY_PICO_INPUT_ID_BASE  0x100
 
-static proto_Event g_event_queue[EVENT_QUEUE_MAX];
 static uint8_t g_event_head = 0;
 static uint8_t g_event_tail = 0;
 
-static uint8_t g_ota_buffer[256];
 static uint32_t g_ota_expected_size = 0;
 
 static bool g_is_secondary_pico_mode = false;
@@ -117,18 +115,15 @@ static uint g_slave_sda = 0;
 static uint g_slave_scl = 0;
 static uint g_slave_id_pin = 0;
 
-static uint8_t g_rx_buf[512];
 static size_t g_rx_len = 0;
-static uint8_t g_tx_buf[512];
 static size_t g_tx_len = 0;
 static size_t g_tx_ptr = 0;
 // The command a read is for. The master writes it and then reads with a repeated start, which the
-// SDK reports as the end of the write (I2C_SLAVE_FINISH), so g_rx_buf is already cleared by the time
+// SDK reports as the end of the write (I2C_SLAVE_FINISH), so g_bufs->rx_buf is already cleared by the time
 // the read request comes in
 static uint8_t g_read_cmd = 0;
 static bool g_reading = false;
 
-static uint8_t g_pending_config_buf[512];
 static size_t g_pending_config_len = 0;
 static volatile bool g_config_pending = false;
 
@@ -152,11 +147,9 @@ struct Xb1Message
     uint16_t len;
     uint8_t data[SECONDARY_PICO_XB1_MAX];
 };
-static Xb1Message g_xb1_in;
 static volatile bool g_xb1_in_pending = false;
 // What the controller answered, until the master takes each whole. Filled from the main loop, emptied
 // from the I2C interrupt
-static Xb1Message g_xb1_out[2];
 static volatile uint8_t g_xb1_out_head = 0;
 static volatile uint8_t g_xb1_out_tail = 0;
 static uint8_t g_xb1_next_id = 0;
@@ -164,7 +157,6 @@ static uint16_t g_xb1_read_off = 0;
 
 // The USB host interfaces here, for the master to assign profiles to. Built from the main loop into the
 // buffer the I2C interrupt isn't reading from
-static uint8_t g_usb_list[2][SECONDARY_PICO_USB_LIST_SIZE];
 static volatile uint8_t g_usb_list_cur = 0;
 static uint32_t g_usb_list_built = 0;
 // What the master reads from them. Written from the I2C interrupt, read from the main loop
@@ -178,8 +170,29 @@ struct UsbSubscription
     volatile bool fresh;
     uint16_t last;
 };
-static UsbSubscription g_usb_subs[SECONDARY_PICO_USB_SUBS_MAX];
 static volatile uint8_t g_usb_sub_count = 0;
+// What only secondary mode uses, 10KB of it, so it's allocated by secondary_pico_slave_init (before the I2C
+// handler that fills it is installed) rather than costing every board. Secondary mode lasts until a reboot,
+// so it's never freed
+struct SecondaryBuffers
+{
+    // First, as the I2C handler uses them most and Thumb loads only reach small offsets
+    uint8_t rx_buf[512];
+    uint8_t tx_buf[512];
+    proto_Event event_queue[EVENT_QUEUE_MAX];
+    uint8_t ota_buffer[256];
+    uint8_t pending_config_buf[512];
+    Xb1Message xb1_in;
+    // What the controller answered, until the master takes each whole. Filled from the main loop, emptied
+    // from the I2C interrupt
+    Xb1Message xb1_out[2];
+    // Built from the main loop into the one the I2C interrupt isn't reading from
+    uint8_t usb_list[2][SECONDARY_PICO_USB_LIST_SIZE];
+    // Written from the I2C interrupt, read from the main loop
+    UsbSubscription usb_subs[SECONDARY_PICO_USB_SUBS_MAX];
+    XGIPProtocol xb1_packet;
+};
+static SecondaryBuffers *g_bufs = nullptr;
 static uint32_t g_usb_subs_polled = 0;
 // Rumble and player LEDs from the master, applied from the main loop
 struct UsbOutput
@@ -236,7 +249,7 @@ bool secondary_pico_enqueue_event(const proto_Event *event)
     uint8_t next_head = (g_event_head + 1) % EVENT_QUEUE_MAX;
     if (next_head == g_event_tail)
         return false; // Queue full
-    g_event_queue[g_event_head] = *event;
+    g_bufs->event_queue[g_event_head] = *event;
     g_event_head = next_head;
     return true;
 }
@@ -250,7 +263,7 @@ size_t secondary_pico_handle_get_events(uint8_t *tx_buf, size_t max_len)
     while (g_event_head != g_event_tail)
     {
         // Only take an event off the queue once it's known to fit, the rest go in the next read
-        const proto_Event *event = &g_event_queue[g_event_tail];
+        const proto_Event *event = &g_bufs->event_queue[g_event_tail];
         size_t size = 0;
         if (!pb_get_encoded_size(&size, proto_Event_fields, event))
             break;
@@ -280,10 +293,10 @@ void secondary_pico_handle_ota_command(const uint8_t *rx_buf, size_t rx_len)
         uint32_t offset = 0;
         memcpy(&offset, &rx_buf[1], 4);
         size_t chunk_len = rx_len - 5;
-        if (chunk_len <= sizeof(g_ota_buffer))
+        if (chunk_len <= sizeof(g_bufs->ota_buffer))
         {
-            memcpy(g_ota_buffer, &rx_buf[5], chunk_len);
-            pfb_write_to_flash_aligned_256_bytes(g_ota_buffer, offset, chunk_len);
+            memcpy(g_bufs->ota_buffer, &rx_buf[5], chunk_len);
+            pfb_write_to_flash_aligned_256_bytes(g_bufs->ota_buffer, offset, chunk_len);
         }
     }
     else if (cmd == SLAVE_CMD_OTA_FINISH && rx_len >= 5)
@@ -434,9 +447,9 @@ static void secondary_pico_handle_config_command(const uint8_t *rx_buf, size_t r
 static inline void __not_in_flash_func(secondary_slave_receive)(i2c_inst_t *i2c)
 {
     uint8_t const byte = i2c_read_byte_raw(i2c);
-    if (g_rx_len < sizeof(g_rx_buf))
+    if (g_rx_len < sizeof(g_bufs->rx_buf))
     {
-        g_rx_buf[g_rx_len++] = byte;
+        g_bufs->rx_buf[g_rx_len++] = byte;
     }
 }
 
@@ -446,7 +459,7 @@ static void secondary_pico_xb1_read_request(const uint8_t *buf, size_t len)
     if (len < 4)
         return;
     uint8_t const tail = g_xb1_out_tail;
-    if (tail != g_xb1_out_head && buf[1] == g_xb1_out[tail].id)
+    if (tail != g_xb1_out_head && buf[1] == g_bufs->xb1_out[tail].id)
     {
         g_xb1_out_tail = tail ^ 1;
     }
@@ -464,14 +477,14 @@ static void secondary_pico_xb1_piece(const uint8_t *buf, size_t len)
     // Each message starts again from offset 0, and anything out of order waits for that
     if (off == 0)
     {
-        memcpy(&g_xb1_in.header, buf + 1, sizeof(GipHeader_t));
-        g_xb1_in.len = 0;
+        memcpy(&g_bufs->xb1_in.header, buf + 1, sizeof(GipHeader_t));
+        g_bufs->xb1_in.len = 0;
     }
-    if (off != g_xb1_in.len || total > SECONDARY_PICO_XB1_MAX || off + piece > total)
+    if (off != g_bufs->xb1_in.len || total > SECONDARY_PICO_XB1_MAX || off + piece > total)
         return;
-    memcpy(g_xb1_in.data + off, buf + SECONDARY_PICO_XB1_TO_HEADER, piece);
-    g_xb1_in.len = off + piece;
-    if (g_xb1_in.len == total)
+    memcpy(g_bufs->xb1_in.data + off, buf + SECONDARY_PICO_XB1_TO_HEADER, piece);
+    g_bufs->xb1_in.len = off + piece;
+    if (g_bufs->xb1_in.len == total)
     {
         g_xb1_in_pending = true;
     }
@@ -495,7 +508,7 @@ static void secondary_pico_usb_subscribe(const uint8_t *buf, size_t len)
     const uint8_t *entry = buf + 3;
     for (uint8_t i = first; i < first + count; i++, entry += SECONDARY_PICO_USB_SUB_ENTRY)
     {
-        UsbSubscription &sub = g_usb_subs[i];
+        UsbSubscription &sub = g_bufs->usb_subs[i];
         sub.dev_addr = entry[0];
         sub.interface = entry[1];
         sub.kind_tag = entry[2];
@@ -536,6 +549,7 @@ static void secondary_pico_usb_output(const uint8_t *buf, size_t len)
 
 static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
 {
+    SecondaryBuffers &bufs = *g_bufs;
     switch (event)
     {
     case I2C_SLAVE_RECEIVE:
@@ -551,11 +565,11 @@ static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
         {
             g_reading = true;
             // in case the write and the read did come in as one transfer
-            uint8_t cmd = g_rx_len > 0 ? g_rx_buf[0] : g_read_cmd;
+            uint8_t cmd = g_rx_len > 0 ? bufs.rx_buf[0] : g_read_cmd;
             g_tx_len = 0;
             if (cmd == SLAVE_CMD_GET_EVENTS)
             {
-                g_tx_len = secondary_pico_handle_get_events(g_tx_buf, sizeof(g_tx_buf));
+                g_tx_len = secondary_pico_handle_get_events(bufs.tx_buf, sizeof(bufs.tx_buf));
             }
             else if (cmd == SLAVE_CMD_AUTH_RESULT)
             {
@@ -566,21 +580,21 @@ static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
                 {
                     g_tx_len += g_auth_result[2];
                 }
-                memcpy(g_tx_buf, g_auth_result, g_tx_len);
-                g_tx_buf[1] = state;
+                memcpy(bufs.tx_buf, g_auth_result, g_tx_len);
+                bufs.tx_buf[1] = state;
             }
             else if (cmd == SLAVE_CMD_XB1_AUTH_FROM)
             {
                 if (g_rx_len > 0)
                 {
-                    secondary_pico_xb1_read_request(g_rx_buf, g_rx_len);
+                    secondary_pico_xb1_read_request(bufs.rx_buf, g_rx_len);
                 }
-                g_tx_buf[0] = 0;
+                bufs.tx_buf[0] = 0;
                 g_tx_len = 1;
                 uint8_t const tail = g_xb1_out_tail;
                 if (tail != g_xb1_out_head)
                 {
-                    Xb1Message const &msg = g_xb1_out[tail];
+                    Xb1Message const &msg = bufs.xb1_out[tail];
                     uint16_t piece = 0;
                     if (g_xb1_read_off < msg.len)
                     {
@@ -588,16 +602,16 @@ static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
                         if (piece > SECONDARY_PICO_XB1_PIECE)
                             piece = SECONDARY_PICO_XB1_PIECE;
                     }
-                    g_tx_buf[0] = msg.id;
-                    memcpy(g_tx_buf + 1, &msg.header, sizeof(GipHeader_t));
-                    memcpy(g_tx_buf + 5, &msg.len, 2);
-                    memcpy(g_tx_buf + SECONDARY_PICO_XB1_FROM_HEADER, msg.data + g_xb1_read_off, piece);
+                    bufs.tx_buf[0] = msg.id;
+                    memcpy(bufs.tx_buf + 1, &msg.header, sizeof(GipHeader_t));
+                    memcpy(bufs.tx_buf + 5, &msg.len, 2);
+                    memcpy(bufs.tx_buf + SECONDARY_PICO_XB1_FROM_HEADER, msg.data + g_xb1_read_off, piece);
                     g_tx_len = SECONDARY_PICO_XB1_FROM_HEADER + piece;
                 }
             }
             else if (cmd == SLAVE_CMD_USB_LIST)
             {
-                memcpy(g_tx_buf, g_usb_list[g_usb_list_cur], SECONDARY_PICO_USB_LIST_SIZE);
+                memcpy(bufs.tx_buf, bufs.usb_list[g_usb_list_cur], SECONDARY_PICO_USB_LIST_SIZE);
                 g_tx_len = SECONDARY_PICO_USB_LIST_SIZE;
             }
             else if (cmd == SLAVE_CMD_GET_VERSION)
@@ -606,16 +620,16 @@ static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
                 static const char version_hash[] = GIT_HASH;
                 size_t len = strlen(version_hash);
                 if (len > SECONDARY_PICO_VERSION_HASH_SIZE) len = SECONDARY_PICO_VERSION_HASH_SIZE;
-                memset(g_tx_buf, 0, SECONDARY_PICO_VERSION_HASH_SIZE);
-                memcpy(g_tx_buf, version_hash, len);
-                g_tx_buf[SECONDARY_PICO_VERSION_HASH_SIZE] = SECONDARY_PICO_OWN_CHIP;
+                memset(bufs.tx_buf, 0, SECONDARY_PICO_VERSION_HASH_SIZE);
+                memcpy(bufs.tx_buf, version_hash, len);
+                bufs.tx_buf[SECONDARY_PICO_VERSION_HASH_SIZE] = SECONDARY_PICO_OWN_CHIP;
                 g_tx_len = SECONDARY_PICO_VERSION_SIZE;
             }
             g_tx_ptr = 0;
         }
         if (g_tx_ptr < g_tx_len)
         {
-            i2c_write_byte_raw(i2c, g_tx_buf[g_tx_ptr++]);
+            i2c_write_byte_raw(i2c, bufs.tx_buf[g_tx_ptr++]);
         }
         else
         {
@@ -638,57 +652,57 @@ static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
         }
         else if (g_rx_len > 0)
         {
-            g_read_cmd = g_rx_buf[0];
+            g_read_cmd = bufs.rx_buf[0];
         }
         g_reading = false;
         if (g_rx_len > 0)
         {
-            if (g_rx_buf[0] & 0x80)
+            if (bufs.rx_buf[0] & 0x80)
             {
-                secondary_pico_handle_ota_command(g_rx_buf, g_rx_len);
+                secondary_pico_handle_ota_command(bufs.rx_buf, g_rx_len);
             }
-            else if (g_rx_buf[0] == SLAVE_CMD_AUTH_REQUEST && g_rx_len >= SECONDARY_PICO_AUTH_REQUEST_HEADER &&
+            else if (bufs.rx_buf[0] == SLAVE_CMD_AUTH_REQUEST && g_rx_len >= SECONDARY_PICO_AUTH_REQUEST_HEADER &&
                      !g_auth_pending)
             {
-                uint8_t const len = g_rx_buf[5];
-                if (len <= AuthRequest::MAX_LEN && g_rx_len >= SECONDARY_PICO_AUTH_REQUEST_HEADER + (size_t)(g_rx_buf[3] ? len : 0))
+                uint8_t const len = bufs.rx_buf[5];
+                if (len <= AuthRequest::MAX_LEN && g_rx_len >= SECONDARY_PICO_AUTH_REQUEST_HEADER + (size_t)(bufs.rx_buf[3] ? len : 0))
                 {
-                    g_auth_tag = g_rx_buf[1];
-                    g_auth_mode = g_rx_buf[2];
+                    g_auth_tag = bufs.rx_buf[1];
+                    g_auth_mode = bufs.rx_buf[2];
                     g_auth_request = AuthRequest();
-                    g_auth_request.op = g_rx_buf[3] ? AuthRequest::Op::Set : AuthRequest::Op::Get;
-                    g_auth_request.report_id = g_rx_buf[4];
+                    g_auth_request.op = bufs.rx_buf[3] ? AuthRequest::Op::Set : AuthRequest::Op::Get;
+                    g_auth_request.report_id = bufs.rx_buf[4];
                     g_auth_request.len = len;
-                    if (g_rx_buf[3])
+                    if (bufs.rx_buf[3])
                     {
-                        memcpy(g_auth_request.data, g_rx_buf + SECONDARY_PICO_AUTH_REQUEST_HEADER, len);
+                        memcpy(g_auth_request.data, bufs.rx_buf + SECONDARY_PICO_AUTH_REQUEST_HEADER, len);
                     }
                     g_auth_result[0] = g_auth_tag;
                     g_auth_state = SECONDARY_PICO_AUTH_BUSY;
                     g_auth_pending = true;
                 }
             }
-            else if (g_rx_buf[0] == SLAVE_CMD_USB_SUBSCRIBE)
+            else if (bufs.rx_buf[0] == SLAVE_CMD_USB_SUBSCRIBE)
             {
-                secondary_pico_usb_subscribe(g_rx_buf, g_rx_len);
+                secondary_pico_usb_subscribe(bufs.rx_buf, g_rx_len);
             }
-            else if (g_rx_buf[0] == SLAVE_CMD_USB_OUTPUT)
+            else if (bufs.rx_buf[0] == SLAVE_CMD_USB_OUTPUT)
             {
-                secondary_pico_usb_output(g_rx_buf, g_rx_len);
+                secondary_pico_usb_output(bufs.rx_buf, g_rx_len);
             }
-            else if (g_rx_buf[0] == SLAVE_CMD_XB1_AUTH_TO)
+            else if (bufs.rx_buf[0] == SLAVE_CMD_XB1_AUTH_TO)
             {
-                secondary_pico_xb1_piece(g_rx_buf, g_rx_len);
+                secondary_pico_xb1_piece(bufs.rx_buf, g_rx_len);
             }
-            else if (g_rx_buf[0] == SLAVE_CMD_XB1_AUTH_FROM)
+            else if (bufs.rx_buf[0] == SLAVE_CMD_XB1_AUTH_FROM)
             {
-                secondary_pico_xb1_read_request(g_rx_buf, g_rx_len);
+                secondary_pico_xb1_read_request(bufs.rx_buf, g_rx_len);
             }
-            else if (g_rx_buf[0] == SLAVE_CMD_CONFIG)
+            else if (bufs.rx_buf[0] == SLAVE_CMD_CONFIG)
             {
-                if (g_rx_len <= sizeof(g_pending_config_buf))
+                if (g_rx_len <= sizeof(bufs.pending_config_buf))
                 {
-                    memcpy(g_pending_config_buf, g_rx_buf, g_rx_len);
+                    memcpy(bufs.pending_config_buf, bufs.rx_buf, g_rx_len);
                     g_pending_config_len = g_rx_len;
                     g_config_pending = true;
                 }
@@ -703,6 +717,10 @@ static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
 
 void secondary_pico_slave_init(i2c_inst_t *i2c_block, uint sda_pin, uint scl_pin, uint id_gpio)
 {
+    if (!g_bufs)
+    {
+        g_bufs = new SecondaryBuffers();
+    }
     g_slave_i2c = i2c_block;
     g_slave_sda = sda_pin;
     g_slave_scl = scl_pin;
@@ -770,7 +788,7 @@ static void secondary_pico_xb1_response(XGIPProtocol *packet)
     uint8_t const head = g_xb1_out_head;
     if ((head ^ 1) == g_xb1_out_tail)
         return;
-    Xb1Message &msg = g_xb1_out[head];
+    Xb1Message &msg = g_bufs->xb1_out[head];
     if (++g_xb1_next_id == 0)
         g_xb1_next_id = 1;
     msg.id = g_xb1_next_id;
@@ -782,18 +800,17 @@ static void secondary_pico_xb1_response(XGIPProtocol *packet)
 }
 
 // Hands the console's message to the Xbox One controller here
-static XGIPProtocol g_xb1_packet;
 static void secondary_pico_run_xb1_auth()
 {
-    XGIPProtocol &packet = g_xb1_packet;
+    XGIPProtocol &packet = g_bufs->xb1_packet;
     // Only from now on, so a controller here is still authenticated on its own until a console asks
     if (!auth_broker.has_response_handler(ModeXboxOne))
     {
         auth_broker.register_response_handler(ModeXboxOne, secondary_pico_xb1_response);
     }
     packet.reset();
-    packet.setHeader(g_xb1_in.header);
-    packet.setData(g_xb1_in.data, g_xb1_in.len);
+    packet.setHeader(g_bufs->xb1_in.header);
+    packet.setData(g_bufs->xb1_in.data, g_bufs->xb1_in.len);
     __dmb();
     g_xb1_in_pending = false;
     auth_broker.forward_auth(ModeXboxOne, &packet);
@@ -817,7 +834,7 @@ static void secondary_pico_usb_task()
     if (now - g_usb_list_built >= 20)
     {
         g_usb_list_built = now;
-        uint8_t *list = g_usb_list[g_usb_list_cur ^ 1];
+        uint8_t *list = g_bufs->usb_list[g_usb_list_cur ^ 1];
         uint8_t count = 0;
         for (const auto &device : usb_host_assignable_interfaces())
         {
@@ -865,7 +882,7 @@ static void secondary_pico_usb_task()
     __dmb();
     for (uint8_t i = 0; i < count; i++)
     {
-        UsbSubscription &sub = g_usb_subs[i];
+        UsbSubscription &sub = g_bufs->usb_subs[i];
         UsbHostInterface *device = secondary_pico_usb_find(sub.dev_addr, sub.interface);
         if (!device)
             continue;
@@ -941,7 +958,7 @@ void secondary_pico_coprocessor_loop()
         if (g_config_pending)
         {
             g_config_pending = false;
-            secondary_pico_handle_config_command(g_pending_config_buf, g_pending_config_len);
+            secondary_pico_handle_config_command(g_bufs->pending_config_buf, g_pending_config_len);
             // A new config means the master (re)connected, so it hears about these again
             g_auth_modes_sent = 0xFFFFFFFF;
             // and what's plugged in here, which is only announced as it connects

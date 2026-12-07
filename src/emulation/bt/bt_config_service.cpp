@@ -3,6 +3,7 @@
 #include "btstack.h"
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 // set to 1 to log every config request made over bluetooth
 #define BT_CONFIG_DEBUG 0
@@ -99,7 +100,9 @@ static const ConfigReport *s_read_report = nullptr;
 static uint8_t s_read_buf[MAX_REPORT_SIZE];
 static uint16_t s_read_len = 0;
 
-static PendingWrite s_writes[MAX_PENDING_WRITES];
+// 5.8KB, so only allocated while the service is registered (bt_config_service_init to deinit). Swapped under
+// BtStackLock, as the ATT server fills it from btstack's IRQ
+static PendingWrite *s_writes = nullptr;
 static uint8_t s_write_head = 0;
 static uint8_t s_write_count = 0;
 // a delayed write was handled, the ATT server will call back with it once more to send the response
@@ -138,7 +141,7 @@ static const ConfigReport *report_for_handle(uint16_t handle)
 
 static bool queue_write(const ConfigReport *report, const uint8_t *data, uint16_t len, bool needs_ack)
 {
-    if (s_write_count >= MAX_PENDING_WRITES)
+    if (!s_writes || s_write_count >= MAX_PENDING_WRITES)
     {
         return false;
     }
@@ -314,6 +317,14 @@ void bt_config_service_init(uint16_t start, uint16_t end)
     {
         return;
     }
+    if (!s_writes)
+    {
+        auto *writes = static_cast<PendingWrite *>(malloc(sizeof(PendingWrite) * MAX_PENDING_WRITES));
+        BtStackLock lock;
+        s_writes = writes;
+        s_write_head = 0;
+        s_write_count = 0;
+    }
     uint16_t len;
     const uint8_t *desc = hid_config_report_descriptor(&len);
     memset(s_event_targets, 0, sizeof(s_event_targets));
@@ -434,6 +445,14 @@ void bt_config_service_deinit()
     bt_config_service_disconnected();
     s_registered = false;
     s_report_count = 0;
+    PendingWrite *writes;
+    {
+        BtStackLock lock;
+        writes = s_writes;
+        s_writes = nullptr;
+        s_write_count = 0;
+    }
+    free(writes);
 }
 
 void bt_config_service_disconnected()
@@ -463,7 +482,7 @@ void bt_config_service_handle_requests()
         PendingWrite write;
         {
             BtStackLock lock;
-            if (!s_write_count)
+            if (!s_writes || !s_write_count)
             {
                 break;
             }

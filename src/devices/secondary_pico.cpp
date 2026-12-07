@@ -10,6 +10,7 @@
 #include <mbedtls/version.h>
 #include "usb/auth_broker.h"
 #include "xgip_protocol.h"
+#include "gip_packet_handler.h"
 #include "devices/secondary_pico_usb.hpp"
 #include <algorithm>
 #include "managers/device_manager.hpp"
@@ -968,8 +969,6 @@ void SecondaryPicoDevice::set_auth_modes(uint32_t modes, uint16_t ps4_vid, uint1
     }
 }
 
-// What came back from the secondary, built here for the emulated controller to send on
-static XGIPProtocol s_xb1_packet;
 
 bool SecondaryPicoDevice::xb1_step(uint32_t now)
 {
@@ -1021,7 +1020,8 @@ void SecondaryPicoDevice::xb1_received()
         return;
     GipHeader_t header;
     memcpy(&header, m_xb1_rx + 1, sizeof(header));
-    XGIPProtocol &packet = s_xb1_packet;
+    // What came back from the secondary, for the emulated controller to send on. It copies it straight away
+    XGIPProtocol &packet = gip_scratch_packet();
     packet.reset();
     packet.setHeader(header);
     packet.setData(m_xb1_rx_data, total);

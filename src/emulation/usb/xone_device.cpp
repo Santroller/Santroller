@@ -27,7 +27,14 @@ static uint8_t xb1_keep_alive[] = {0x80, 0x00, 0x00, 0x00};
 // Check if Auth is completed (start is 0x01, 0x01, and invalid is 0x01, 0x07)
 const uint8_t authReady[] = {0x01, 0x00};
 
-// Inspect xone_debug over SWD without stopping USB. History survives USB resets; auth payloads are omitted.
+// Debug only: a history of what the console sent, to inspect over SWD without stopping USB. History survives
+// USB resets; auth payloads are omitted. Build with -DXONE_DEBUG_TRACE=1, it costs 2.5KB of RAM
+#ifndef XONE_DEBUG_TRACE
+#define XONE_DEBUG_TRACE 0
+#endif
+
+#if XONE_DEBUG_TRACE
+#define XONE_TRACE(statement) statement
 static struct
 {
     struct Packet
@@ -45,6 +52,9 @@ static struct
     Packet last_ghl_output = {};
     uint32_t ghl_input_sent = 0;
 } xone_debug;
+#else
+#define XONE_TRACE(statement)
+#endif
 
 static bool is_drum_subtype(SubType subtype)
 {
@@ -366,6 +376,7 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
     // Output report
     if (XFER_RESULT_SUCCESS == result)
     {
+#if XONE_DEBUG_TRACE
         auto &trace = xone_debug.rx_history[xone_debug.rx_count % std::size(xone_debug.rx_history)];
         trace = {};
         trace.time_ms = to_ms_since_boot(get_absolute_time());
@@ -378,6 +389,7 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
         trace.captured_length = captured_length;
         memcpy(trace.data, epout_buf, captured_length);
         xone_debug.rx_count++;
+#endif
 
         // The console can send other messages between the fragments of one it's still sending
         XGIPProtocol &in = (epout_buf[1] & 0x80) ? incomingChunkXGIP : incomingXGIP;
@@ -385,7 +397,7 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
         bool parsed = in.parse(epout_buf, xferred_bytes);
         if (!parsed)
         {
-            xone_debug.parse_errors++;
+            XONE_TRACE(xone_debug.parse_errors++);
         }
 
         uint8_t command = in.getCommand();
@@ -406,8 +418,8 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
         }
         if (command == GHL_HID_OUTPUT)
         {
-            xone_debug.last_ghl_output = trace;
-            xone_debug.ghl_output_count++;
+            XONE_TRACE(xone_debug.last_ghl_output = trace);
+            XONE_TRACE(xone_debug.ghl_output_count++);
             printf("xb1 ghl out seq=%u len=%u ", in.getSequence(), in.getDataLength());
             for (size_t i = 0; i < std::min<size_t>(in.getDataLength(), 32); i++)
             {
@@ -672,7 +684,7 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
     }
     else
     {
-        xone_debug.rx_errors++;
+        XONE_TRACE(xone_debug.rx_errors++);
     }
 
     // prepare for new transfer
@@ -1143,7 +1155,7 @@ void XboxOneGamepadDevice::process(bool full_poll, bool send_events)
         {
             if (subtype == LiveGuitar)
             {
-                xone_debug.ghl_input_sent++;
+                XONE_TRACE(xone_debug.ghl_input_sent++);
             }
             memcpy(last_report, epin_buf, xboneReportSize);
             last_report_counter++; // will rollover
@@ -1332,7 +1344,7 @@ bool XboxOneGamepadDevice::send_legacy_ghl_report(uint8_t (&profile_buf)[sizeof(
         uint8_t *packet = outgoingXGIP.generatePacket();
         if (send_xbone_usb(packet, outgoingXGIP.getPacketLength()))
         {
-            xone_debug.ghl_input_sent++;
+            XONE_TRACE(xone_debug.ghl_input_sent++);
             memcpy(legacy_ghl_last_report, profile_buf, sizeof(legacy_ghl_last_report));
             legacy_ghl_report_valid = true;
             counter++;

@@ -1,5 +1,6 @@
 #include "devices/mic_stream.hpp"
 #include <string.h>
+#include <stdlib.h>
 
 namespace
 {
@@ -9,7 +10,8 @@ constexpr uint32_t RING_MASK = RING_SIZE - 1;
 // How far behind the microphone reads are kept, enough to ride out a slow main loop
 constexpr uint32_t TARGET_MS = 6;
 
-int16_t s_ring[RING_SIZE];
+// 4KB, so only allocated while a microphone is streaming (set_source_rate)
+int16_t *s_ring = nullptr;
 // Free running sample counts, the ring holds write - read of them
 uint32_t s_write;
 uint32_t s_read;
@@ -23,6 +25,15 @@ MicStream::Stats s_stats;
 
 void MicStream::set_source_rate(uint32_t rate)
 {
+    if (rate && !s_ring)
+    {
+        s_ring = static_cast<int16_t *>(malloc(RING_SIZE * sizeof(int16_t)));
+    }
+    else if (!rate)
+    {
+        free(s_ring);
+        s_ring = nullptr;
+    }
     s_rate = rate;
     s_write = 0;
     s_read = 0;

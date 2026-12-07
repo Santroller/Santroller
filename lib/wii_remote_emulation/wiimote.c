@@ -15,8 +15,9 @@
 #define WIIMOTE_EMULATE_MOTIONPLUS 0
 #endif
 
-// Hosts can write to it (Miis), so it's a RAM copy, built from eeprom.bin.h by wiimote_init
-static uint8_t eeprom_bin[TOTAL_SIZE_EEPROM];
+// Hosts can write to it (Miis), so it's a RAM copy, built from eeprom.bin.h by wiimote_init. Only exists
+// while the emulator runs (wiimote_init to wiimote_destroy), as it's 5.9KB nothing else needs
+static uint8_t *eeprom_bin;
 
 const uint8_t *wiimote_eeprom_data(void)
 {
@@ -255,7 +256,7 @@ void read_eeprom(struct wiimote_state * state, uint32_t offset, uint16_t size)
   offset = offset & 0xFFFF;
 
   //addresses greater than 0x16FF cannot be read or written, so the last byte is 0x16FF
-  if (offset + size > TOTAL_SIZE_EEPROM)
+  if (!eeprom_bin || offset + size > TOTAL_SIZE_EEPROM)
   {
     rpt = report_queue_push(state);
     report_format_mem_resp(state, rpt, 0x10, 0x8, offset, NULL, false);
@@ -277,7 +278,7 @@ void write_eeprom(struct wiimote_state * state, uint32_t offset, uint8_t size, c
   offset = offset & 0xFFFF;
 
   //addresses greater than 0x16FF cannot be read or written, so the last byte is 0x16FF
-  if (offset + size > TOTAL_SIZE_EEPROM)
+  if (!eeprom_bin || offset + size > TOTAL_SIZE_EEPROM)
   {
     rpt = report_queue_push(state);
     report_format_mem_resp(state, rpt, 0x10, 0x8, offset, NULL, false);
@@ -816,13 +817,19 @@ void init_extension(struct wiimote_state * state)
 void wiimote_destroy(struct wiimote_state *state)
 {
   report_queue_clear(state);
+  free(eeprom_bin);
+  eeprom_bin = NULL;
 }
 
 void wiimote_init(struct wiimote_state *state)
 {
 
   /*INIT EEPROM*/
-  memset(eeprom_bin, 0, sizeof(eeprom_bin));
+  if (!eeprom_bin)
+  {
+    eeprom_bin = (uint8_t *)malloc(TOTAL_SIZE_EEPROM);
+  }
+  memset(eeprom_bin, 0, TOTAL_SIZE_EEPROM);
   //Copy the first data
   memcpy(eeprom_bin, &eeprom_bin_1[0], sizeof(eeprom_bin_1));
   //Copy the last data

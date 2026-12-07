@@ -8,9 +8,11 @@
 #include <string.h>
 #include <stdio.h>
 
-// One-off packets are built here rather than in device->outgoing_xgip, which may still be
-// sending a fragmented message relayed from the console
-static XGIPProtocol control_packet;
+XGIPProtocol &gip_scratch_packet()
+{
+    static XGIPProtocol *packet = new XGIPProtocol();
+    return *packet;
+}
 
 // Shared default callback implementations
 
@@ -341,7 +343,9 @@ void gip_send_power_on_sequence(gip_device_t *device)
         return;
     }
 
-    XGIPProtocol *xgip = &control_packet;
+    // One-off packets aren't built in device->outgoing_xgip, which may still be sending a fragmented
+    // message relayed from the console
+    XGIPProtocol *xgip = &gip_scratch_packet();
     void *context = device->user_context;
     auto queue = device->interface->queue_packet;
     // Generate before reading the length: argument evaluation order is unspecified
@@ -405,7 +409,9 @@ void gip_request_device_descriptor(gip_device_t *device)
         return;
     }
 
-    XGIPProtocol *xgip = &control_packet;
+    // One-off packets aren't built in device->outgoing_xgip, which may still be sending a fragmented
+    // message relayed from the console
+    XGIPProtocol *xgip = &gip_scratch_packet();
     uint8_t seq = gip_sequence_pool_next(&device->tx_sequence_pools, GIP_DEVICE_DESCRIPTOR);
 
     xgip->reset();
@@ -421,7 +427,9 @@ void gip_send_auth_complete(gip_device_t *device)
         return;
     }
 
-    XGIPProtocol *xgip = &control_packet;
+    // One-off packets aren't built in device->outgoing_xgip, which may still be sending a fragmented
+    // message relayed from the console
+    XGIPProtocol *xgip = &gip_scratch_packet();
 
     // Auth complete packet (0x06 command with 0x02 subcommand)
     static const uint8_t auth_complete[] = {0x01, 0x00};
@@ -445,7 +453,9 @@ void gip_send_ghl_poke(gip_device_t *device)
     }
 
     static const uint8_t ghl_poke[] = {0x02, 0x08, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00};
-    XGIPProtocol *xgip = &control_packet;
+    // One-off packets aren't built in device->outgoing_xgip, which may still be sending a fragmented
+    // message relayed from the console
+    XGIPProtocol *xgip = &gip_scratch_packet();
     uint8_t seq = gip_sequence_pool_next(&device->tx_sequence_pools, GHL_HID_OUTPUT);
 
     xgip->reset();

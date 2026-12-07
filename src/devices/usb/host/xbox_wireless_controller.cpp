@@ -352,7 +352,7 @@ void XboxWirelessController::set_rumble(uint8_t left, uint8_t right)
 // truncates the auth exchange.
 void XboxWirelessController::send_feedback_packet(uint8_t command, bool system, const uint8_t *data, uint16_t len)
 {
-    static XGIPProtocol feedback;
+    XGIPProtocol &feedback = gip_scratch_packet();
     feedback.reset();
     feedback.setAttributes(command, gip_sequence_pool_next(&m_controller.gip_device.tx_sequence_pools, command), system, 0, 0);
     feedback.setData(data, len);

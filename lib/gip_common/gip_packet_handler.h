@@ -110,3 +110,15 @@ void gip_send_ghl_poke(gip_device_t *device);
 #ifdef __cplusplus
 }
 #endif
+
+#ifdef __cplusplus
+// C++ linkage even where this header is included inside an extern "C" block
+extern "C++" {
+class XGIPProtocol;
+// A packet to build a one-off message in, and hand straight to something that copies it (a report queue,
+// the console's outgoing packet). Shared by everything that only needs one for the length of a call, so
+// there's one 1.1KB packet rather than one each, and allocated on first use, so boards that never talk
+// GIP don't pay for it. Main loop only, and never hold on to it across a call that might build another
+XGIPProtocol &gip_scratch_packet();
+}
+#endif

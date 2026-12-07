@@ -1,5 +1,6 @@
 #include "emulation/usb/ps5_device.h"
 #include "usb/auth_broker.h"
+#include "utils.h"
 
 class UsbHostInterface;
 #include <memory>
@@ -12,6 +13,93 @@ class UsbHostInterface;
 #include "hid_reports.h"
 #include "emulation/usb/usb_devices.h"
 #include "devices/usb/host/hid/hid_host.h"
+
+// PS5 auth as the P5General answers it, for the auth trace. Pages are [id, auth type, frame, page, ...]
+// and status replies [id, 0, frame, status, ...]
+#define PS5_AUTH_LAST_PAGE 3
+#define PS5_AUTH_STATUS_NOT_READY 0x11
+#define PS5_AUTH_STATUS_READY 0x12
+#define PS5_AUTH_STATUS_DONE 0x40
+#define PS5_AUTH_STATUS_REFRESH_NOT_READY 0x02
+#define PS5_AUTH_STATUS_REFRESH_READY 0x52
+
+static void ps5_trace_challenge(const HidHost *host, const uint8_t *page, uint16_t len, bool ok)
+{
+    AuthTrace &trace = auth_broker.trace;
+    uint32_t const now = millis();
+    trace.touch(now);
+    if (!host)
+    {
+        trace.no_source++;
+        return;
+    }
+    trace.challenge_pages++;
+    if (len > 3 && page[3] == 0)
+    {
+        trace.challenges++;
+        trace.challenge_ms = now;
+        trace.ready_seen = false;
+        trace.source = AuthTrace::SourceUsb;
+        trace.source_vid = host->vid();
+        trace.source_pid = host->pid();
+    }
+    if (!ok && !trace.failures++)
+    {
+        trace.first_fail_report = 0x100 | page[0];
+        trace.first_fail_ms = now - trace.challenge_ms;
+    }
+}
+
+static void ps5_trace_reply(uint8_t report_id, const uint8_t *reply, uint32_t len)
+{
+    AuthTrace &trace = auth_broker.trace;
+    uint32_t const now = millis();
+    trace.touch(now);
+    if (len <= 3)
+    {
+        if (!trace.failures++)
+        {
+            trace.first_fail_report = report_id;
+            trace.first_fail_ms = now - trace.challenge_ms;
+        }
+        return;
+    }
+    if (report_id == ReportId::ReportIdPs5GetResponse)
+    {
+        trace.response_pages++;
+        trace.last_response_page = reply[3];
+        if (reply[3] >= PS5_AUTH_LAST_PAGE)
+        {
+            trace.signed_count++;
+            trace.sign_ms = now - trace.challenge_ms;
+        }
+        return;
+    }
+    switch (reply[3])
+    {
+    case PS5_AUTH_STATUS_NOT_READY:
+    case PS5_AUTH_STATUS_REFRESH_NOT_READY:
+        trace.status_signing++;
+        break;
+    case PS5_AUTH_STATUS_READY:
+    case PS5_AUTH_STATUS_REFRESH_READY:
+        trace.status_ready++;
+        if (!trace.ready_seen)
+        {
+            trace.ready_seen = true;
+            trace.ready_ms = now - trace.challenge_ms;
+        }
+        break;
+    case PS5_AUTH_STATUS_DONE:
+        // The console's final check passed
+        trace.console_authenticated = true;
+        break;
+    default:
+        trace.status_other++;
+        trace.last_other_status = reply[3];
+        break;
+    }
+}
 
 // Motion calibration, as a DualSense reports it
 #define PS5_CALIBRATION_REPORT_ID 0x05
@@ -79,7 +167,7 @@ static PS4FeatureReport ps5_feature_report(SubType subtype)
         report.device_type = PS4DeviceGuitar;
         report.analog_pressure = true;
         report.extended_data = true;
-        report.wireless = true;
+        // Not marked wireless: a PS5 never starts auth with a device that says it is (as on PS4)
         report.guitar.selector_switch = subtype == RockBandGuitar;
         report.guitar.tilt = true;
         report.guitar.whammy_bar = true;
@@ -266,6 +354,8 @@ uint16_t PS5GamepadDevice::get_report(uint8_t report_id, hid_report_type_t repor
         PS4FeatureReport report = ps5_feature_report(subtype);
         memcpy(buffer, &report, sizeof(report));
         got_feature = true;
+        // Traced too, so a console that reads this and never sends a challenge still shows up
+        auth_broker.trace.touch(millis());
         return sizeof(report);
     }
     case PS5_CALIBRATION_REPORT_ID:
@@ -283,7 +373,9 @@ uint16_t PS5GamepadDevice::get_report(uint8_t report_id, hid_report_type_t repor
     case ReportId::ReportIdPs5GetAuthStatus:
         if (host_device)
         {
-            return host_device->get_report(report_id, report_type, buffer, reqlen, nullptr);
+            uint32_t const len = host_device->get_report(report_id, report_type, buffer, reqlen, nullptr);
+            ps5_trace_reply(report_id, buffer, len);
+            return len;
         }
         return 0;
     }
@@ -337,10 +429,13 @@ void PS5GamepadDevice::set_report(uint8_t report_id, hid_report_type_t report_ty
         case 0:
             return;
         case ReportId::ReportIdPs5SetChallenge:
+            // Only set when it fails
+            bool ok = true;
             if (host_device)
             {
-                host_device->set_report(report_id, report_type, (uint8_t *)buffer, bufsize, nullptr);
+                host_device->set_report(report_id, report_type, (uint8_t *)buffer, bufsize, &ok);
             }
+            ps5_trace_challenge(host_device.get(), buffer, bufsize, ok);
             return;
         }
         break;

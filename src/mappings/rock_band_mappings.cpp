@@ -806,7 +806,7 @@ bool RockBandDrumsAxisMapping::should_emit_cymbal_hit(RockBandDrumsAxisType axis
     {
         return true;
     }
-    auto &state = m_profile->drum_state;
+    auto &state = m_profile->drum_state();
     const uint64_t now = time_us_64();
     const uint32_t debounce = m_mapping.has_debounce ? m_mapping.debounce_us : 25000;
     const bool cymbal_gap = now - state.last_cymbal_off > debounce;
@@ -912,115 +912,116 @@ void RockBandDrumsAxisMapping::update_ps3(uint8_t *buf)
     {
         return;
     }
+    auto &drums = m_profile->drum_state();
     if (is_rock_band_drum_cymbal(axis))
     {
-        m_profile->drum_state.cymbal_this_report = true;
+        drums.cymbal_this_report = true;
     }
     else
     {
-        m_profile->drum_state.pad_this_report = true;
+        drums.pad_this_report = true;
     }
     switch (axis)
     {
     case RockBandDrums_RedPad:
-        m_profile->drum_state.red_pad = calibrated_value;
+        drums.red_pad = calibrated_value;
         break;
     case RockBandDrums_YellowPad:
-        m_profile->drum_state.yellow_pad = calibrated_value;
+        drums.yellow_pad = calibrated_value;
         break;
     case RockBandDrums_BluePad:
-        m_profile->drum_state.blue_pad = calibrated_value;
+        drums.blue_pad = calibrated_value;
         break;
     case RockBandDrums_GreenPad:
-        m_profile->drum_state.green_pad = calibrated_value;
+        drums.green_pad = calibrated_value;
         break;
     case RockBandDrums_YellowCymbal:
-        m_profile->drum_state.yellow_cymbal = calibrated_value;
+        drums.yellow_cymbal = calibrated_value;
         break;
     case RockBandDrums_BlueCymbal:
-        m_profile->drum_state.blue_cymbal = calibrated_value;
+        drums.blue_cymbal = calibrated_value;
         break;
     case RockBandDrums_GreenCymbal:
-        m_profile->drum_state.green_cymbal = calibrated_value;
+        drums.green_cymbal = calibrated_value;
         break;
     default:
         break;
     }
     PS3RockBandDrums_Data_t *report = (PS3RockBandDrums_Data_t *)buf;
-    if (m_profile->drum_state.yellow_cymbal && !m_profile->drum_state.yellow_pad)
+    if (drums.yellow_cymbal && !drums.yellow_pad)
     {
-        report->yellowVelocity = 0xFF - (m_profile->drum_state.yellow_cymbal >> 8);
+        report->yellowVelocity = 0xFF - (drums.yellow_cymbal >> 8);
         report->y = true;
         report->cymbalFlag = true;
         report->dpadUp = true;
     }
-    if (m_profile->drum_state.yellow_pad && !m_profile->drum_state.yellow_cymbal)
+    if (drums.yellow_pad && !drums.yellow_cymbal)
     {
-        report->yellowVelocity = 0xFF - (m_profile->drum_state.yellow_pad >> 8);
+        report->yellowVelocity = 0xFF - (drums.yellow_pad >> 8);
         report->y = true;
         report->padFlag = true;
     }
-    if (m_profile->drum_state.yellow_pad && m_profile->drum_state.yellow_cymbal && !m_profile->drum_state.red_pad)
+    if (drums.yellow_pad && drums.yellow_cymbal && !drums.red_pad)
     {
-        report->redVelocity = 0xFF - (m_profile->drum_state.yellow_cymbal >> 8);
-        report->yellowVelocity = 0xFF - (m_profile->drum_state.yellow_pad >> 8);
+        report->redVelocity = 0xFF - (drums.yellow_cymbal >> 8);
+        report->yellowVelocity = 0xFF - (drums.yellow_pad >> 8);
         report->y = true;
         report->padFlag = true;
         report->cymbalFlag = true;
         report->dpadUp = true;
     }
-    if (m_profile->drum_state.blue_cymbal && !m_profile->drum_state.blue_pad)
+    if (drums.blue_cymbal && !drums.blue_pad)
     {
-        report->blueVelocity = 0xFF - (m_profile->drum_state.blue_cymbal >> 8);
+        report->blueVelocity = 0xFF - (drums.blue_cymbal >> 8);
         report->x = true;
         report->cymbalFlag = true;
         report->dpadDown = true;
     }
-    if (m_profile->drum_state.blue_pad && !m_profile->drum_state.blue_cymbal)
+    if (drums.blue_pad && !drums.blue_cymbal)
     {
-        report->blueVelocity = 0xFF - (m_profile->drum_state.blue_pad >> 8);
+        report->blueVelocity = 0xFF - (drums.blue_pad >> 8);
         report->x = true;
         report->padFlag = true;
     }
-    if (m_profile->drum_state.blue_pad && m_profile->drum_state.blue_cymbal && !m_profile->drum_state.red_pad)
+    if (drums.blue_pad && drums.blue_cymbal && !drums.red_pad)
     {
-        report->redVelocity = 0xFF - (m_profile->drum_state.blue_cymbal >> 8);
-        report->blueVelocity = 0xFF - (m_profile->drum_state.blue_pad >> 8);
+        report->redVelocity = 0xFF - (drums.blue_cymbal >> 8);
+        report->blueVelocity = 0xFF - (drums.blue_pad >> 8);
         report->x = true;
         report->padFlag = true;
         report->cymbalFlag = true;
         report->dpadDown = true;
     }
-    if (m_profile->drum_state.green_cymbal && !m_profile->drum_state.green_pad)
+    if (drums.green_cymbal && !drums.green_pad)
     {
-        report->greenVelocity = 0xFF - (m_profile->drum_state.green_cymbal >> 8);
+        report->greenVelocity = 0xFF - (drums.green_cymbal >> 8);
         report->a = true;
         report->cymbalFlag = true;
     }
-    if (m_profile->drum_state.green_pad && !m_profile->drum_state.green_cymbal)
+    if (drums.green_pad && !drums.green_cymbal)
     {
-        report->greenVelocity = 0xFF - (m_profile->drum_state.green_pad >> 8);
+        report->greenVelocity = 0xFF - (drums.green_pad >> 8);
         report->a = true;
         report->padFlag = true;
     }
-    if (m_profile->drum_state.green_pad && m_profile->drum_state.green_cymbal && !m_profile->drum_state.red_pad)
+    if (drums.green_pad && drums.green_cymbal && !drums.red_pad)
     {
-        report->redVelocity = 0xFF - (m_profile->drum_state.green_cymbal >> 8);
-        report->greenVelocity = 0xFF - (m_profile->drum_state.green_pad >> 8);
+        report->redVelocity = 0xFF - (drums.green_cymbal >> 8);
+        report->greenVelocity = 0xFF - (drums.green_pad >> 8);
         report->a = true;
         report->padFlag = true;
         report->cymbalFlag = true;
     }
-    if (m_profile->drum_state.red_pad)
+    if (drums.red_pad)
     {
-        report->redVelocity = 0xFF - (m_profile->drum_state.red_pad >> 8);
+        report->redVelocity = 0xFF - (drums.red_pad >> 8);
         report->b = true;
         report->padFlag = true;
     }
 
     if (report->dpadUp && report->dpadDown)
     {
-        if (m_profile->drum_state.yellow_cymbal >= m_profile->drum_state.blue_cymbal)
+        if (drums.yellow_cymbal >= drums.blue_cymbal)
         {
             report->dpadDown = false;
         }
@@ -1125,108 +1126,109 @@ void RockBandDrumsAxisMapping::update_xinput(uint8_t *buf)
     {
         return;
     }
+    auto &drums = m_profile->drum_state();
     if (is_rock_band_drum_cymbal(axis))
     {
-        m_profile->drum_state.cymbal_this_report = true;
+        drums.cymbal_this_report = true;
     }
     else
     {
-        m_profile->drum_state.pad_this_report = true;
+        drums.pad_this_report = true;
     }
     switch (axis)
     {
     case RockBandDrums_RedPad:
-        m_profile->drum_state.red_pad = calibrated_value;
+        drums.red_pad = calibrated_value;
         break;
     case RockBandDrums_YellowPad:
-        m_profile->drum_state.yellow_pad = calibrated_value;
+        drums.yellow_pad = calibrated_value;
         break;
     case RockBandDrums_BluePad:
-        m_profile->drum_state.blue_pad = calibrated_value;
+        drums.blue_pad = calibrated_value;
         break;
     case RockBandDrums_GreenPad:
-        m_profile->drum_state.green_pad = calibrated_value;
+        drums.green_pad = calibrated_value;
         break;
     case RockBandDrums_YellowCymbal:
-        m_profile->drum_state.yellow_cymbal = calibrated_value;
+        drums.yellow_cymbal = calibrated_value;
         break;
     case RockBandDrums_BlueCymbal:
-        m_profile->drum_state.blue_cymbal = calibrated_value;
+        drums.blue_cymbal = calibrated_value;
         break;
     case RockBandDrums_GreenCymbal:
-        m_profile->drum_state.green_cymbal = calibrated_value;
+        drums.green_cymbal = calibrated_value;
         break;
     default:
         break;
     }
     XInputRockBandDrums_Data_t *report = (XInputRockBandDrums_Data_t *)buf;
-    if (m_profile->drum_state.yellow_cymbal && !m_profile->drum_state.yellow_pad)
+    if (drums.yellow_cymbal && !drums.yellow_pad)
     {
-        report->yellowVelocity = -(32768 - (m_profile->drum_state.yellow_cymbal >> 1));
+        report->yellowVelocity = -(32768 - (drums.yellow_cymbal >> 1));
         report->y = true;
         report->cymbalFlag = true;
         report->dpadUp = true;
     }
-    if (m_profile->drum_state.yellow_pad && !m_profile->drum_state.yellow_cymbal)
+    if (drums.yellow_pad && !drums.yellow_cymbal)
     {
-        report->yellowVelocity = -(32768 - (m_profile->drum_state.yellow_pad >> 1));
+        report->yellowVelocity = -(32768 - (drums.yellow_pad >> 1));
         report->y = true;
         report->padFlag = true;
     }
-    if (m_profile->drum_state.yellow_pad && m_profile->drum_state.yellow_cymbal && !m_profile->drum_state.red_pad)
+    if (drums.yellow_pad && drums.yellow_cymbal && !drums.red_pad)
     {
-        report->redVelocity = clamp(32768 - (m_profile->drum_state.yellow_cymbal >> 1), 0, INT16_MAX);
-        report->yellowVelocity = -(32768 - (m_profile->drum_state.yellow_pad >> 1));
+        report->redVelocity = clamp(32768 - (drums.yellow_cymbal >> 1), 0, INT16_MAX);
+        report->yellowVelocity = -(32768 - (drums.yellow_pad >> 1));
         report->y = true;
         report->padFlag = true;
         report->cymbalFlag = true;
         report->dpadUp = true;
     }
-    if (m_profile->drum_state.blue_cymbal && !m_profile->drum_state.blue_pad)
+    if (drums.blue_cymbal && !drums.blue_pad)
     {
-        report->blueVelocity = clamp(32768 - (m_profile->drum_state.blue_cymbal >> 1), 0, INT16_MAX);
+        report->blueVelocity = clamp(32768 - (drums.blue_cymbal >> 1), 0, INT16_MAX);
         report->x = true;
         report->cymbalFlag = true;
         report->dpadDown = true;
     }
-    if (m_profile->drum_state.blue_pad && !m_profile->drum_state.blue_cymbal)
+    if (drums.blue_pad && !drums.blue_cymbal)
     {
-        report->blueVelocity = clamp(32768 - (m_profile->drum_state.blue_pad >> 1), 0, INT16_MAX);
+        report->blueVelocity = clamp(32768 - (drums.blue_pad >> 1), 0, INT16_MAX);
         report->x = true;
         report->padFlag = true;
     }
-    if (m_profile->drum_state.blue_pad && m_profile->drum_state.blue_cymbal && !m_profile->drum_state.red_pad)
+    if (drums.blue_pad && drums.blue_cymbal && !drums.red_pad)
     {
-        report->redVelocity = clamp(32768 - (m_profile->drum_state.blue_cymbal >> 1), 0, INT16_MAX);
-        report->blueVelocity = clamp(32768 - (m_profile->drum_state.blue_pad >> 1), 0, INT16_MAX);
+        report->redVelocity = clamp(32768 - (drums.blue_cymbal >> 1), 0, INT16_MAX);
+        report->blueVelocity = clamp(32768 - (drums.blue_pad >> 1), 0, INT16_MAX);
         report->x = true;
         report->padFlag = true;
         report->cymbalFlag = true;
         report->dpadDown = true;
     }
-    if (m_profile->drum_state.green_cymbal && !m_profile->drum_state.green_pad)
+    if (drums.green_cymbal && !drums.green_pad)
     {
-        report->greenVelocity = -(32768 - (m_profile->drum_state.green_cymbal >> 1));
+        report->greenVelocity = -(32768 - (drums.green_cymbal >> 1));
         report->a = true;
         report->cymbalFlag = true;
     }
-    if (m_profile->drum_state.green_pad && !m_profile->drum_state.green_cymbal)
+    if (drums.green_pad && !drums.green_cymbal)
     {
-        report->greenVelocity = -(32768 - (m_profile->drum_state.green_pad >> 1));
+        report->greenVelocity = -(32768 - (drums.green_pad >> 1));
         report->a = true;
         report->padFlag = true;
     }
-    if (m_profile->drum_state.green_pad && m_profile->drum_state.green_cymbal && !m_profile->drum_state.red_pad)
+    if (drums.green_pad && drums.green_cymbal && !drums.red_pad)
     {
-        report->redVelocity = clamp(32768 - (m_profile->drum_state.green_cymbal >> 1), 0, INT16_MAX);
-        report->greenVelocity = -(32768 - (m_profile->drum_state.green_pad >> 1));
+        report->redVelocity = clamp(32768 - (drums.green_cymbal >> 1), 0, INT16_MAX);
+        report->greenVelocity = -(32768 - (drums.green_pad >> 1));
         report->a = true;
         report->padFlag = true;
         report->cymbalFlag = true;
     }
-    if (m_profile->drum_state.red_pad)
+    if (drums.red_pad)
     {
-        report->redVelocity = clamp(32768 - (m_profile->drum_state.red_pad >> 1), 0, INT16_MAX);
+        report->redVelocity = clamp(32768 - (drums.red_pad >> 1), 0, INT16_MAX);
         report->b = true;
         report->padFlag = true;
     }

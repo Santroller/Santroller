@@ -22,6 +22,19 @@ class InputActivationTrigger;
 
 using DeviceSlotKey = std::pair<DeviceSlotKind, uint16_t>;
 
+// What a profile tracks while it builds reports. Only a loaded profile needs it, and a config can hold
+// dozens of inactive profiles that only watch their triggers, so it's allocated on first use and freed
+// by release_to_triggers rather than costing every profile ~460 bytes of heap
+struct ProfileState
+{
+    InputQueue input_queue;
+    DrumState drum_state;
+    KeyboardState keyboard_state;
+    MouseState mouse_state;
+    ConsumerState consumer_state;
+    MidiState midi_state;
+};
+
 class Profile
 {
 public:
@@ -141,7 +154,10 @@ public:
         return it != devices.end() && supports_midi(it->second) ? it->second : nullptr;
     }
 
-    InputQueue input_queue;
+    // From the profile's opts, which inactive profiles load too, so they live outside ProfileState
+    bool queue_inputs = false;
+    uint32_t dequeue_interval_us = 1000;
+    InputQueue &input_queue() { return state().input_queue; }
     std::vector<ButtonMapping *> queued_mappings;
     std::vector<bool> queued_last_live;
     std::vector<ActionMapping *> action_mappings;
@@ -161,9 +177,14 @@ public:
     uint8_t socd_bit_for_output(const proto_Output &output) const;
     // Update every SOCD cleaned mapping, then release the directions socd_mode drops
     void update_socd(bool full_poll, bool send_events);
-    DrumState drum_state;
-    KeyboardState keyboard_state;
-    MouseState mouse_state;
-    ConsumerState consumer_state;
-    MidiState midi_state;
+    DrumState &drum_state() { return state().drum_state; }
+    KeyboardState &keyboard_state() { return state().keyboard_state; }
+    MouseState &mouse_state() { return state().mouse_state; }
+    ConsumerState &consumer_state() { return state().consumer_state; }
+    MidiState &midi_state() { return state().midi_state; }
+    // Allocates the state if this profile hasn't needed it yet
+    ProfileState &state();
+
+private:
+    std::unique_ptr<ProfileState> m_state;
 };

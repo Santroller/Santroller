@@ -449,9 +449,9 @@ void BTGamepadDevice::process_keyboard_mouse(bool full_poll, bool send_events)
     for (const auto &profile : profiles)
     {
         profile->reset_drum_state();
-        profile->keyboard_state.clear_all();
-        profile->mouse_state.clear_all();
-        profile->consumer_state.clear_all();
+        profile->keyboard_state().clear_all();
+        profile->mouse_state().clear_all();
+        profile->consumer_state().clear_all();
         for (const auto &mapping : profile->mappings)
         {
             mapping->update(full_poll, send_events);

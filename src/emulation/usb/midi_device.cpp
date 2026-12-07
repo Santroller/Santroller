@@ -47,7 +47,7 @@ void UsbMidiDevice::process(bool full_poll, bool send_events)
     for (const auto &profile : profiles)
     {
         profile->reset_drum_state();
-        profile->midi_state.clear_all();
+        profile->midi_state().clear_all();
         for (const auto &mapping : profile->mappings)
         {
             mapping->update(full_poll, send_events);
@@ -61,7 +61,7 @@ void UsbMidiDevice::process(bool full_poll, bool send_events)
         {
             led->update(full_poll, send_events);
         }
-        m_state.merge(profile->midi_state);
+        m_state.merge(profile->midi_state());
     }
     if (!tud_ready())
     {

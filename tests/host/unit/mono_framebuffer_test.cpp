@@ -188,12 +188,13 @@ TEST(MonoFramebuffer, ClipsAtTheEdges)
     auto frame = blank();
     frame.draw_text(120, 60, "Hello", 8, false);
     frame.fill_rect(-1000, -1000, 100000, 100000, true);
-    for (int page = 0; page < MonoFramebuffer::MAX_PAGES; page++)
+    // Only the panel's own pages exist
+    ASSERT_EQ(frame.page_bytes(), 8u * MonoFramebuffer::MAX_WIDTH);
+    for (int page = 0; page < 8; page++)
     {
         for (int col = 0; col < MonoFramebuffer::MAX_WIDTH; col++)
         {
-            // Only the panel's own pages are drawn on
-            ASSERT_EQ(frame.pages[page][col], page < 8 ? 0xFF : 0x00);
+            ASSERT_EQ(frame.pages[page][col], 0xFF);
         }
     }
 }
@@ -281,7 +282,8 @@ void reference_bitmap(MonoFramebuffer &frame, int x, int y, int w, int h, const 
 
 void expect_same(const MonoFramebuffer &a, const MonoFramebuffer &b, int trial)
 {
-    ASSERT_EQ(memcmp(a.pages, b.pages, sizeof(a.pages)), 0) << "trial " << trial;
+    ASSERT_EQ(a.page_bytes(), b.page_bytes()) << "trial " << trial;
+    ASSERT_EQ(memcmp(a.pages.get(), b.pages.get(), a.page_bytes()), 0) << "trial " << trial;
 }
 } // namespace
 
@@ -412,7 +414,7 @@ TEST(MonoFramebuffer, TextMatchesDrawingPixelByPixelAnywhere)
                         }
                     }
                 }
-                ASSERT_EQ(memcmp(fast.pages, slow.pages, sizeof(fast.pages)), 0)
+                ASSERT_EQ(memcmp(fast.pages.get(), slow.pages.get(), fast.page_bytes()), 0)
                     << "rotation " << (int)rotation << " x " << x << " y " << y << " scale " << scale;
             }
         }

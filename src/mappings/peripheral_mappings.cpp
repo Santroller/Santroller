@@ -22,11 +22,11 @@ void KeyboardButtonMapping::update_hid(uint8_t *buf)
     }
     if (m_mapping.mapping.which_mapping == proto_Output_consumerKey_tag)
     {
-        m_profile->consumer_state.set_key(m_mapping.mapping.mapping.consumerKey);
+        m_profile->consumer_state().set_key(m_mapping.mapping.mapping.consumerKey);
     }
     else
     {
-        m_profile->keyboard_state.set_key(m_mapping.mapping.mapping.keycode);
+        m_profile->keyboard_state().set_key(m_mapping.mapping.mapping.keycode);
     }
 }
 void KeyboardButtonMapping::update_wii(uint8_t format, uint8_t *buf)
@@ -77,7 +77,7 @@ void KeyboardPassthroughMapping::update_hid(uint8_t *buf)
     {
         if (!(m_masked_keys[key >> 5] & (1u << (key & 31))) && m_input->key_pressed(key))
         {
-            m_profile->keyboard_state.set_key(key);
+            m_profile->keyboard_state().set_key(key);
         }
     }
 }
@@ -92,7 +92,7 @@ void MouseAxisMapping::update_hid(uint8_t *buf)
     {
         return;
     }
-    auto &axes = m_profile->mouse_state.axes;
+    auto &axes = m_profile->mouse_state().axes;
     int32_t deflection = static_cast<int32_t>(m_calibrated_value) - 32768;
     switch (m_mapping.mapping.mapping.mouseAxis)
     {
@@ -162,7 +162,7 @@ void MouseButtonMapping::update_hid(uint8_t *buf)
     {
         return;
     }
-    auto &buttons = m_profile->mouse_state.buttons;
+    auto &buttons = m_profile->mouse_state().buttons;
     switch (m_mapping.mapping.mapping.mouseButton)
     {
     case Mouse_Left:
@@ -244,7 +244,7 @@ void MidiNoteMapping::update_hid(uint8_t *buf)
         }
         velocity = midi_velocity(strength);
     }
-    m_profile->midi_state.set_note(note.channel - 1, note.note, velocity);
+    m_profile->midi_state().set_note(note.channel - 1, note.note, velocity);
 }
 
 MidiControlMapping::MidiControlMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile) : AxisMapping(mapping, std::move(input), id, profile, true)
@@ -256,7 +256,7 @@ void MidiControlMapping::update_hid(uint8_t *buf)
     // set even at rest, as the control has to go back to 0 when it's let go
     const auto &control = m_mapping.mapping.mapping.midiControl;
     m_value = midi_scale(m_calibrated_value, m_value, 7);
-    m_profile->midi_state.set_control(control.channel - 1, control.control, m_value);
+    m_profile->midi_state().set_control(control.channel - 1, control.control, m_value);
 }
 
 MidiPitchBendMapping::MidiPitchBendMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile) : AxisMapping(mapping, std::move(input), id, profile, false)
@@ -266,7 +266,7 @@ MidiPitchBendMapping::MidiPitchBendMapping(const proto_Mapping &mapping, std::un
 void MidiPitchBendMapping::update_hid(uint8_t *buf)
 {
     m_value = midi_scale(m_calibrated_value, m_value, 14);
-    m_profile->midi_state.set_pitch_bend(m_mapping.mapping.mapping.midiPitchBend - 1, m_value);
+    m_profile->midi_state().set_pitch_bend(m_mapping.mapping.mapping.midiPitchBend - 1, m_value);
 }
 
 MidiPassthroughMapping::MidiPassthroughMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile) : ButtonMapping(mapping, std::move(input), id, profile)

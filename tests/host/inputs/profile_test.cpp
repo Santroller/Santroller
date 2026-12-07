@@ -39,7 +39,7 @@ protected:
         profile->mappings.push_back(std::move(mapping));
         // Same as load_mapping in src/config/config.cpp
         int8_t bit = InputQueue::bit_for_output(config.mapping, profile->subtype);
-        if (profile->input_queue.enabled && bit >= 0)
+        if (profile->queue_inputs && bit >= 0)
         {
             raw->set_queue_bit(bit);
             profile->queued_mappings.push_back(raw);
@@ -95,12 +95,12 @@ protected:
     void SetUp() override
     {
         ProfileTest::SetUp();
-        profile->input_queue.enabled = true;
-        profile->input_queue.interval_us = 1000;
+        profile->queue_inputs = true;
+        profile->dequeue_interval_us = 1000;
         green = add(output(proto_Output_ghButton_tag, GuitarHeroGuitar_Green), test_input(green_fret));
     }
     // What a report built now sends for a queue bit
-    bool shown(int8_t bit) { return profile->input_queue.presented(bit); }
+    bool shown(int8_t bit) { return profile->input_queue().presented(bit); }
 };
 } // namespace
 
@@ -109,7 +109,7 @@ TEST_F(ProfileTest, ReleaseToTriggersKeepsOnlyTheTriggers)
     int offs = 0;
     profile->leds.push_back(std::make_unique<TestLedMapping>(std::make_unique<CountingLedDevice>(&offs), profile, 0));
     profile->leds.push_back(std::make_unique<TestLedMapping>(std::make_unique<CountingLedDevice>(&offs), profile, 1));
-    profile->input_queue.enabled = true;
+    profile->queue_inputs = true;
     add(output(proto_Output_ghButton_tag, GuitarHeroGuitar_Green), std::make_unique<TestInput>());
     add(button_config(Gamepad_DpadUp), std::make_unique<TestInput>());
     profile->triggers.push_back(std::make_unique<ActivationTriggerList>());
@@ -267,11 +267,11 @@ TEST_F(ProfileTest, QueueBitsForEachOutput)
 
 TEST_F(InputQueueTest, OffDoesNothing)
 {
-    profile->input_queue.enabled = false;
+    profile->queue_inputs = false;
     green_fret->set(true);
     profile->sample_input_queue();
     EXPECT_FALSE(shown(0));
-    EXPECT_EQ(profile->input_queue.last_pushed(), 0);
+    EXPECT_EQ(profile->input_queue().last_pushed(), 0);
 }
 
 TEST_F(InputQueueTest, TapShorterThanAFrameIsStillShownForTheInterval)
@@ -343,8 +343,8 @@ TEST_F(InputQueueTest, SharedOutputIsReleasedBetweenPresses)
     // GuitarFreaks has one strum output fed by both strum switches: picking the other way while
     // the first is still held needs a release in between, or the game would see one long strum
     profile = make_profile(GuitarFreaks);
-    profile->input_queue.enabled = true;
-    profile->input_queue.interval_us = 1000;
+    profile->queue_inputs = true;
+    profile->dequeue_interval_us = 1000;
     TestInput *up_switch = nullptr;
     TestInput *down_switch = nullptr;
     add(output(proto_Output_gfButton_tag, GuitarFreaks_Strum), test_input(up_switch));

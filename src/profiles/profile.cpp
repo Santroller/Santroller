@@ -40,6 +40,7 @@ void Profile::release_to_triggers()
     mappings.shrink_to_fit();
     leds.clear();
     leds.shrink_to_fit();
+    m_state.reset();
     triggers_only = true;
 }
 
@@ -182,18 +183,35 @@ void Profile::update_actions()
     }
 }
 
+ProfileState &Profile::state()
+{
+    if (!m_state)
+    {
+        m_state = std::make_unique<ProfileState>();
+        m_state->input_queue.enabled = queue_inputs;
+        m_state->input_queue.interval_us = dequeue_interval_us;
+    }
+    return *m_state;
+}
+
 void Profile::reset_drum_state()
 {
-    drum_state.end_report(time_us_64());
-    drum_state.reset();
+    // Nothing has hit a drum on a profile without state
+    if (!m_state)
+    {
+        return;
+    }
+    m_state->drum_state.end_report(time_us_64());
+    m_state->drum_state.reset();
 }
 
 void Profile::sample_input_queue()
 {
-    if (!input_queue.enabled)
+    if (!queue_inputs)
     {
         return;
     }
+    auto &input_queue = this->input_queue();
     // Queued mappings are sampled before any shortcut builds a report, so let shortcuts mask
     // their queued members first or the press would already be in the queue
     for (auto &mapping : mappings)

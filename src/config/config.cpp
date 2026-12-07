@@ -440,7 +440,7 @@ bool load_mapping(pb_istream_t *stream, const pb_field_t *field, void **arg)
         auto *button = mapping->as_button_mapping();
         int8_t bit =
             InputQueue::bit_for_output(proto_mapping.mapping, profile->subtype);
-        if (profile->input_queue.enabled && button && bit >= 0)
+        if (profile->queue_inputs && button && bit >= 0)
         {
             button->set_queue_bit(bit);
             profile->queued_mappings.push_back(button);
@@ -906,11 +906,11 @@ bool load_opts(pb_istream_t *stream, const pb_field_t *field, void **arg)
     // GuitarFreaks has a single strum, so it always queues to turn quick
     // re-strums into separate picks
     bool guitar_freaks = profile->subtype == GuitarFreaks;
-    profile->input_queue.enabled =
+    profile->queue_inputs =
         (opts.has_queueInputs && opts.queueInputs) || guitar_freaks;
     // a frame, so a game polling once per frame sees the release between picks
     uint32_t default_interval = guitar_freaks ? 170 : 10;
-    profile->input_queue.interval_us =
+    profile->dequeue_interval_us =
         (opts.has_dequeueInterval100us ? opts.dequeueInterval100us
                                        : default_interval) *
         100;

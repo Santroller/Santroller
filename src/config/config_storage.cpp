@@ -331,26 +331,64 @@ void ConfigStorage::commit_auxiliary() const
         return;
     }
     // Data sits against the footer, so only the sectors from wherever the old or new data starts to the
-    // end change. Build them all before erasing anything, as the main config is read out of flash
+    // end change. The main config is read out of flash as it's rewritten, so they go one at a time in the
+    // order that never erases a sector before the bytes moving out of it are read: the main config only
+    // shifts by the change in aux size, towards the start when the data grows and away from it when it
+    // shrinks, so the sectors go from the start when it grows and from the end when it shrinks
     const uint32_t used = std::max(saved.data_size, data_size) + sizeof(ConfigFooter);
-    const uint32_t span = (used + FLASH_SECTOR_SIZE - 1) / FLASH_SECTOR_SIZE * FLASH_SECTOR_SIZE;
-    uint8_t *image = static_cast<uint8_t *>(malloc(span));
-    if (!image)
+    const uint32_t sectors = (used + FLASH_SECTOR_SIZE - 1) / FLASH_SECTOR_SIZE;
+    const uint32_t old_main_at = EEPROM_SIZE_BYTES - sizeof(ConfigFooter) - saved.data_size;
+    const uint32_t main_at = EEPROM_SIZE_BYTES - sizeof(ConfigFooter) - data_size;
+    const uint32_t aux_at = main_at + saved.main_size;
+    const uint32_t footer_at_offset = EEPROM_SIZE_BYTES - sizeof(ConfigFooter);
+    const uint8_t *flash = reinterpret_cast<const uint8_t *>(EEPROM_ADDRESS_START);
+
+    ConfigFooter footer = *footer_at(flash + EEPROM_SIZE_BYTES);
+    footer.dataSize = data_size;
+    footer.mainSize = saved.main_size;
+    footer.auxSize = cached.aux_size;
+    // The CRC covers main then aux, which are in two places until they're written
+    CRC32 crc;
+    crc.update(saved.data, saved.main_size);
+    crc.update(cached.data + cached.main_size, cached.aux_size);
+    footer.dataCrc = crc.finalize();
+
+    // The cache's free space in front of its data is zeros nothing reads, so a sector is built there when it
+    // fits rather than taking a sector of heap
+    const uint32_t cache_free = MAX_DATA_SIZE - cached.data_size;
+    uint8_t *sector = cache_free >= FLASH_SECTOR_SIZE ? EEPROM.writeCache
+                                                      : static_cast<uint8_t *>(malloc(FLASH_SECTOR_SIZE));
+    if (!sector)
     {
         printf("aux cfg save fail: no mem\r\n");
         return;
     }
-    const ConfigFooter *old_footer = footer_at(reinterpret_cast<const uint8_t *>(EEPROM_ADDRESS_START) + EEPROM_SIZE_BYTES);
-    uint8_t *data = image + span - sizeof(ConfigFooter) - data_size;
-    memset(image, 0, span - sizeof(ConfigFooter) - data_size);
-    memcpy(data, saved.data, saved.main_size);
-    memcpy(data + saved.main_size, cached.data + cached.main_size, cached.aux_size);
-    ConfigFooter footer = *old_footer;
-    footer.dataSize = data_size;
-    footer.mainSize = saved.main_size;
-    footer.auxSize = cached.aux_size;
-    footer.dataCrc = CRC32::calculate(data, data_size);
-    memcpy(image + span - sizeof(ConfigFooter), &footer, sizeof(footer));
-    FlashPROM::write_range(EEPROM_SIZE_BYTES - span, image, span);
-    free(image);
+    // Copies the part of [from, from + len) in the area that falls in the sector at sector_at
+    auto place = [&](uint32_t sector_at, uint32_t from, const uint8_t *src, uint32_t len) {
+        const uint32_t lo = std::max(from, sector_at);
+        const uint32_t hi = std::min(from + len, sector_at + FLASH_SECTOR_SIZE);
+        if (lo < hi)
+        {
+            memcpy(sector + (lo - sector_at), src + (lo - from), hi - lo);
+        }
+    };
+    const bool grows = data_size > saved.data_size;
+    for (uint32_t i = 0; i < sectors; i++)
+    {
+        const uint32_t n = grows ? sectors - 1 - i : i;
+        const uint32_t sector_at = EEPROM_SIZE_BYTES - (n + 1) * FLASH_SECTOR_SIZE;
+        memset(sector, 0, FLASH_SECTOR_SIZE);
+        place(sector_at, main_at, flash + old_main_at, saved.main_size);
+        place(sector_at, aux_at, cached.data + cached.main_size, cached.aux_size);
+        place(sector_at, footer_at_offset, reinterpret_cast<const uint8_t *>(&footer), sizeof(footer));
+        FlashPROM::write_range(sector_at, sector, FLASH_SECTOR_SIZE);
+    }
+    if (sector == EEPROM.writeCache)
+    {
+        memset(sector, 0, FLASH_SECTOR_SIZE);
+    }
+    else
+    {
+        free(sector);
+    }
 }

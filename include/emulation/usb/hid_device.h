@@ -221,7 +221,8 @@ private:
     uint32_t m_pair_last_scan = 0;
     uint64_t m_pair_last[NUM_BANK0_GPIOS];
     uint64_t m_pair_reported[NUM_BANK0_GPIOS];
-    uint8_t fw_update_tmp[4096];
+    // One block of an upload, gathered before it's written. Only exists while an update is running
+    std::unique_ptr<uint8_t[]> fw_update_tmp;
     proto_FirmwareUpdate update_state;
     std::shared_ptr<class SecondaryPicoDevice> m_target_secondary_pico = nullptr;
     // The upload is going to the radio firmware area rather than the app's download slot

@@ -498,8 +498,8 @@ TEST_F(Arcade, KeyboardKeyGoesToTheProfilesKeyboardState)
     config.mapping.which_mapping = proto_Output_keycode_tag;
     config.mapping.mapping.keycode = 0x04; // HID usage for A
     pressed<KeyboardButtonMapping>(config)->update_hid(nullptr);
-    EXPECT_TRUE(profile->keyboard_state.is_key_pressed(0x04));
-    EXPECT_FALSE(profile->keyboard_state.is_key_pressed(0x05));
+    EXPECT_TRUE(profile->keyboard_state().is_key_pressed(0x04));
+    EXPECT_FALSE(profile->keyboard_state().is_key_pressed(0x05));
 }
 
 TEST_F(Arcade, ReleasedKeyboardKeySetsNothing)
@@ -508,7 +508,7 @@ TEST_F(Arcade, ReleasedKeyboardKeySetsNothing)
     config.mapping.which_mapping = proto_Output_keycode_tag;
     config.mapping.mapping.keycode = 0xE0;
     pressed<KeyboardButtonMapping>(config, false)->update_hid(nullptr);
-    EXPECT_FALSE(profile->keyboard_state.is_key_pressed(0xE0));
+    EXPECT_FALSE(profile->keyboard_state().is_key_pressed(0xE0));
 }
 
 TEST_F(Arcade, ConsumerKeyGoesToTheConsumerState)
@@ -518,8 +518,8 @@ TEST_F(Arcade, ConsumerKeyGoesToTheConsumerState)
     config.mapping.mapping.consumerKey = 0xE9; // volume up
     pressed<KeyboardButtonMapping>(config)->update_hid(nullptr);
     pressed<KeyboardButtonMapping>(config)->update_hid(nullptr);
-    ASSERT_EQ(profile->consumer_state.count, 1);
-    EXPECT_EQ(profile->consumer_state.keys[0], 0xE9);
+    ASSERT_EQ(profile->consumer_state().count, 1);
+    EXPECT_EQ(profile->consumer_state().keys[0], 0xE9);
 }
 
 TEST_F(Arcade, MouseAxesAreSignedDeflection)
@@ -534,11 +534,11 @@ TEST_F(Arcade, MouseAxesAreSignedDeflection)
     at<MouseAxisMapping>(axis(Mouse_MoveY), 0)->update_hid(nullptr);
     at<MouseAxisMapping>(axis(Mouse_ScrollY), 0x9000)->update_hid(nullptr);
     at<MouseAxisMapping>(axis(Mouse_ScrollX), 0x7000)->update_hid(nullptr);
-    EXPECT_EQ(profile->mouse_state.axes[MouseState::X], 32767);
-    EXPECT_EQ(profile->mouse_state.axes[MouseState::Y], -32768);
+    EXPECT_EQ(profile->mouse_state().axes[MouseState::X], 32767);
+    EXPECT_EQ(profile->mouse_state().axes[MouseState::Y], -32768);
     // vertical scrolling is the wheel, horizontal is pan
-    EXPECT_EQ(profile->mouse_state.axes[MouseState::Wheel], 0x1000);
-    EXPECT_EQ(profile->mouse_state.axes[MouseState::Pan], -0x1000);
+    EXPECT_EQ(profile->mouse_state().axes[MouseState::Wheel], 0x1000);
+    EXPECT_EQ(profile->mouse_state().axes[MouseState::Pan], -0x1000);
 }
 
 TEST_F(Arcade, MouseAxisAtRestLeavesTheStateAlone)
@@ -546,9 +546,9 @@ TEST_F(Arcade, MouseAxisAtRestLeavesTheStateAlone)
     proto_Mapping config = stick_config();
     config.mapping.which_mapping = proto_Output_mouseAxis_tag;
     config.mapping.mapping.mouseAxis = Mouse_MoveX;
-    profile->mouse_state.axes[MouseState::X] = 5;
+    profile->mouse_state().axes[MouseState::X] = 5;
     at<MouseAxisMapping>(config, UINT16_MAX / 2)->update_hid(nullptr);
-    EXPECT_EQ(profile->mouse_state.axes[MouseState::X], 5);
+    EXPECT_EQ(profile->mouse_state().axes[MouseState::X], 5);
 }
 
 TEST_F(Arcade, MouseButtons)
@@ -563,7 +563,7 @@ TEST_F(Arcade, MouseButtons)
     pressed<MouseButtonMapping>(button(Mouse_Right))->update_hid(nullptr);
     pressed<MouseButtonMapping>(button(Mouse_Middle), false)->update_hid(nullptr);
     // HID mouse buttons: 1 is left, 2 right, 3 middle
-    EXPECT_EQ(profile->mouse_state.buttons, 0x01 | 0x02);
+    EXPECT_EQ(profile->mouse_state().buttons, 0x01 | 0x02);
 }
 
 // Guitar Hero Arcade: the tilt is a signed byte from -127 to 127 like the real guitar's accelerometer

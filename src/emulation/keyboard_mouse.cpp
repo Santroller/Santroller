@@ -36,7 +36,7 @@ void KeyboardMouseReports::collect(const std::vector<std::shared_ptr<Profile>> &
     int32_t mouse_axes[MouseState::AxisCount] = {0};
     for (const auto &profile : profiles)
     {
-        auto &state = profile->keyboard_state;
+        auto &state = profile->keyboard_state();
         // Modifier keys (left / right ctrl, shift, alt, gui) go in the modifier byte, not the key array
         for (uint8_t i = 0; i < 8; i++)
         {
@@ -89,9 +89,9 @@ void KeyboardMouseReports::collect(const std::vector<std::shared_ptr<Profile>> &
             memcpy(state.last_seen_keys, report->keycode, sizeof(report->keycode));
         }
         // media keys from every profile, ignoring repeats and anything past what the report holds
-        for (uint8_t i = 0; i < profile->consumer_state.count; i++)
+        for (uint8_t i = 0; i < profile->consumer_state().count; i++)
         {
-            uint16_t usage = profile->consumer_state.keys[i];
+            uint16_t usage = profile->consumer_state().keys[i];
             bool seen = false;
             for (uint8_t j = 0; j < consumer_count; j++)
             {
@@ -102,12 +102,12 @@ void KeyboardMouseReports::collect(const std::vector<std::shared_ptr<Profile>> &
                 m_consumer.usage[consumer_count++] = usage;
             }
         }
-        m_mouse_buttons |= profile->mouse_state.buttons;
+        m_mouse_buttons |= profile->mouse_state().buttons;
         for (uint8_t i = 0; i < MouseState::AxisCount; i++)
         {
-            if (profile->mouse_state.axes[i])
+            if (profile->mouse_state().axes[i])
             {
-                mouse_axes[i] = profile->mouse_state.axes[i];
+                mouse_axes[i] = profile->mouse_state().axes[i];
             }
         }
     }

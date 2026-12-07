@@ -828,7 +828,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
             break;
         case ReportId::ReportIdUploadFirmware: {
             tool_seen = true;
-            if (!config_mgr.is_updating_firmware())
+            if (!config_mgr.is_updating_firmware() || !fw_update_tmp)
             {
                 printf("fw update data before meta\r\n");
                 return false;
@@ -866,7 +866,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
                 remaining_block,
                 remaining_firmware,
             });
-            memcpy(fw_update_tmp + chunk_offset, buffer, to_copy);
+            memcpy(fw_update_tmp.get() + chunk_offset, buffer, to_copy);
             chunk_offset += to_copy;
             update_state.chunkOffset = chunk_offset;
             config_mgr.touch_firmware_update(millis());
@@ -882,7 +882,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
                     for (uint32_t i = 0; i < send_len; i += 256)
                     {
                         uint32_t len = std::min<uint32_t>(256, send_len - i);
-                        if (!m_target_secondary_pico->send_ota_chunk(firmware_offset + i, fw_update_tmp + i, len))
+                        if (!m_target_secondary_pico->send_ota_chunk(firmware_offset + i, fw_update_tmp.get() + i, len))
                         {
                             printf("2nd fw chunk send fail\r\n");
                             finish_firmware_update();
@@ -903,7 +903,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
                     {
                         update_state.offset = uploaded;
                         update_state.chunkOffset = 0;
-                        memset(fw_update_tmp, 0, sizeof(fw_update_tmp));
+                        memset(fw_update_tmp.get(), 0, firmware_write_block_size);
                     }
                 }
                 else if (m_radio_update)
@@ -912,7 +912,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
                         uploaded >= firmware_size
                             ? ((chunk_offset + firmware_write_alignment - 1) / firmware_write_alignment) * firmware_write_alignment
                             : firmware_write_block_size;
-                    bool ok = radio_fw_write_block(firmware_offset, fw_update_tmp, write_size);
+                    bool ok = radio_fw_write_block(firmware_offset, fw_update_tmp.get(), write_size);
                     if (ok && uploaded >= firmware_size)
                     {
                         ok = radio_fw_write_finish();
@@ -930,7 +930,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
                     }
                     update_state.offset = uploaded;
                     update_state.chunkOffset = 0;
-                    memset(fw_update_tmp, 0, sizeof(fw_update_tmp));
+                    memset(fw_update_tmp.get(), 0, firmware_write_block_size);
                 }
                 else
                 {
@@ -940,7 +940,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
                             ? ((chunk_offset + firmware_write_alignment - 1) / firmware_write_alignment) * firmware_write_alignment
                             : firmware_write_block_size;
                     bool write_failed = pfb_write_to_flash_aligned_256_bytes(
-                        fw_update_tmp,
+                        fw_update_tmp.get(),
                         firmware_offset,
                         write_size);
                     if (write_failed)
@@ -964,7 +964,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
                     {
                         update_state.offset = uploaded;
                         update_state.chunkOffset = 0;
-                        memset(fw_update_tmp, 0, sizeof(fw_update_tmp));
+                        memset(fw_update_tmp.get(), 0, firmware_write_block_size);
                     }
                     flash_write_end();
                     if (write_failed || uploaded >= firmware_size)
@@ -1029,6 +1029,11 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
                 return false;
             }
             update_state = decoded;
+            if (!fw_update_tmp)
+            {
+                // Zeroed, so a short last block pads with zeros
+                fw_update_tmp.reset(new uint8_t[firmware_write_block_size]());
+            }
             // printf("fw update offset: %02x\r\n", update_state.offset);
             tool_seen = true;
             config_mgr.touch_firmware_update(millis());
@@ -1044,7 +1049,7 @@ bool HIDConfigDevice::handle_set_report(uint8_t report_id, hid_report_type_t rep
             if (update_state.offset == 0)
             {
                 update_state.chunkOffset = 0;
-                memset(fw_update_tmp, 0, sizeof(fw_update_tmp));
+                memset(fw_update_tmp.get(), 0, firmware_write_block_size);
                 if (m_target_secondary_pico)
                 {
                     if (!m_target_secondary_pico->send_ota_begin(update_state.firmwareSize))
@@ -1153,6 +1158,7 @@ void HIDConfigDevice::finish_firmware_update()
         m_target_secondary_pico = nullptr;
     }
     ConfigManager::instance().finish_firmware_update();
+    fw_update_tmp.reset();
     lastKeepAlive = millis();
     m_teardown_pending = false;
     if (m_torn_down)

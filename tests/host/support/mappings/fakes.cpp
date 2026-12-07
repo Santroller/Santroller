@@ -31,10 +31,26 @@ bool Profile::other_strum_live(int8_t strum_bit) const
 }
 
 // Same as src/profiles/profile.cpp
+ProfileState &Profile::state()
+{
+    if (!m_state)
+    {
+        m_state = std::make_unique<ProfileState>();
+        m_state->input_queue.enabled = queue_inputs;
+        m_state->input_queue.interval_us = dequeue_interval_us;
+    }
+    return *m_state;
+}
+
+// Same as src/profiles/profile.cpp
 void Profile::reset_drum_state()
 {
-    drum_state.end_report(time_us_64());
-    drum_state.reset();
+    if (!m_state)
+    {
+        return;
+    }
+    m_state->drum_state.end_report(time_us_64());
+    m_state->drum_state.reset();
 }
 
 // No MIDI devices exist in these tests

@@ -1,6 +1,8 @@
 #pragma once
 #include <stdint.h>
 #include <string.h>
+#include <stddef.h>
+#include <memory>
 
 // A monochrome frame, laid out like the SSD1306 / SH1106 / SH1107 RAM: pages of 8 rows, each byte a column
 // of 8 pixels with the top one in bit 0. Drawing is in the frame's own coordinates, which are rotated onto
@@ -19,7 +21,7 @@ public:
     MonoFramebuffer() { configure(128, 64, 0); }
     // The panel's size, and how many quarter turns clockwise what is drawn is rotated by on it
     void configure(int panel_width, int panel_height, uint8_t rotation);
-    void clear() { memset(pages, 0, sizeof(pages)); }
+    void clear() { memset(pages.get(), 0, page_bytes()); }
     int width() const { return m_width; }
     int height() const { return m_height; }
     int panel_width() const { return m_panel_width; }
@@ -42,8 +44,10 @@ public:
     // The columns of row (0 to h - 1) inside the ellipse that fits a w x h box, none when left > right
     static void ellipse_span(int w, int h, int row, int &left, int &right);
 
-    // Indexed by the panel's page and column
-    uint8_t pages[MAX_PAGES][MAX_WIDTH];
+    // Indexed by the panel's page and column. Only the panel's own pages are allocated (configure sizes
+    // them), as a 128 x 64 panel needs half of what a 128 x 128 one does
+    std::unique_ptr<uint8_t[][MAX_WIDTH]> pages;
+    size_t page_bytes() const { return m_page_count * MAX_WIDTH; }
 
 private:
     // Where (x, y) is on the panel, false when it's off the edge
@@ -58,4 +62,5 @@ private:
     int m_panel_width;
     int m_panel_height;
     uint8_t m_rotation;
+    int m_page_count = 0;
 };

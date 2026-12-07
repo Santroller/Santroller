@@ -71,6 +71,8 @@ MonoDisplay::MonoDisplay(const mono_display_bus_t &bus, mono_display_controller_
     {
         m_frame.configure(128, height == 32 ? 32 : 64, rotation);
     }
+    // Only its pages are used, so they just have to match the panel's
+    m_shown.configure(m_frame.panel_width(), m_frame.panel_height(), 0);
 }
 
 void MonoDisplay::begin()

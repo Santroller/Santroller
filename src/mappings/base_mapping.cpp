@@ -366,7 +366,7 @@ void ButtonMapping::update_value(bool full_poll, bool send_events)
     sample(full_poll, send_events);
     if (m_queue_bit >= 0)
     {
-        bool pressed = m_profile->input_queue.presented(m_queue_bit);
+        bool pressed = m_profile->input_queue().presented(m_queue_bit);
         m_last_value = pressed;
         m_last_pressure =
             pressed ? (m_live_value ? m_live_pressure : UINT16_MAX) : 0;

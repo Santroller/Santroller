@@ -640,6 +640,54 @@ TEST_P(AuxOverAnUnsavedUpload, OnlyTheAuxBlockReachesFlash)
 
 INSTANTIATE_TEST_SUITE_P(AuxSizes, AuxOverAnUnsavedUpload, ::testing::Values(size_t(40), size_t(6000)));
 
+// The saved config is rewritten a sector at a time, reading the main config out of flash as it goes, so
+// it has to survive moving further than a sector either way, and the sector being built (in the cache's
+// free space, or on the heap when the cache is nearly full) mustn't leave anything behind
+struct AuxMove
+{
+    size_t saved_main;
+    size_t saved_aux;
+    size_t new_aux;
+    size_t uploaded_main;
+};
+
+class AuxOverALargeUnsavedUpload : public ConfigStorageTest, public ::testing::WithParamInterface<AuxMove>
+{
+};
+
+TEST_P(AuxOverALargeUnsavedUpload, MovesTheSavedConfigIntact)
+{
+    const auto p = GetParam();
+    const auto saved_main = pattern(p.saved_main, 120);
+    boot_with_flash_image(saved_main, pattern(p.saved_aux, 121));
+    const auto uploaded_main = pattern(p.uploaded_main, 122);
+    ASSERT_EQ(upload(storage, uploaded_main, pattern(10, 123)), WriteResult::Done);
+
+    AuxWrite aux{pattern(p.new_aux, 124)};
+    ASSERT_TRUE(storage.update_auxiliary(write_aux, &aux));
+    run_pending_commit();
+
+    ConfigImage image;
+    ASSERT_TRUE(storage.read_flash(image, false));
+    EXPECT_EQ(image.main_size, saved_main.size());
+    EXPECT_EQ(image_bytes(image), concat(saved_main, aux.bytes));
+    // The cache still holds the upload, with the free space in front of it still clear
+    ASSERT_TRUE(storage.read_flash(image, true));
+    EXPECT_EQ(image_bytes(image), concat(uploaded_main, aux.bytes));
+    const size_t free_size = MAX_DATA_SIZE - image.data_size;
+    EXPECT_EQ(std::vector<uint8_t>(cache(), cache() + free_size), std::vector<uint8_t>(free_size, 0));
+}
+
+INSTANTIATE_TEST_SUITE_P(Moves, AuxOverALargeUnsavedUpload,
+                         ::testing::Values(
+                             // Grows by more than two sectors
+                             AuxMove{20000, 8, 9000, 2000},
+                             // Shrinks by more than two sectors
+                             AuxMove{12000, 9000, 8, 2000},
+                             // The cache is too full to build a sector in
+                             AuxMove{20000, 8, 2000, 27000},
+                             AuxMove{20000, 3000, 8, 30000}));
+
 TEST_F(ConfigStorageTest, AuxOverAnUploadWithNothingSavedLeavesFlashAlone)
 {
     // There's no saved config to put the aux block onto, it's saved with the config when that is

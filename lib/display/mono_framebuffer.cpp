@@ -16,6 +16,12 @@ void MonoFramebuffer::configure(int panel_width, int panel_height, uint8_t rotat
     m_rotation = rotation & 3;
     m_width = m_rotation & 1 ? m_panel_height : m_panel_width;
     m_height = m_rotation & 1 ? m_panel_width : m_panel_height;
+    int page_count = (m_panel_height + 7) / 8;
+    if (page_count != m_page_count)
+    {
+        pages.reset(new uint8_t[page_count][MAX_WIDTH]);
+        m_page_count = page_count;
+    }
     clear();
 }
 

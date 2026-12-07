@@ -57,14 +57,14 @@ protected:
     // The keys a report built now would send
     void report()
     {
-        profile->keyboard_state.clear_all();
+        profile->keyboard_state().clear_all();
         for (auto &mapping : profile->mappings)
         {
             mapping->update(false, false);
             mapping->update_hid(nullptr);
         }
     }
-    bool sends(uint8_t keycode) { return profile->keyboard_state.is_key_pressed(keycode); }
+    bool sends(uint8_t keycode) { return profile->keyboard_state().is_key_pressed(keycode); }
 };
 } // namespace
 

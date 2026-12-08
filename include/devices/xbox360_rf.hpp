@@ -18,6 +18,9 @@ public:
     void end(bool full);
     void update(bool full_poll, bool send_events);
     bool using_pin(uint8_t pin);
+    // Kept across reloads with the same wiring: rebuilding it would init the module again, replaying its
+    // boot animation and cutting off a sync in progress
+    bool matches_reload_config(const proto_Device &config) const override;
     // The config tool's scan button syncs, like it starts pairing for Bluetooth
     void handle_command(proto_Command command);
     static constexpr uint8_t LED_COUNT = 8;

@@ -285,7 +285,9 @@ bool load_device(pb_istream_t *stream, const pb_field_t *field, void **arg)
     // plugged into it. SNES and joybus pads are kept too: rebuilding them forgets
     // the controller type, and finding it again reloads. A secondary pico would
     // have to connect and be configured again, forgetting what is held on it, so
-    // an input there picking a profile would never be seen held.
+    // an input there picking a profile would never be seen held. An Xbox 360 RF
+    // module would be initialised again, replaying its boot animation and cutting
+    // off a sync.
     const bool keep_on_full_reload =
         proto_device.which_device == proto_Device_peripheral_tag ||
         proto_device.which_device == proto_Device_psxEmulation_tag ||
@@ -294,7 +296,8 @@ bool load_device(pb_istream_t *stream, const pb_field_t *field, void **arg)
         proto_device.which_device == proto_Device_snesEmulation_tag ||
         proto_device.which_device == proto_Device_snes_tag ||
         proto_device.which_device == proto_Device_joybus_tag ||
-        proto_device.which_device == proto_Device_usbHost_tag;
+        proto_device.which_device == proto_Device_usbHost_tag ||
+        proto_device.which_device == proto_Device_xbox360Rf_tag;
     if (previous_device &&
         (keep_on_full_reload || !config_mgr.is_full_reload()) &&
         previous_device->matches_reload_config(proto_device))

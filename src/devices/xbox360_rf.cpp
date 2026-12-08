@@ -29,6 +29,18 @@ void Xbox360RfDevice::update(bool full_poll, bool send_events)
     m_rf.tick();
 }
 
+bool Xbox360RfDevice::matches_reload_config(const proto_Device &config) const
+{
+    if (config.which_device != proto_Device_xbox360Rf_tag)
+    {
+        return false;
+    }
+    const proto_Xbox360RfDevice &device = config.device.xbox360Rf;
+    return m_device.type == device.type && m_device.dataPin == device.dataPin &&
+           m_device.clockPin == device.clockPin && m_device.has_syncPin == device.has_syncPin &&
+           (!device.has_syncPin || m_device.syncPin == device.syncPin);
+}
+
 bool Xbox360RfDevice::using_pin(uint8_t pin)
 {
     return pin == m_device.dataPin || pin == m_device.clockPin || m_sync.using_pin(pin);

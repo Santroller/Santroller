@@ -85,6 +85,8 @@ void usb_host_add_assignable_interface(std::shared_ptr<UsbHostInterface> device)
 void usb_host_add_enumerating_interface(std::shared_ptr<UsbHostInterface> device);
 void usb_host_remove_enumerating_interface(UsbHostInterface *device);
 void usb_host_remove_assignable_interface(UsbHostInterface *device);
+// When the host stack started, in ms since boot (gip_fake::host_started_at)
+uint32_t usb_host_started_at();
 
 // Same as the firmware's
 inline bool any_key_pressed(UsbHostInterface &device)

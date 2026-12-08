@@ -33,6 +33,7 @@ inline std::vector<UsbHostInterface *> enumerating;
 inline std::vector<std::shared_ptr<UsbHostInterface>> assignable;
 inline int delayed_init_calls = 0;
 inline std::vector<std::pair<UsbHostInterface *, bool>> hotplug_events;
+inline uint32_t host_started_at = 0;      // usb_host_started_at(), in fake ms since boot
 
 void reset();
 } // namespace gip_fake

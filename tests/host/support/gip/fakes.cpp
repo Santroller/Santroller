@@ -27,6 +27,7 @@ void gip_fake::reset()
     assignable.clear();
     delayed_init_calls = 0;
     hotplug_events.clear();
+    host_started_at = 0;
     for (auto &dev : host_devices)
     {
         if (dev)
@@ -54,6 +55,11 @@ bool UsbHostInterface::send_intr_xfer(uint8_t endpoint, const void *buffer, uint
     const uint8_t *bytes = (const uint8_t *)buffer;
     gip_fake::host_out.push_back({endpoint, std::vector<uint8_t>(bytes, bytes + len)});
     return true;
+}
+
+uint32_t usb_host_started_at()
+{
+    return gip_fake::host_started_at;
 }
 
 void usb_host_add_assignable_interface(std::shared_ptr<UsbHostInterface> device)

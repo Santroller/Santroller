@@ -6,6 +6,7 @@
 #include "devices/stp16cpc.hpp"
 #include "devices/vtechexpander.hpp"
 #include "devices/display.hpp"
+#include "devices/xbox360_rf.hpp"
 
 std::unique_ptr<LedMappingDevice> LedFactory::create_led_device(
     const proto_LedDevice &proto_led_device,
@@ -61,6 +62,15 @@ std::unique_ptr<LedMappingDevice> LedFactory::create_led_device(
         return std::make_unique<STP16CPCLedDevice>(
             proto_led_device.device.stp16,
             std::static_pointer_cast<STP16CPCDevice>(profile->devices[proto_led_device.device.stp16.deviceId]));
+
+    case proto_LedDevice_xbox360Rf_tag:
+        if (profile->devices.find(proto_led_device.device.xbox360Rf.deviceId) == profile->devices.end())
+        {
+            return nullptr;
+        }
+        return std::make_unique<Xbox360RfLedDevice>(
+            proto_led_device.device.xbox360Rf,
+            std::static_pointer_cast<Xbox360RfDevice>(profile->devices[proto_led_device.device.xbox360Rf.deviceId]));
 
     case proto_LedDevice_vtechExpander_tag:
         if (profile->devices.find(proto_led_device.device.vtechExpander.deviceId) == profile->devices.end())

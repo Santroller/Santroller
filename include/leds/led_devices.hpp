@@ -8,6 +8,7 @@
 #include "devices/mpr121.hpp"
 #include "devices/display.hpp"
 #include "devices/gpio_led_group.hpp"
+#include "devices/xbox360_rf.hpp"
 #include "leds/display_element_data.hpp"
 #include "input/input.hpp"
 #include <memory>
@@ -138,6 +139,28 @@ public:
 protected:
     proto_STP16CPCLedDevice m_device;
     std::shared_ptr<STP16CPCDevice> m_led_device;
+};
+
+// Quadrant LEDs on an Xbox 360 RF module's ring, which are only on or off
+class Xbox360RfLedDevice : public LedMappingDevice
+{
+public:
+    Xbox360RfLedDevice(proto_Xbox360RfLedDevice device, std::shared_ptr<Xbox360RfDevice> led_device) : LedMappingDevice(), m_device(device), m_led_device(std::move(led_device))
+    {
+        setup();
+    }
+    void off();
+    void write_val(uint16_t val);
+    void write_val_raw(uint8_t index, uint8_t r, uint8_t g, uint8_t b, uint8_t brightness);
+    void write_val_at(uint8_t index, uint16_t val) override;
+    void setup();
+    bool supports_brightness();
+    uint8_t led_count();
+    LedId led_id(uint8_t i);
+
+protected:
+    proto_Xbox360RfLedDevice m_device;
+    std::shared_ptr<Xbox360RfDevice> m_led_device;
 };
 
 class DMXLedDevice : public LedMappingDevice

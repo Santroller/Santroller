@@ -9,6 +9,14 @@
 #define RF_SLIM_START 0x012
 #define RF_BOOT_ANIM 0x085
 #define RF_SYNC 0x004
+// Which way the ring is mounted, which decides the quadrant each LED bit lights
+#define RF_CONFIG_HORIZONTAL 0x010
+// The quadrant LEDs, ORed with a bit per quadrant (bit 0 top left, 1 top right, 2 bottom left, 3 bottom right)
+#define RF_LED_GREEN 0x0A0
+#define RF_LED_RED 0x0B0
+// On the slim module RF_LED_RED's bits pick power LED modes instead, as it has no red quadrants. This one
+// lights it red.
+#define RF_SLIM_POWER_RED 0x08
 #define RF_COMMAND_BITS 10
 // The slim module needs this long after each falling edge before the data changes
 #define RF_SLIM_HOLD_US 1000
@@ -33,6 +41,9 @@ bool Xbox360Rf::begin()
     m_head = 0;
     m_count = 0;
     m_sending = false;
+    // init clears the LEDs
+    m_sent_green = 0;
+    m_sent_red = 0;
     m_next_at = to_ms_since_boot(get_absolute_time()) + RF_POWER_ON_DELAY_MS;
     send_init();
     return true;
@@ -54,6 +65,7 @@ void Xbox360Rf::end()
 void Xbox360Rf::send_init()
 {
     queue(m_slim ? RF_SLIM_START : RF_FAT_LED_INIT, RF_COMMAND_BITS);
+    queue(RF_CONFIG_HORIZONTAL, RF_COMMAND_BITS);
     queue(RF_BOOT_ANIM, RF_COMMAND_BITS);
 }
 
@@ -67,6 +79,20 @@ void Xbox360Rf::send_sync()
         }
     }
     queue(RF_SYNC, RF_COMMAND_BITS);
+}
+
+void Xbox360Rf::set_leds(uint8_t green, uint8_t red)
+{
+    m_green = green & 0x0F;
+    if (m_slim)
+    {
+        // only red's first bit means anything here, and it's the power LED
+        m_red = red & 1 ? RF_SLIM_POWER_RED : 0;
+    }
+    else
+    {
+        m_red = red & 0x0F;
+    }
 }
 
 void Xbox360Rf::queue(uint16_t bits, uint8_t count)
@@ -112,7 +138,7 @@ void Xbox360Rf::tick()
         if (idle())
         {
             m_sending = false;
-            m_next_at = now + COMMAND_GAP_MS;
+            m_next_at = now + m_gap_ms;
         }
         else if (now - m_sent_at > COMMAND_TIMEOUT_MS)
         {
@@ -123,16 +149,42 @@ void Xbox360Rf::tick()
         }
         return;
     }
-    if (!m_count || (int32_t)(now - m_next_at) < 0)
+    if ((int32_t)(now - m_next_at) < 0)
     {
         return;
     }
-    Command cmd = m_queue[m_head];
-    m_head = (m_head + 1) % QUEUE_SIZE;
-    m_count--;
-    uint32_t bits = cmd.bits;
-    uint8_t count = cmd.count;
-    if (m_slim && cmd.bits == RF_SYNC)
+    if (m_count)
+    {
+        Command cmd = m_queue[m_head];
+        m_head = (m_head + 1) % QUEUE_SIZE;
+        m_count--;
+        start(cmd.bits, cmd.count, now, false);
+    }
+    else if (m_green != m_sent_green)
+    {
+        m_sent_green = m_green;
+        start(RF_LED_GREEN | m_green, RF_COMMAND_BITS, now, true);
+    }
+    else if (m_red != m_sent_red)
+    {
+        m_sent_red = m_red;
+        start(RF_LED_RED | m_red, RF_COMMAND_BITS, now, true);
+    }
+}
+
+void Xbox360Rf::start(uint16_t cmd_bits, uint8_t cmd_count, uint32_t now, bool led)
+{
+    uint32_t bits = cmd_bits;
+    uint8_t count = cmd_count;
+    m_gap_ms = led ? LED_COMMAND_GAP_MS : COMMAND_GAP_MS;
+    if (led)
+    {
+        // hold the last bit for one more full clock before releasing data, as RFBoardPico does: without it
+        // the module misses the next command when they're sent back to back
+        bits = (bits << 1) | (bits & 1);
+        count++;
+    }
+    else if (m_slim && cmd_bits == RF_SYNC)
     {
         // the slim module needs data held high for one more clock after sync
         bits = (bits << 1) | 1;

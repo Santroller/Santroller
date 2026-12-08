@@ -159,6 +159,13 @@ message GpioGroupLedDevice {
   required int32 deviceId = 1;
   repeated uint32 activeLed = 2;
 }
+// Quadrant LEDs on an Xbox 360 RF module's ring: 0 - 3 green, 4 - 7 red, each top left, top right, bottom
+// left, bottom right. A quadrant with both lit shows amber. Slim modules have no red quadrants: there 4 lights
+// the power LED red, and 5 - 7 do nothing.
+message Xbox360RfLedDevice {
+  required int32 deviceId = 1;
+  repeated uint32 activeLed = 2;
+}
 // One frame of a display element's animation. Anything left unset is the element's own.
 message DisplayFrame {
   // Text elements only
@@ -209,6 +216,7 @@ message LedDevice {
     MPR121LedDevice mpr121 = 9;
     DisplayLedDevice display = 10;
     GpioGroupLedDevice gpioGroup = 11;
+    Xbox360RfLedDevice xbox360Rf = 12;
   }
 }
 message LedMapping {

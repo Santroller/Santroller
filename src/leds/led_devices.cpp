@@ -144,6 +144,53 @@ void STP16CPCLedDevice::off()
     }
 }
 
+void Xbox360RfLedDevice::write_val(uint16_t val)
+{
+    for (int i = 0; i < m_device.activeLed_count; i++)
+    {
+        write_val_at(i, val);
+    }
+}
+void Xbox360RfLedDevice::write_val_raw(uint8_t i, uint8_t r, uint8_t g, uint8_t b, uint8_t brightness)
+{
+    if (m_device.activeLed[i] < Xbox360RfDevice::LED_COUNT)
+    {
+        m_led_device->set_led(m_device.activeLed[i], r, g, b, brightness);
+    }
+}
+void Xbox360RfLedDevice::write_val_at(uint8_t i, uint16_t val)
+{
+    if (m_device.activeLed[i] >= Xbox360RfDevice::LED_COUNT)
+    {
+        return;
+    }
+    // On or off, so a partly lit LED rounds to the nearer one
+    uint8_t on = val > UINT16_MAX / 2 ? 255 : 0;
+    m_led_device->set_led(m_device.activeLed[i], on, on, on, 0);
+}
+uint8_t Xbox360RfLedDevice::led_count()
+{
+    return m_device.activeLed_count;
+}
+LedId Xbox360RfLedDevice::led_id(uint8_t i)
+{
+    return {m_led_device.get(), (uint32_t)m_device.activeLed[i]};
+}
+bool Xbox360RfLedDevice::supports_brightness()
+{
+    return false;
+}
+void Xbox360RfLedDevice::setup()
+{
+}
+void Xbox360RfLedDevice::off()
+{
+    for (int i = 0; i < m_device.activeLed_count; i++)
+    {
+        write_val_at(i, 0);
+    }
+}
+
 void VTechGuitarIoExpanderLedDevice::write_val(uint16_t val)
 {
     for (int i = 0; i < 8; i++)

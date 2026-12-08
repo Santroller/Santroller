@@ -47,6 +47,11 @@ static bool m_last_dp_first = false;
 static int8_t m_last_second_pin = -1;
 static bool m_last_second_dm_first = false;
 static volatile uint32_t m_devices_changed = 0;
+static uint32_t m_host_started_at = 0;
+uint32_t usb_host_started_at()
+{
+    return m_host_started_at;
+}
 enum class GameSirResetStage : uint8_t
 {
     Idle,
@@ -464,6 +469,7 @@ void USBHostHardwareDevice::begin()
     pio_sm_unclaim(pio, rx_sm);
     pio_sm_unclaim(pio, eop_sm);
     tusb_init(TUH_OPT_RHPORT, &rh_init);
+    m_host_started_at = millis();
     // Before SOF starts, so no frame runs while the port is being added. Its devices show up as root port 2
     const int8_t second_pin = second_port_pin(m_device);
     if (second_pin >= 0 && abs(second_pin - m_device.firstPin) >= 2)

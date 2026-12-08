@@ -161,6 +161,8 @@ void usb_host_remove_assignable_interface(UsbHostInterface *device);
 void usb_host_remove_enumerating_interface(UsbHostInterface *device);
 void usb_host_remove_interfaces_by_address(uint8_t dev_addr);
 size_t usb_host_assignable_interface_count();
+// When this pico last started its USB host, so a device can tell one that was already plugged in from a hotplug
+uint32_t usb_host_started_at();
 // What profiles can be assigned to on this pico's USB host, for a secondary pico to pass on to its master
 const std::vector<std::shared_ptr<UsbHostInterface>> &usb_host_assignable_interfaces();
 // Turns off the wireless controller with this hotplug event sourceId, if it can be

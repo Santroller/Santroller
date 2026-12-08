@@ -23,6 +23,10 @@ extern "C"
 
 #include <algorithm>
 
+// How soon after the host starts a device must be configured to count as already plugged in. Leaves room for
+// one behind a hub, which enumerates after the hub does
+#define GIP_RESET_WINDOW_MS 3000u
+
 static void xone_on_device_descriptor_wrapper(void *context, SubType subtype);
 static void xone_on_arrival_wrapper(void *context);
 static void xone_queue_packet_wrapper(void *context, const uint8_t *data, uint16_t len);
@@ -244,7 +248,10 @@ bool XboxOneHost::set_config()
         usbh_edpt_xfer(m_dev_addr, m_ep_in, m_ep_in_buf, m_ep_in_size);
     }
     m_configured_at = to_ms_since_boot(get_absolute_time());
-    m_resets_sent = 0;
+    // Only one that was already plugged in when the host started may have stayed powered through it. A hotplugged
+    // one just powered up and will announce itself, though a wireless dongle only once its controller links,
+    // which can take longer than the reset wait, and a reset drops that link
+    m_resets_left = m_configured_at - usb_host_started_at() < GIP_RESET_WINDOW_MS ? 3 : 0;
 
     return true;
 }
@@ -356,13 +363,12 @@ void XboxOneHost::update(bool full_poll, bool send_events)
     }
 
     // It only announces itself when it powers up, so one that stayed powered while the host restarted
-    // (a config reload, the secondary pico rebooting) stays silent until it's replugged. A reset makes it
-    // announce again
-    if (!m_gip_device.vendor_id && m_resets_sent < 3 && now - m_configured_at > 1000u + 2000u * m_resets_sent)
+    // (the secondary pico rebooting) stays silent until it's replugged. A reset makes it announce again
+    if (!m_gip_device.vendor_id && m_resets_left && now - m_configured_at > 1000u + 2000u * (3u - m_resets_left))
     {
         uint8_t data[] = {GIP_STATE_RESET};
         send_feedback_packet(GIP_SET_STATE, true, data, sizeof(data));
-        m_resets_sent++;
+        m_resets_left--;
     }
 
     // Update GIP device - handles ACK timeout and outgoing packets

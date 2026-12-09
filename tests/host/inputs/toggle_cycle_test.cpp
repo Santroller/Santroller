@@ -550,3 +550,125 @@ TEST_F(CycleTest, EmptyValueListDoesNotCrash)
         },
         ::testing::ExitedWithCode(0), "");
 }
+
+namespace
+{
+// inputDirect: one input per position, null where a position has none
+std::vector<std::unique_ptr<Input>> direct_inputs(std::vector<TestInput **> outs)
+{
+    std::vector<std::unique_ptr<Input>> inputs;
+    for (auto *out : outs)
+    {
+        if (out)
+        {
+            inputs.push_back(test_input(*out));
+        }
+        else
+        {
+            inputs.push_back(nullptr);
+        }
+    }
+    return inputs;
+}
+} // namespace
+
+TEST_F(CycleTest, DirectInputsJumpStraightToTheirPosition)
+{
+    // Issue 441: Share + a solo fret picks a pickup position, instead of stepping
+    // through the ones in between
+    auto device = cycle_device(6, 0, {0x1900, 0x4c00, 0x9600, 0xb200, 0xe500});
+    CycleInput pickup;
+    TestInput *first = nullptr;
+    TestInput *fourth = nullptr;
+    pickup.load(proto_CycleInput_init_default, device, nullptr, nullptr,
+                direct_inputs({&first, nullptr, nullptr, &fourth}));
+    pickup.tick_analog();
+    clock_ms::advance(150);
+    fourth->set(true);
+    EXPECT_EQ(pickup.tick_analog(), 0xb200);
+    fourth->set(false);
+    pickup.tick_analog();
+    clock_ms::advance(150);
+    first->set(true);
+    EXPECT_EQ(pickup.tick_analog(), 0x1900);
+    auto events = events_of(proto_Event_cycle_tag);
+    ASSERT_EQ(events.size(), 2u);
+    EXPECT_EQ(events[0].event.cycle.state, 3u);
+    EXPECT_EQ(events[1].event.cycle.state, 0u);
+    EXPECT_EQ(fake_config::aux_cycles.back(), std::make_pair(6u, 0u));
+}
+
+TEST_F(CycleTest, DirectInputForTheCurrentPositionChangesNothing)
+{
+    auto device = cycle_device(6, 2, {1, 2, 3});
+    CycleInput cycle;
+    TestInput *third = nullptr;
+    cycle.load(proto_CycleInput_init_default, device, nullptr, nullptr,
+               direct_inputs({nullptr, nullptr, &third}));
+    cycle.tick_analog();
+    clock_ms::advance(150);
+    third->set(true);
+    EXPECT_EQ(cycle.tick_analog(), 3);
+    EXPECT_TRUE(events_of(proto_Event_cycle_tag).empty());
+}
+
+TEST_F(CycleTest, DirectInputHeldWhenLoadedNeedsARelease)
+{
+    // Selecting can switch profiles and rebuild the inputs while the combo is
+    // still held; that mustn't count as another press
+    auto device = cycle_device(6, 0, {1, 2, 3});
+    CycleInput cycle;
+    TestInput *second = nullptr;
+    cycle.load(proto_CycleInput_init_default, device, nullptr, nullptr,
+               direct_inputs({nullptr, &second}));
+    second->set(true);
+    clock_ms::advance(150);
+    EXPECT_EQ(cycle.tick_analog(), 1);
+    second->set(false);
+    cycle.tick_analog();
+    second->set(true);
+    EXPECT_EQ(cycle.tick_analog(), 2);
+}
+
+TEST_F(CycleTest, DirectInputsPastTheValuesAreIgnored)
+{
+    // The value list can shrink after the direct inputs were set up
+    auto device = cycle_device(6, 0, {1, 2});
+    CycleInput cycle;
+    TestInput *third = nullptr;
+    cycle.load(proto_CycleInput_init_default, device, nullptr, nullptr,
+               direct_inputs({nullptr, nullptr, &third}));
+    cycle.tick_analog();
+    clock_ms::advance(150);
+    third->set(true);
+    EXPECT_EQ(cycle.tick_analog(), 1);
+}
+
+TEST_F(CycleTest, DirectInputsShareTheBounceFilter)
+{
+    auto device = cycle_device(6, 0, {1, 2, 3});
+    CycleInput cycle;
+    TestInput *step = nullptr;
+    TestInput *third = nullptr;
+    cycle.load(proto_CycleInput_init_default, device, test_input(step), nullptr,
+               direct_inputs({nullptr, nullptr, &third}));
+    clock_ms::advance(150);
+    step->set(true);
+    EXPECT_EQ(cycle.tick_analog(), 2);
+    clock_ms::advance(50);
+    third->set(true);
+    cycle.tick_analog();
+    EXPECT_EQ(cycle.tick_analog(), 2);
+}
+
+TEST_F(CycleTest, SetupCoversDirectInputs)
+{
+    auto device = cycle_device(6, 0, {1, 2, 3});
+    CycleInput cycle;
+    TestInput *second = nullptr;
+    auto direct = direct_inputs({nullptr, &second});
+    cycle.load(proto_CycleInput_init_default, device, nullptr, nullptr,
+               std::move(direct));
+    cycle.setup();
+    EXPECT_EQ(second->setups, 1);
+}

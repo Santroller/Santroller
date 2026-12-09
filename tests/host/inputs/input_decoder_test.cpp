@@ -115,6 +115,18 @@ Bytes cycle(const Bytes &forward, const Bytes &reverse,
     return wrapped(proto_Input_cycle_tag, payload);
 }
 
+// A cycle with only direct inputs; an empty Bytes is a position without one
+Bytes direct_cycle(std::initializer_list<Bytes> direct)
+{
+    Bytes payload;
+    number(payload, proto_CycleInput_deviceid_tag, 5);
+    for (const auto &input : direct)
+    {
+        message(payload, proto_CycleInput_inputDirect_tag, input);
+    }
+    return wrapped(proto_Input_cycle_tag, payload);
+}
+
 Bytes legacy_trigger_cycle(const Bytes &forward,
                            proto_AnalogToDigitalTriggerType trigger,
                            int32_t trigger_value)
@@ -235,6 +247,25 @@ TEST_F(InputDecoderTest, CyclingShortcutsKeepBothDirectionsInEitherWireOrder)
         input->tick_analog();
         clock_ms::advance(150);
     }
+}
+
+TEST_F(InputDecoderTest, CycleDirectInputsKeepTheirPositions)
+{
+    // Share + a solo fret per position (issue 441), with the second position left
+    // empty: the third entry still selects the third value
+    auto input = decode(direct_cycle(
+        {shortcut({gpio(2), gpio(3)}), {}, shortcut({gpio(2), gpio(4)})}));
+    ASSERT_NE(input, nullptr);
+    input->setup();
+    input->tick_analog();
+    clock_ms::advance(150);
+    fake_pins::state[2] = fake_pins::state[4] = true;
+    EXPECT_EQ(input->tick_analog(), 30);
+    fake_pins::state[4] = false;
+    input->tick_analog();
+    clock_ms::advance(150);
+    fake_pins::state[3] = true;
+    EXPECT_EQ(input->tick_analog(), 10);
 }
 
 TEST_F(InputDecoderTest, ShortcutCanContainACycleAndAToggle)

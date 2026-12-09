@@ -11,6 +11,9 @@ message CycleInput {
   optional AnalogToDigitalTriggerType trigger = 4;
   optional int32 triggerValue = 5;
   optional int32 maxTriggerValue = 6;
+  // Inputs that jump straight to a position: a press of inputDirect[i] selects value i of the cycle
+  // device. Positions without one hold an empty Input.
+  repeated Input inputDirect = 7;
 }
 message ToggleInput {
   required int32 deviceid = 1;

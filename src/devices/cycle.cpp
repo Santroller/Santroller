@@ -52,6 +52,19 @@ void CycleDevice::cycle(bool forward)
     set_index(step_index(forward));
 }
 
+void CycleDevice::select(uint32_t index)
+{
+    if (index >= m_states.size() || millis() - m_last < 100)
+    {
+        return;
+    }
+    m_last = millis();
+    if (index != m_current_index)
+    {
+        set_index(index);
+    }
+}
+
 uint32_t CycleDevice::step_index(bool forward) const
 {
     if (forward)

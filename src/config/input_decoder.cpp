@@ -37,6 +37,28 @@ bool decode_shortcut_child(pb_istream_t *stream, const pb_field_t *,
     }
     return true;
 }
+// inputDirect of a cycle input. Every entry keeps its place, even an empty one, as the place is the
+// position it selects
+struct CycleDirectDecoder
+{
+    std::shared_ptr<Profile> profile;
+    std::vector<std::unique_ptr<Input>> inputs;
+};
+
+bool decode_cycle_direct_child(pb_istream_t *stream, const pb_field_t *,
+                               void **arg)
+{
+    auto &parent = *static_cast<CycleDirectDecoder *>(*arg);
+    InputDecoder decoder{parent.profile};
+    proto_Input input = proto_Input_init_default;
+    prepare_child(input, decoder);
+    if (!pb_decode_ex(stream, proto_Input_fields, &input, PB_DECODE_NOINIT))
+    {
+        return false;
+    }
+    parent.inputs.push_back(decoder.take(input));
+    return true;
+}
 } // namespace
 
 std::unique_ptr<Input> InputDecoder::take(const proto_Input &input)
@@ -141,9 +163,12 @@ bool InputDecoder::decode_special(pb_istream_t *stream, const pb_field_t *field,
     case proto_Input_cycle_tag: {
         InputDecoder forward{decoder.profile};
         InputDecoder reverse{decoder.profile};
+        CycleDirectDecoder direct{decoder.profile, {}};
         proto_CycleInput config = proto_CycleInput_init_default;
         prepare_child(config.input, forward);
         prepare_child(config.inputReverse, reverse);
+        config.inputDirect.funcs.decode = decode_cycle_direct_child;
+        config.inputDirect.arg = &direct;
         if (!pb_decode_ex(stream, proto_CycleInput_fields, &config,
                           PB_DECODE_NOINIT))
         {
@@ -163,7 +188,8 @@ bool InputDecoder::decode_special(pb_istream_t *stream, const pb_field_t *field,
             cycle->load(config, std::static_pointer_cast<CycleDevice>(device->second),
                         config.has_input ? forward.take(config.input) : nullptr,
                         config.has_inputReverse ? reverse.take(config.inputReverse)
-                                                : nullptr);
+                                                : nullptr,
+                        std::move(direct.inputs));
         }
         decoder.special = std::move(cycle);
         return true;

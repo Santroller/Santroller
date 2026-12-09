@@ -13,6 +13,8 @@ public:
     void update(bool full_poll, bool send_events);
     bool using_pin(uint8_t pin);
     void cycle(bool forward);
+    // Jump straight to a position, with the same bounce filter as cycle
+    void select(uint32_t index);
     void handle_command(proto_Command command) override;
     uint32_t get_value() { return m_current_value; }
     // Whether the forward / backward input was down when last seen. Kept here, as stepping can switch

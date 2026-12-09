@@ -82,6 +82,8 @@ struct BtClassicSlot
     hci_con_handle_t con_handle = HCI_CON_HANDLE_INVALID;
     std::shared_ptr<BluetoothHostInterface> host;
     bool pending_destroy = false;
+    // We closed HID to turn the controller off, so the ACL link goes too once it's closed
+    bool drop_acl = false;
     // Host still has to be created by btc_tick(). Kept apart from `action` so later
     // events (descriptor, set protocol) can't overwrite it before the tick runs.
     bool needs_host = false;
@@ -115,6 +117,7 @@ static BtClassicSlot *bt_slot_alloc(uint16_t cid)
             s.cid = cid;
             s.con_handle = HCI_CON_HANDLE_INVALID;
             s.pending_destroy = false;
+            s.drop_acl = false;
             s.action = PendingAction::None;
             s.needs_host = false;
             s.vid = 0;
@@ -1215,6 +1218,27 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             break;
         }
 
+        case HCI_EVENT_LINK_KEY_REQUEST: {
+            // btstack has already loaded the key into the connection and replies from hci_run with the
+            // same test as here
+            hci_event_link_key_request_get_bd_addr(packet, event_addr);
+            hci_connection_t *conn = hci_connection_for_bd_addr_and_type(event_addr, BD_ADDR_TYPE_ACL);
+            if (!conn)
+                break;
+            bool have = conn->link_key_type != INVALID_LINK_KEY;
+            bool ok = have && gap_security_level_for_link_key_type(conn->link_key_type) >= conn->requested_security_level;
+            printf("lk req %s t=%u lvl=%u %02x%02x%02x%02x %s\r\n", bd_addr_to_str(event_addr),
+                   conn->link_key_type, conn->requested_security_level, conn->link_key[0], conn->link_key[1],
+                   conn->link_key[2], conn->link_key[3], ok ? "reply" : "neg");
+            break;
+        }
+
+        case HCI_EVENT_LINK_KEY_NOTIFICATION:
+            hci_event_link_key_request_get_bd_addr(packet, event_addr); // same offset
+            printf("lk new %s t=%u %02x%02x%02x%02x\r\n", bd_addr_to_str(event_addr), packet[24], packet[8],
+                   packet[9], packet[10], packet[11]);
+            break;
+
         case HCI_EVENT_USER_CONFIRMATION_REQUEST: {
             hci_event_user_confirmation_request_get_bd_addr(packet, event_addr);
             printf("ssp auto accept %s\r\n", bd_addr_to_str(event_addr));
@@ -1505,6 +1529,14 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     // connection before btc_tick() gets to free this slot.
                     slot->cid = 0;
                     slot->action = PendingAction::Disconnected;
+                    // BTstack leaves the ACL link up with no channels on it (its idle check only runs once,
+                    // 10s after connecting), and controllers only turn off when the link drops. BlueZ drops
+                    // it as soon as the last channel closes.
+                    if (slot->drop_acl && slot->con_handle != HCI_CON_HANDLE_INVALID)
+                    {
+                        printf("classic drop acl h=%04x\r\n", slot->con_handle);
+                        gap_disconnect(slot->con_handle);
+                    }
                 }
                 auto pending = pending_connection_by_cid(cid);
                 if (pending)
@@ -1605,6 +1637,8 @@ bool btc_has_connected_device()
 
 void btc_disconnect(uint16_t hid_cid)
 {
+    if (auto slot = bt_slot_by_cid(hid_cid))
+        slot->drop_acl = true;
     hid_host_disconnect(hid_cid);
 }
 

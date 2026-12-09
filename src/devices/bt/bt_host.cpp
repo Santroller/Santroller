@@ -336,11 +336,11 @@ void bt_host_save_pairing(const std::shared_ptr<BluetoothHostInterface> &device,
     update_aux_bluetooth_pairing(id, device->m_addr, name, is_ble,
                                  device->subtype(), controller_type,
                                  vid, pid, link_key);
-    printf("bt pair saved %ld %02x:%02x:%02x:%02x:%02x:%02x '%s' ble=%d st=%d t=%d %04x:%04x\r\n",
+    printf("bt pair saved %ld %02x:%02x:%02x:%02x:%02x:%02x '%s' ble=%d st=%d t=%d %04x:%04x key=%d\r\n",
            (long)id, device->m_addr[0], device->m_addr[1], device->m_addr[2],
            device->m_addr[3], device->m_addr[4], device->m_addr[5],
            name, (int)is_ble, (int)device->subtype(), (int)controller_type,
-           vid, pid);
+           vid, pid, link_key != nullptr);
 }
 
 // ------------------------------------------------------------------

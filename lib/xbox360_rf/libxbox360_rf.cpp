@@ -9,8 +9,6 @@
 #define RF_SLIM_START 0x012
 #define RF_BOOT_ANIM 0x085
 #define RF_SYNC 0x004
-// Which way the ring is mounted, which decides the quadrant each LED bit lights
-#define RF_CONFIG_HORIZONTAL 0x010
 // The quadrant LEDs, ORed with a bit per quadrant (bit 0 top left, 1 top right, 2 bottom left, 3 bottom right)
 #define RF_LED_GREEN 0x0A0
 #define RF_LED_RED 0x0B0
@@ -65,7 +63,8 @@ void Xbox360Rf::end()
 void Xbox360Rf::send_init()
 {
     queue(m_slim ? RF_SLIM_START : RF_FAT_LED_INIT, RF_COMMAND_BITS);
-    queue(RF_CONFIG_HORIZONTAL, RF_COMMAND_BITS);
+    // Only these two: RFBoardPico also sends its orientation command (0x010) here, which broke
+    // controller pairing
     queue(RF_BOOT_ANIM, RF_COMMAND_BITS);
 }
 

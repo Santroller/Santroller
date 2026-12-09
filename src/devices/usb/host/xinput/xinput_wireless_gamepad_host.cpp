@@ -659,7 +659,7 @@ void XInputWirelessGamepadHost::process_in(const uint8_t *buf, uint32_t len)
             XBOX_WIRELESS_LINK_REPORT *linkReport = (XBOX_WIRELESS_LINK_REPORT *)buf;
             if (linkReport->always_0xCC == 0xCC)
             {
-                const uint8_t raw_subtype = linkReport->subtype & ~0x80;
+                const uint8_t subtype = linkReport->subtype & ~0x80;
                 const uint32_t serial = linkReport->deviceID;
                 // The receiver hands slots to whichever controller links first, so while a dropped slot is held a
                 // different controller can link to it, e.g. when two drop together and come back in the other
@@ -675,12 +675,12 @@ void XInputWirelessGamepadHost::process_in(const uint8_t *buf, uint32_t len)
                 m_link_serial = serial;
                 m_hardware_id = hardware_id_from_serial(serial);
                 m_force_feedback = linkReport->subtype & 0x80;
-                m_request_caps_on_input = raw_subtype == XINPUT_GUITAR_ALTERNATE || raw_subtype == XINPUT_PRO_GUITAR;
+                m_request_caps_on_input = subtype == XINPUT_GUITAR_ALTERNATE || subtype == XINPUT_PRO_GUITAR;
 
                 bool newly_connected = !m_found;
                 if (newly_connected)
                 {
-                    m_subtype = get_subtype_from_xinput(raw_subtype);
+                    m_subtype = get_subtype_from_xinput(linkReport->subtype);
                     for (size_t i = 0; i < sizeof(xinput_wireless_gamepad_slot_name); i++)
                     {
                         // skip header

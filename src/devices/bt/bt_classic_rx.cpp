@@ -601,6 +601,18 @@ static gap_security_level_t hid_incoming_security_level(const bd_addr_t address,
 static int classic_connection_filter(bd_addr_t addr, hci_link_type_t link_type)
 {
     bool acl = link_type == HCI_LINK_TYPE_ACL;
+    // Outside Wiimote emulation only controllers have anything to connect to here, but hosts bonded with
+    // the emulator keep paging us (e.g. blueman's auto connect). Turn those away before the link comes up,
+    // by the same peripheral class rule the HID host declines them with. Stored controllers always get in.
+    if (acl && !wiimote_emulator_active())
+    {
+        uint32_t cod = gap_classic_incoming_class_of_device();
+        if (!is_peripheral_cod(cod) && DeviceFactory::find_bluetooth_pairing_id_by_mac(addr) < 0)
+        {
+            printf("classic refuse %s cod=%06lx\r\n", bd_addr_to_str(addr), (unsigned long)cod);
+            return 0;
+        }
+    }
     bool wii = acl && is_wii_device(addr);
     hci_set_master_slave_policy(wii ? HCI_ROLE_MASTER : HCI_ROLE_SLAVE);
     if (wii)

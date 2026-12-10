@@ -160,7 +160,20 @@ struct ConfigDecodeContext
     ProfileSlotIds slot_ids;
     // The position of the next LED in the profile's config, which the tool knows it by
     uint32_t next_led_id = 0;
+    // Adding the global profile's mappings and LEDs to this profile. Its LEDs give way to the profile's own,
+    // the first own_led_count of its LEDs
+    bool merging_global = false;
+    size_t own_led_count = 0;
+    // Only LEDs: for standby lighting, which has no output for mappings to go to. global_leds_only
+    // only leaves out the global profile's mappings
+    bool leds_only = false;
+    bool global_leds_only = false;
 };
+
+// The global profile in the config being loaded (see ProfileOpts.globalProfile), set by
+// scan_global_profile. It points into the config image, so only holds while that is loaded.
+static pb_istream_t s_global_profile;
+static bool s_has_global_profile = false;
 
 bool load_cycle_state(pb_istream_t *stream, const pb_field_t *field,
                       void **arg)
@@ -388,7 +401,8 @@ bool load_mapping(pb_istream_t *stream, const pb_field_t *field, void **arg)
     auto *context = static_cast<ConfigDecodeContext *>(*arg);
     // Inactive profiles skip their mappings, nanopb skips whatever we leave
     // unread
-    if (!context->matched && !context->preview)
+    if ((!context->matched && !context->preview) || context->leds_only ||
+        (context->merging_global && context->global_leds_only))
     {
         return true;
     }
@@ -784,6 +798,17 @@ bool load_leds(pb_istream_t *stream, const pb_field_t *field, void **arg)
         // Its device is missing, which only loses this LED
         return true;
     }
+    if (context->merging_global)
+    {
+        // The profile drives this LED itself, which takes precedence
+        for (size_t i = 0; i < context->own_led_count && i < profile->leds.size(); i++)
+        {
+            if (profile->leds[i]->shares_led_with(*device))
+            {
+                return true;
+            }
+        }
+    }
     if (proto_led.has_effect)
     {
         device->set_effect(proto_led.effect.type, proto_led.effect.speed);
@@ -898,7 +923,10 @@ bool load_opts(pb_istream_t *stream, const pb_field_t *field, void **arg)
     profile->per_kind_slot_ids =
         opts.has_deviceSlotIdVersion && opts.deviceSlotIdVersion >= 1;
     profile->subtype = opts.deviceToEmulate;
-    profile->standby_lighting = opts.has_standbyLighting && opts.standbyLighting;
+    profile->global_profile = opts.has_globalProfile && opts.globalProfile;
+    profile->skip_global_profile = opts.has_skipGlobalProfile && opts.skipGlobalProfile;
+    // The global profile is never active itself, see load_global_standby
+    profile->standby_lighting = !profile->global_profile && opts.has_standbyLighting && opts.standbyLighting;
     profile->standby_while_suspended =
         opts.has_standbyWhileSuspended && opts.standbyWhileSuspended;
     if (profile->standby_lighting && !context->preview)
@@ -985,6 +1013,73 @@ static void scan_slot_ids(pb_istream_t stream, ConfigDecodeContext &context)
     context.profile_wide_slot_ids = true;
 }
 
+struct ProfileUid
+{
+    uint32_t uid = 0;
+    bool found = false;
+    bool global = false;
+};
+
+static bool read_profile_uid(pb_istream_t *stream, const pb_field_t *field,
+                             void **arg)
+{
+    auto *result = static_cast<ProfileUid *>(*arg);
+    proto_ProfileOpts opts = proto_ProfileOpts_init_default;
+    if (!decode_profile_opts(stream, &opts))
+        return false;
+    result->uid = opts.uid;
+    result->found = true;
+    result->global = opts.has_globalProfile && opts.globalProfile;
+    return true;
+}
+
+// Reads only a profile's opts, leaving the stream where it was
+static ProfileUid peek_profile_uid(const pb_istream_t *stream)
+{
+    ProfileUid uid;
+    proto_Profile proto_profile = proto_Profile_init_zero;
+    proto_profile.opts.funcs.decode = &read_profile_uid;
+    proto_profile.opts.arg = &uid;
+    pb_istream_t opts_stream = *stream;
+    pb_decode_ex(&opts_stream, proto_Profile_fields, &proto_profile,
+                 PB_DECODE_NOINIT);
+    return uid;
+}
+
+bool scan_global_profile(pb_istream_t *stream, const pb_field_t *field, void **arg)
+{
+    if (!s_has_global_profile && peek_profile_uid(stream).global)
+    {
+        s_global_profile = *stream;
+        s_has_global_profile = true;
+    }
+    return true;
+}
+
+void clear_global_profile()
+{
+    s_has_global_profile = false;
+}
+
+// Adds the global profile's mappings and LEDs to the profile being loaded, after its own, so the ids the
+// tool knows them by carry on from the profile's
+static void merge_global_profile(ConfigDecodeContext &context)
+{
+    pb_istream_t stream = s_global_profile;
+    context.merging_global = true;
+    context.own_led_count = context.profile->leds.size();
+    // Static, as it sits under decode_profile's on core0's tight stack (see load_mapping). This never
+    // recurses
+    static proto_Profile proto_profile;
+    proto_profile = proto_Profile_init_zero;
+    proto_profile.mappings.funcs.decode = &load_mapping;
+    proto_profile.mappings.arg = &context;
+    proto_profile.leds.funcs.decode = &load_leds;
+    proto_profile.leds.arg = &context;
+    pb_decode_ex(&stream, proto_Profile_fields, &proto_profile, PB_DECODE_NOINIT);
+    context.merging_global = false;
+}
+
 static std::shared_ptr<Profile> decode_profile(pb_istream_t stream,
                                                ConfigDecodeContext &context)
 {
@@ -1009,6 +1104,11 @@ static std::shared_ptr<Profile> decode_profile(pb_istream_t stream,
     proto_profile.standbyWake.funcs.decode = &load_standby_wake;
     proto_profile.standbyWake.arg = &context;
     pb_decode_ex(&stream, proto_Profile_fields, &proto_profile, PB_DECODE_NOINIT);
+    if ((context.matched || context.preview) && s_has_global_profile &&
+        !profile->global_profile && !profile->skip_global_profile)
+    {
+        merge_global_profile(context);
+    }
     profile->triggers_only = !context.matched && !context.preview;
     profile->preview = context.preview;
     // Need to update capabilities again now the leds have been loaded
@@ -1086,6 +1186,9 @@ static bool load_standby_profile(pb_istream_t *stream)
     // matched
     context.matched = true;
     context.standby_claims = true;
+    // Only the global profile's LEDs are added, as standby lighting has no output
+    // for its mappings
+    context.global_leds_only = true;
     context.standby_borrows = !nothing_matched;
     auto profile = decode_profile(*stream, context);
     // Replaces the copy from the first pass, which has nothing loaded
@@ -1108,11 +1211,41 @@ static bool load_standby_profile(pb_istream_t *stream)
     return true;
 }
 
+void load_global_standby()
+{
+    auto &profile_mgr = ProfileManager::instance();
+    if (!s_has_global_profile || profile_mgr.has_active_instances())
+    {
+        return;
+    }
+    ConfigDecodeContext context;
+    context.matched = true;
+    context.standby_claims = true;
+    // There's no output for its mappings
+    context.leds_only = true;
+    auto profile = decode_profile(s_global_profile, context);
+    if (profile->leds.empty())
+    {
+        return;
+    }
+    profile->standby_lighting = true;
+    printf("global standby p=%u\r\n", profile->profile_id);
+    profile_mgr.remove_profile(profile->profile_id);
+    profile_mgr.add_profile(profile->profile_id, profile);
+    profile_mgr.assign_profile_to_devices(profile, ProfileAssignMask_AssignStandbyLighting,
+                                          config_mgr.get_requested_mode());
+}
+
 bool load_profile(pb_istream_t *stream, const pb_field_t *field, void **arg)
 {
     if (config_mgr.is_standby_pass())
     {
         return load_standby_profile(stream);
+    }
+    // The global profile is only ever added to the others, see merge_global_profile
+    if (peek_profile_uid(stream).global)
+    {
+        return true;
     }
     // Clean up any disconnected root devices before decoding profiles to free
     // memory
@@ -1198,24 +1331,6 @@ struct PreviewProfileSearch
     std::shared_ptr<Profile> profile;
 };
 
-struct ProfileUid
-{
-    uint32_t uid = 0;
-    bool found = false;
-};
-
-static bool read_profile_uid(pb_istream_t *stream, const pb_field_t *field,
-                             void **arg)
-{
-    auto *result = static_cast<ProfileUid *>(*arg);
-    proto_ProfileOpts opts = proto_ProfileOpts_init_default;
-    if (!decode_profile_opts(stream, &opts))
-        return false;
-    result->uid = opts.uid;
-    result->found = true;
-    return true;
-}
-
 static bool find_preview_profile(pb_istream_t *stream, const pb_field_t *field,
                                  void **arg)
 {
@@ -1225,13 +1340,7 @@ static bool find_preview_profile(pb_istream_t *stream, const pb_field_t *field,
         return true;
     }
     // Only the opts are decoded while searching, everything else is skipped
-    ProfileUid uid;
-    proto_Profile proto_profile = proto_Profile_init_zero;
-    proto_profile.opts.funcs.decode = &read_profile_uid;
-    proto_profile.opts.arg = &uid;
-    pb_istream_t opts_stream = *stream;
-    pb_decode_ex(&opts_stream, proto_Profile_fields, &proto_profile,
-                 PB_DECODE_NOINIT);
+    ProfileUid uid = peek_profile_uid(stream);
     if (!uid.found || uid.uid != search->profile_id)
     {
         return true;
@@ -1251,12 +1360,18 @@ std::shared_ptr<Profile> load_preview_profile(uint32_t profile_id)
     {
         return nullptr;
     }
-    PreviewProfileSearch search{profile_id, nullptr};
+    // The global profile can come after the one searched for, so find it first
     proto_Config config = proto_Config_init_zero;
+    config.profiles.funcs.decode = &scan_global_profile;
+    pb_istream_t scan = pb_istream_from_buffer(image.data, image.main_size);
+    pb_decode(&scan, proto_Config_fields, &config);
+    PreviewProfileSearch search{profile_id, nullptr};
+    config = proto_Config_init_zero;
     config.profiles.funcs.decode = &find_preview_profile;
     config.profiles.arg = &search;
     pb_istream_t stream = pb_istream_from_buffer(image.data, image.main_size);
     pb_decode(&stream, proto_Config_fields, &config);
+    clear_global_profile();
     return search.profile;
 }
 

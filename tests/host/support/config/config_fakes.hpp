@@ -73,6 +73,13 @@ struct State
     std::vector<std::shared_ptr<UsbDevice>> usb_instances;
     // What the active profiles made, as load_profile doesn't build them here
     std::vector<std::shared_ptr<UsbDevice>> profile_usb_instances;
+    // The global profile's uid while one was found, as the profiles see it (see scan_global_profile)
+    bool has_global_profile = false;
+    uint32_t global_profile_uid = 0;
+    // What the global profile was when load_profile and load_global_standby were called
+    std::vector<bool> global_profile_seen_by_load_profile;
+    int global_standby_calls = 0;
+    bool global_profile_seen_by_standby = false;
 };
 
 inline State state;

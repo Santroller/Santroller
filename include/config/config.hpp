@@ -22,6 +22,12 @@ class Profile;
 bool load_empty();
 // Build a profile that isn't currently active so the config tool can poll it
 std::shared_ptr<Profile> load_preview_profile(uint32_t profile_id);
+// Config.profiles decode callback that finds the global profile (ProfileOpts.globalProfile), which is
+// then added to each profile loaded until clear_global_profile. It points into the config image.
+bool scan_global_profile(pb_istream_t *stream, const pb_field_t *field, void **arg);
+void clear_global_profile();
+// When no profile is active, lights the global profile's LEDs as standby lighting
+void load_global_standby();
 bool load();
 // RP2350 builds before 3526 were laid out for 4MB of flash, with the config at its end. Bring a config
 // from there into this layout's area, once. Call after EEPROM.start() and before load()

@@ -358,6 +358,37 @@ bool load_profile(pb_istream_t *stream, const pb_field_t *, void **)
         return false;
     }
     fake_loader::state.calls.push_back("load_profile");
+    fake_loader::state.global_profile_seen_by_load_profile.push_back(fake_loader::state.has_global_profile);
     fake_loader::state.profiles.push_back(std::move(loaded));
     return true;
+}
+
+bool scan_global_profile(pb_istream_t *stream, const pb_field_t *, void **)
+{
+    fake_loader::LoadedProfile loaded;
+    proto_Profile profile = proto_Profile_init_zero;
+    profile.opts.funcs.decode = fake_opts;
+    profile.opts.arg = &loaded;
+    if (!pb_decode_ex(stream, proto_Profile_fields, &profile, PB_DECODE_NOINIT))
+    {
+        return false;
+    }
+    if (!fake_loader::state.has_global_profile && loaded.has_opts && loaded.opts.has_globalProfile &&
+        loaded.opts.globalProfile)
+    {
+        fake_loader::state.has_global_profile = true;
+        fake_loader::state.global_profile_uid = loaded.opts.uid;
+    }
+    return true;
+}
+
+void clear_global_profile()
+{
+    fake_loader::state.has_global_profile = false;
+}
+
+void load_global_standby()
+{
+    fake_loader::state.global_standby_calls++;
+    fake_loader::state.global_profile_seen_by_standby = fake_loader::state.has_global_profile;
 }

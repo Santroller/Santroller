@@ -57,6 +57,12 @@ message ProfileOpts {
   // GameCube adapter mode only: ask Windows for WinUSB instead of HID, so Dolphin can use it without
   // Zadig. SDL games then only see it if libusb is around, which it usually isn't.
   optional bool gameCubeAdapterWinUsb = 28;
+  // The global profile: it is never active on its own, and has no assignments or output. Its mappings and
+  // LEDs are added to every other profile, after their own, except an LED a profile already drives itself.
+  // When no profile is active its LEDs light up on their own, like standby lighting. Only the first counts.
+  optional bool globalProfile = 29;
+  // Leave the global profile's mappings and LEDs out of this profile
+  optional bool skipGlobalProfile = 30;
 }
 
 message Profile {

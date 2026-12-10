@@ -45,6 +45,8 @@ public:
     static bool take_test_ended();
     // Its position in the profile's LEDs in the config, which the tool knows it by
     uint32_t id() const { return m_id; }
+    // Whether this mapping drives one of the LEDs other does
+    bool shares_led_with(LedMappingDevice &other) const { return m_device && m_device->shares_led_with(other); }
     // the Capability bits this mapping lets the host drive
     virtual uint8_t capabilities() const { return 0; }
     // Around each pass of the host's feedback through the set_ functions, to notice when it changes

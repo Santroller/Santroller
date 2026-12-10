@@ -349,6 +349,35 @@ TEST_F(ConfigLoaderTest, TheConfigInterfaceIsAddedWhenNothingElseIsActive)
     EXPECT_EQ(fake_loader::state.usb_instances_added, 1);
 }
 
+// The global profile is added to every profile as it loads, so it has to be found before any of them, even
+// one listed before it. Its bytes are in the image, so it is forgotten once the load is done
+TEST_F(ConfigLoaderTest, TheGlobalProfileIsFoundBeforeAnyProfileLoads)
+{
+    ConfigSpec spec;
+    ProfileSpec pad;
+    pad.opts = profile_opts(7, "Pad", Gamepad);
+    pad.assignments.push_back({usb_type_assignment(Gamepad)});
+    spec.profiles.push_back(pad);
+    ProfileSpec global;
+    global.opts = profile_opts(9, "Global", Gamepad);
+    global.opts.has_globalProfile = true;
+    global.opts.globalProfile = true;
+    global.leds.push_back(gpio_static_led(25));
+    spec.profiles.push_back(global);
+    ASSERT_TRUE(store_and_apply(encode_config(spec), {}));
+    EXPECT_EQ(fake_loader::state.global_profile_seen_by_load_profile, (std::vector<bool>{true, true}));
+    EXPECT_EQ(fake_loader::state.global_profile_uid, 9u);
+    EXPECT_EQ(fake_loader::state.global_standby_calls, 1);
+    EXPECT_TRUE(fake_loader::state.global_profile_seen_by_standby);
+    EXPECT_FALSE(fake_loader::state.has_global_profile);
+}
+
+TEST_F(ConfigLoaderTest, ProfilesLoadWithoutAGlobalProfileWhenThereIsNone)
+{
+    ASSERT_TRUE(store_and_apply(encode_config(realistic_config()), {}));
+    EXPECT_EQ(fake_loader::state.global_profile_seen_by_load_profile, (std::vector<bool>{false, false}));
+}
+
 TEST_F(ConfigLoaderTest, Xbox360ModeAddsTheConfigAndSecurityInterfaces)
 {
     fake_loader::state.requested_mode = ModeXbox360;

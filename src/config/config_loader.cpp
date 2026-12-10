@@ -1,6 +1,7 @@
 #include "config/config_loader.hpp"
 
 #include "config/aux_config.hpp"
+#include "config/config.hpp"
 #include "config/device_factory.hpp"
 #include "config/device_gate.hpp"
 #include "devices/usb.hpp"
@@ -138,6 +139,9 @@ bool ConfigLoader::apply(const ConfigImage &image, ConsoleMode current_mode)
         config = proto_Config_init_zero;
         config.devices.funcs.decode = &collect_device_id;
         config.devices.arg = &ids;
+        // and the global profile, as it is added to the profiles before it too
+        clear_global_profile();
+        config.profiles.funcs.decode = &scan_global_profile;
         pb_istream_t scanStream = pb_istream_from_buffer(image.data, image.main_size);
         if (pb_decode(&scanStream, proto_Config_fields, &config))
         {
@@ -162,6 +166,12 @@ bool ConfigLoader::apply(const ConfigImage &image, ConsoleMode current_mode)
         ret = pb_decode(&standbyStream, proto_Config_fields, &config);
         config_mgr.set_standby_pass(false);
     }
+    if (ret)
+    {
+        load_global_standby();
+    }
+    // It points into the image
+    clear_global_profile();
     InactivityManager::instance().configure(config.has_inactivity ? &config.inactivity : nullptr);
     ConfigManager::instance().set_device_name(config.has_deviceName ? config.deviceName : nullptr);
     ConfigManager::instance().set_manufacturer_name(config.has_manufacturerName ? config.manufacturerName : nullptr);

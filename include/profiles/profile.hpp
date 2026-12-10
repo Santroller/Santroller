@@ -89,6 +89,9 @@ public:
     std::vector<std::unique_ptr<ActivationTriggerList>> triggers;
     bool standby_lighting = false;
     bool standby_while_suspended = false;
+    // See ProfileOpts.globalProfile and skipGlobalProfile
+    bool global_profile = false;
+    bool skip_global_profile = false;
     // Standby lighting loaded alongside other active profiles: its rules read the controllers they claimed
     // rather than claiming their own
     bool standby_borrows = false;

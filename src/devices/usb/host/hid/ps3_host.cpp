@@ -1005,9 +1005,12 @@ void Ps3Host::update(bool full_poll, bool send_events)
             if (!m_out_submit_failed)
                 printf("ps3 led submit fail dev=%u ep=%u\r\n", m_dev_addr, m_ep_out);
             m_out_submit_failed = true;
+            if (out_submit_give_up())
+                m_player_led_dirty = false;
             return;
         }
         m_out_submit_failed = false;
+        m_out_submit_failures = 0;
         m_player_led_dirty = false;
         return;
     }
@@ -1020,9 +1023,12 @@ void Ps3Host::update(bool full_poll, bool send_events)
             if (!m_out_submit_failed)
                 printf("ps3 out submit fail dev=%u ep=%u\r\n", m_dev_addr, m_ep_out);
             m_out_submit_failed = true;
+            if (out_submit_give_up())
+                m_output_dirty = false;
             return;
         }
         m_out_submit_failed = false;
+        m_out_submit_failures = 0;
         m_output_dirty = false;
         m_last_output_stagekit = false;
         return;
@@ -1036,12 +1042,25 @@ void Ps3Host::update(bool full_poll, bool send_events)
             if (!m_out_submit_failed)
                 printf("ps3 stagekit submit fail dev=%u\r\n", m_dev_addr);
             m_out_submit_failed = true;
+            if (out_submit_give_up())
+                complete_stagekit_command();
             return;
         }
         m_out_submit_failed = false;
+        m_out_submit_failures = 0;
         m_last_output_stagekit = true;
         complete_stagekit_command();
     }
+}
+
+// A device that stalls a report (a dongle without that output, say) would otherwise get the same blocking
+// control transfer on every update. Drop the pending state after a few tries; the next change sends again.
+bool Ps3Host::out_submit_give_up()
+{
+    if (++m_out_submit_failures < 3)
+        return false;
+    m_out_submit_failures = 0;
+    return true;
 }
 
 void Ps3Host::complete_stagekit_command()
@@ -1135,9 +1154,17 @@ bool Ps3Host::send_ps3_output()
 
     m_output_report.rumble.right_motor_on = m_rumble_right ? 1 : 0;
     m_output_report.rumble.left_motor_force = m_rumble_left;
+    if (m_third_party)
+    {
+        // Player LEDs go in their own instrument report, so only the rumble block is sent, behind its
+        // report id: the short form Santroller's PS3 mode reads as rumble
+        uint8_t packet[1 + sizeof(ps3_rumble_t)] = {PS3_RUMBLE_ID};
+        memcpy(&packet[1], &m_output_report.rumble, sizeof(ps3_rumble_t));
+        return submit_ps3_output(PS3_RUMBLE_ID, packet, sizeof(packet));
+    }
     m_output_report.leds_bitmap = ps3_leds_bitmap_for_player(m_player);
     // only the DS3 numbers this report, and only via wValue
-    return submit_ps3_output(m_third_party ? 0 : PS3_RUMBLE_ID, &m_output_report, sizeof(m_output_report));
+    return submit_ps3_output(PS3_RUMBLE_ID, &m_output_report, sizeof(m_output_report));
 }
 
 void Ps3Host::set_rumble(uint8_t left, uint8_t right)

@@ -58,6 +58,8 @@ private:
     bool m_player_led_dirty = true;
     ps3_output_report m_output_report = {};
     bool m_out_submit_failed = false;
+    uint8_t m_out_submit_failures = 0;
+    bool out_submit_give_up();
     bool m_last_output_stagekit = false;
     CFG_TUSB_MEM_ALIGN uint8_t m_ep_out_buf[64];
     static constexpr uint8_t stagekit_queue_capacity = 8;

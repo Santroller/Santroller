@@ -184,6 +184,21 @@ bool ActivationTriggerList::xinputOnWindows(bool &enabled) const
     return found;
 }
 
+bool ActivationTriggerList::ps4OrPs5Auto(bool &enabled) const
+{
+    bool found = false;
+    for (auto &trigger : triggers)
+    {
+        bool trigger_val;
+        if (trigger->ps4OrPs5Auto(trigger_val))
+        {
+            enabled = trigger_val;
+            found = true;
+        }
+    }
+    return found;
+}
+
 bool ActivationTriggerList::ps4OrPs5Mode(bool &enabled) const
 {
     bool found = false;

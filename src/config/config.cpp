@@ -709,6 +709,11 @@ bool load_assignments(pb_istream_t *stream, const pb_field_t *field,
         {
             profile->supports_ps4 = ps4_mode;
         }
+        bool ps4_auto;
+        if (list->ps4OrPs5Auto(ps4_auto))
+        {
+            profile->ps4_auto = ps4_auto;
+        }
 
         profile->xbox_one_auth_held = list->held();
 
@@ -901,6 +906,7 @@ bool load_opts(pb_istream_t *stream, const pb_field_t *field, void **arg)
     profile->xinput_on_windows = opts.has_xinputOnWindows && opts.xinputOnWindows;
     profile->invert_y_axis_hid = opts.has_invertYAxisHid && opts.invertYAxisHid;
     profile->supports_ps4 = opts.has_ps4OrPs5Mode && opts.ps4OrPs5Mode;
+    profile->ps4_auto = opts.has_ps4OrPs5Auto && opts.ps4OrPs5Auto;
     profile->supports_slider = opts.has_supportsSlider && opts.supportsSlider;
     profile->cymbal_glitch_fix = opts.has_cymbalGlitchFix && opts.cymbalGlitchFix;
     profile->full_range_turntable_on_pc =

@@ -59,6 +59,7 @@ public:
         return santroller_v2_uses_xinput_y_axis(subtype, invert_y_axis_hid);
     }
     bool supports_ps4;
+    bool ps4_auto = false;
     bool supports_slider;
     bool cymbal_glitch_fix;
     bool full_range_turntable_on_pc = false;

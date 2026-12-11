@@ -20,6 +20,7 @@ public:
     bool forcedConsoleMode(ConsoleMode &mode) const;
     bool xinputOnWindows(bool &enabled) const;
     bool ps4OrPs5Mode(bool &enabled) const;
+    bool ps4OrPs5Auto(bool &enabled) const;
     // Matched without its controllers, as Xbox One auth held it up
     bool held() const { return m_held; }
     bool claimed() const { return m_claimed; }

@@ -134,6 +134,11 @@ public:
     void register_auth_source(ConsoleMode mode, std::shared_ptr<AuthSource> source);
     void unregister_auth_source(ConsoleMode mode, const AuthSource *source);
     bool has_auth_source(ConsoleMode mode) const;
+    // Something can sign a PS4/5 console's challenges
+    bool can_auth_ps4_or_ps5() const { return has_auth_source(ModePs4) || has_handler(ModePs5); }
+    // A PS4/5 console probed a controller set to auto with nothing to sign with, so it fell back to PS3 mode.
+    // If an auth device turns up soon after (it can enumerate after the console probes), switch over.
+    void ps4_probed_without_auth();
     // Every mode with an auth source, as a bitmask of 1 << mode
     uint32_t auth_source_modes() const;
     Ps4AuthArbiter ps4_auth;
@@ -186,6 +191,7 @@ private:
     // Whether last_auth_ms has been set, a console has sent auth since the handler list was cleared
     bool auth_seen[MODES] = {};
     uint32_t last_signer_check_ms = 0;
+    uint32_t ps4_probe_without_auth_ms = 0;
     std::map<ConsoleMode, bool> auth_completed;
     std::map<ConsoleMode, bool> console_authenticated;
     std::map<ConsoleMode, AuthHandler> handlers;

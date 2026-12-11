@@ -37,6 +37,8 @@ public:
     bool xinput_on_windows = 0;
     bool invert_y_axis_hid = 0;
     bool supports_ps4 = 0;
+    // Use PS4/5 mode only when an auth device is plugged in, see ps4OrPs5Auto
+    bool ps4_auto = 0;
     std::vector<std::shared_ptr<Profile>> profiles;
     uint8_t rumble_left = 0;
     uint8_t rumble_right = 0;

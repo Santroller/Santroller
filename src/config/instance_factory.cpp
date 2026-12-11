@@ -44,6 +44,7 @@ void InstanceFactory::setup_instance_from_profile(
     instance->xinput_on_windows = profile->xinput_on_windows;
     instance->invert_y_axis_hid = profile->invert_y_axis_hid;
     instance->supports_ps4 = profile->supports_ps4;
+    instance->ps4_auto = profile->ps4_auto;
     // otherwise they're only worked out once a host device is claimed
     instance->update_capabilities();
 }

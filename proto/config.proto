@@ -63,6 +63,9 @@ message ProfileOpts {
   optional bool globalProfile = 29;
   // Leave the global profile's mappings and LEDs out of this profile
   optional bool skipGlobalProfile = 30;
+  // PS4/5 controller types only: pick PS4/5 mode when an auth device is plugged in, PS3 mode otherwise.
+  // ps4OrPs5Mode is ignored while this is set.
+  optional bool ps4OrPs5Auto = 31;
 }
 
 message Profile {
@@ -282,6 +285,8 @@ message UsbDeviceAssignment {
   optional ConsoleMode forcedType = 2;
   optional bool xinputOnWindows = 3;
   optional bool ps4OrPs5Mode = 4;
+  // See ProfileOpts.ps4OrPs5Auto
+  optional bool ps4OrPs5Auto = 5;
 }
 message SpecificBluetoothDevice {
   required uint32 vid = 1;

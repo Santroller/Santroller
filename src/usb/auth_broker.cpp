@@ -277,6 +277,11 @@ uint32_t AuthBroker::auth_source_modes() const
     return (has_auth_source(ModePs4) ? (1u << ModePs4) : 0) | (has_handler(ModeXboxOne) ? (1u << ModeXboxOne) : 0);
 }
 
+void AuthBroker::ps4_probed_without_auth()
+{
+    ps4_probe_without_auth_ms = now_ms() | 1;
+}
+
 void AuthBroker::task()
 {
     uint32_t const now = now_ms();
@@ -287,6 +292,18 @@ void AuthBroker::task()
     }
     last_signer_check_ms = now;
     save_trace(now);
+    if (ps4_probe_without_auth_ms)
+    {
+        if (now - ps4_probe_without_auth_ms > 5000)
+        {
+            ps4_probe_without_auth_ms = 0;
+        }
+        else if (can_auth_ps4_or_ps5())
+        {
+            ps4_probe_without_auth_ms = 0;
+            ConfigManager::instance().host_detected(has_handler(ModePs5) ? ModePs5 : ModePs4);
+        }
+    }
     // Priorities follow which profiles claim what, so look again now and then
     if (signers.empty())
     {

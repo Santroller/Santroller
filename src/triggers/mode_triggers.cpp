@@ -122,6 +122,16 @@ bool UsbModeActivationTrigger::xinputOnWindows(bool &enabled) const
     return true;
 }
 
+bool UsbModeActivationTrigger::ps4OrPs5Auto(bool &enabled) const
+{
+    if (!m_config.has_ps4OrPs5Auto)
+    {
+        return false;
+    }
+    enabled = m_config.ps4OrPs5Auto;
+    return true;
+}
+
 bool UsbModeActivationTrigger::ps4OrPs5Mode(bool &enabled) const
 {
     if (!m_config.has_ps4OrPs5Mode)

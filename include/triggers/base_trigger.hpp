@@ -20,6 +20,7 @@ public:
     virtual bool forcedConsoleMode(ConsoleMode &mode) const { return false; }
     virtual bool xinputOnWindows(bool &enabled) const { return false; }
     virtual bool ps4OrPs5Mode(bool &enabled) const { return false; }
+    virtual bool ps4OrPs5Auto(bool &enabled) const { return false; }
     // A "Hold Button at Startup" that can still match, so the list should look at its devices even
     // when another profile has claimed them (they may have claimed it before the button was reported)
     virtual bool awaiting_startup_input() const { return false; }

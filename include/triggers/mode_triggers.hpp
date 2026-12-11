@@ -13,6 +13,7 @@ public:
     bool forcedConsoleMode(ConsoleMode &mode) const;
     bool xinputOnWindows(bool &enabled) const;
     bool ps4OrPs5Mode(bool &enabled) const;
+    bool ps4OrPs5Auto(bool &enabled) const;
 
 protected:
     proto_UsbDeviceAssignment m_config;

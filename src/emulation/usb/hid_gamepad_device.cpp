@@ -315,7 +315,13 @@ uint16_t HIDGamepadDevice::get_report(uint8_t report_id, hid_report_type_t repor
         }
         return 0;
     case ReportId::ReportIdPs4Feature:
-        if (supports_ps4 && reqlen == 0x30)
+        // In auto, only go to PS4/5 mode when something can sign the console's challenges
+        if (ps4_auto && reqlen == 0x30 && !auth_broker.can_auth_ps4_or_ps5())
+        {
+            auth_broker.ps4_probed_without_auth();
+            ConfigManager::instance().host_detected(ModePs3);
+        }
+        else if ((ps4_auto || supports_ps4) && reqlen == 0x30)
         {
             if (auth_broker.has_handler(ModePs5))
             {

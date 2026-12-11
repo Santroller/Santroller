@@ -5,7 +5,6 @@
 
 MidiNoteInput::MidiNoteInput(proto_MidiInput input, std::shared_ptr<MidiDevice> device, Profile *profile) : m_input(input.input.midiNote), m_device(device), m_profile(profile), m_device_id(input.deviceid), m_slot_kind(midi_input_slot_kind(input))
 {
-    printf("midi note %d\r\n", m_input.note);
 }
 bool MidiNoteInput::tick_digital_raw()
 {

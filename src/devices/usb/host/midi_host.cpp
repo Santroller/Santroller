@@ -5,6 +5,7 @@
 #include "class/audio/audio.h"
 #include "config/config.hpp"
 #include "managers/device_manager.hpp"
+#include "utils.h"
 
 #define TU_LOG_DRV(...) TU_LOG(1, __VA_ARGS__)
 
@@ -127,39 +128,41 @@ std::shared_ptr<UsbHostInterface> MidiHost::open(std::shared_ptr<UsbHostDevice> 
         case TUSB_DESC_ENDPOINT: {
             const tusb_desc_endpoint_t *p_ep = (const tusb_desc_endpoint_t *)p_desc;
 
-            p_desc = tu_desc_next(p_desc); // next to CS endpoint
-            TU_VERIFY(tu_desc_in_bounds(p_desc, desc_end), 0);
-            tu_edpt_stream_t *ep_stream;
-            if (roland)
+            // Class compliant endpoints are followed by a CS endpoint descriptor with the jack count. Roland's
+            // vendor specific ones aren't (their counts come from the Roland header), so only step over one
+            // that's there, or the next endpoint is skipped. Either way the endpoints have to be registered
+            // below, or usbh_xfer_cb has nowhere to send their transfers and nothing is ever received
+            const midi_desc_cs_endpoint_t *p_csep = nullptr;
+            const uint8_t *p_next = tu_desc_next(p_desc);
+            if (tu_desc_in_bounds(p_next, desc_end) && tu_desc_type(p_next) == TUSB_DESC_CS_ENDPOINT)
             {
-                if (tu_edpt_dir(p_ep->bEndpointAddress) == TUSB_DIR_OUT)
+                p_desc = p_next;
+                if (!roland)
                 {
-                    ep_stream = &intf->ep_stream.tx;
+                    p_csep = (const midi_desc_cs_endpoint_t *)p_desc;
                 }
-                else
+            }
+            tu_edpt_stream_t *ep_stream;
+            TU_LOG_DRV("  Endpoint descriptor %02x\r\n", p_ep->bEndpointAddress);
+            if (tu_edpt_dir(p_ep->bEndpointAddress) == TUSB_DIR_OUT)
+            {
+                if (p_csep)
                 {
-                    ep_stream = &intf->ep_stream.rx;
+                    intf->tx_cable_count = p_csep->bNumEmbMIDIJack;
                 }
+                ep_stream = &intf->ep_stream.tx;
+                intf->m_ep_out = p_ep->bEndpointAddress;
+                list->host_devices_by_endpoint_out[intf->m_ep_out] = intf;
             }
             else
             {
-                const midi_desc_cs_endpoint_t *p_csep = (const midi_desc_cs_endpoint_t *)p_desc;
-
-                TU_LOG_DRV("  Endpoint and CS_Endpoint descriptor %02x\r\n", p_ep->bEndpointAddress);
-                if (tu_edpt_dir(p_ep->bEndpointAddress) == TUSB_DIR_OUT)
-                {
-                    intf->tx_cable_count = p_csep->bNumEmbMIDIJack;
-                    ep_stream = &intf->ep_stream.tx;
-                    intf->m_ep_out = p_ep->bEndpointAddress;
-                    list->host_devices_by_endpoint_out[intf->m_ep_out] = intf;
-                }
-                else
+                if (p_csep)
                 {
                     intf->rx_cable_count = p_csep->bNumEmbMIDIJack;
-                    ep_stream = &intf->ep_stream.rx;
-                    intf->m_ep_in = p_ep->bEndpointAddress;
-                    list->host_devices_by_endpoint_in[intf->m_ep_in & (~0x80)] = intf;
                 }
+                ep_stream = &intf->ep_stream.rx;
+                intf->m_ep_in = p_ep->bEndpointAddress;
+                list->host_devices_by_endpoint_in[intf->m_ep_in & (~0x80)] = intf;
             }
             TU_VERIFY(tuh_edpt_open(dev_addr, p_ep), 0);
             tu_edpt_stream_open(ep_stream, dev_addr, p_ep, tu_edpt_packet_size(p_ep));
@@ -180,8 +183,26 @@ std::shared_ptr<UsbHostInterface> MidiHost::open(std::shared_ptr<UsbHostDevice> 
 bool MidiHost::set_config()
 {
     UsbHostInterface::set_config();
-    tu_edpt_stream_read_xfer(&ep_stream.rx);
+    arm_rx();
     return true;
+}
+
+void MidiHost::arm_rx()
+{
+    m_rx_rearm = !tu_edpt_stream_read_xfer(&ep_stream.rx);
+    m_rx_rearm_at = millis();
+}
+
+void MidiHost::update(bool full_poll, bool send_events)
+{
+    // A read that failed, or couldn't be queued as the FIFO was full, is retried from here. Retrying from
+    // xfer_cb would spin on an endpoint that keeps failing, and without a retry the device goes silent
+    // until it's unplugged
+    if (m_rx_rearm && millis() - m_rx_rearm_at >= MIDI_RX_RETRY_MS)
+    {
+        arm_rx();
+    }
+    UsbHostInterface::update(full_poll, send_events);
 }
 
 bool MidiHost::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_bytes)
@@ -197,9 +218,14 @@ bool MidiHost::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_b
             tu_edpt_stream_read_xfer_complete(ep_str_rx, xferred_bytes);
             // tuh_midi_rx_cb(idx, xferred_bytes);
         }
-        if (result != XFER_RESULT_FAILED)
+        if (result == XFER_RESULT_FAILED)
         {
-            tu_edpt_stream_read_xfer(ep_str_rx); // prepare for next transfer
+            m_rx_rearm = true;
+            m_rx_rearm_at = millis();
+        }
+        else
+        {
+            arm_rx(); // prepare for next transfer
         }
     }
     else if (ep_addr == ep_str_tx->ep_addr)

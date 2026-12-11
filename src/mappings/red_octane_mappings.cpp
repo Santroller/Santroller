@@ -220,39 +220,55 @@ void GuitarHeroGuitarButtonMapping::update_ps3(uint8_t *buf)
 void GuitarHeroGuitarButtonMapping::update_ps4(uint8_t *buf)
 {
     PS4RockBandGuitar_Data_t *report = (PS4RockBandGuitar_Data_t *)buf;
+    // Like RB4 guitars: frets as face buttons and in their own fret bitmask, tap frets as solo frets
     switch (m_mapping.mapping.mapping.ghButton)
     {
     case GuitarHeroGuitar_Green:
         report->a |= m_last_value;
+        report->green |= m_last_value;
         break;
     case GuitarHeroGuitar_Red:
         report->b |= m_last_value;
+        report->red |= m_last_value;
         break;
     case GuitarHeroGuitar_Yellow:
         report->y |= m_last_value;
+        report->yellow |= m_last_value;
         break;
     case GuitarHeroGuitar_Blue:
         report->x |= m_last_value;
+        report->blue |= m_last_value;
         break;
     case GuitarHeroGuitar_Orange:
         report->leftShoulder |= m_last_value;
+        report->orange |= m_last_value;
         break;
     case GuitarHeroGuitar_Pedal:
         report->rightShoulder |= m_last_value;
         break;
     case GuitarHeroGuitar_TapGreen:
+        report->a |= m_last_value;
+        report->solo |= m_last_value;
         report->soloGreen |= m_last_value;
         break;
     case GuitarHeroGuitar_TapRed:
+        report->b |= m_last_value;
+        report->solo |= m_last_value;
         report->soloRed |= m_last_value;
         break;
     case GuitarHeroGuitar_TapYellow:
+        report->y |= m_last_value;
+        report->solo |= m_last_value;
         report->soloYellow |= m_last_value;
         break;
     case GuitarHeroGuitar_TapBlue:
+        report->x |= m_last_value;
+        report->solo |= m_last_value;
         report->soloBlue |= m_last_value;
         break;
     case GuitarHeroGuitar_TapOrange:
+        report->leftShoulder |= m_last_value;
+        report->solo |= m_last_value;
         report->soloOrange |= m_last_value;
         break;
     default:
@@ -263,39 +279,55 @@ void GuitarHeroGuitarButtonMapping::update_ps4(uint8_t *buf)
 void GuitarHeroGuitarButtonMapping::update_ps5(uint8_t *buf)
 {
     PS5RockBandGuitar_Data_t *report = (PS5RockBandGuitar_Data_t *)buf;
+    // Like RB4 guitars: frets as face buttons and in their own fret bitmask, tap frets as solo frets
     switch (m_mapping.mapping.mapping.ghButton)
     {
     case GuitarHeroGuitar_Green:
         report->a |= m_last_value;
+        report->green |= m_last_value;
         break;
     case GuitarHeroGuitar_Red:
         report->b |= m_last_value;
+        report->red |= m_last_value;
         break;
     case GuitarHeroGuitar_Yellow:
         report->y |= m_last_value;
+        report->yellow |= m_last_value;
         break;
     case GuitarHeroGuitar_Blue:
         report->x |= m_last_value;
+        report->blue |= m_last_value;
         break;
     case GuitarHeroGuitar_Orange:
         report->leftShoulder |= m_last_value;
+        report->orange |= m_last_value;
         break;
     case GuitarHeroGuitar_Pedal:
         report->rightShoulder |= m_last_value;
         break;
     case GuitarHeroGuitar_TapGreen:
+        report->a |= m_last_value;
+        report->solo |= m_last_value;
         report->soloGreen |= m_last_value;
         break;
     case GuitarHeroGuitar_TapRed:
+        report->b |= m_last_value;
+        report->solo |= m_last_value;
         report->soloRed |= m_last_value;
         break;
     case GuitarHeroGuitar_TapYellow:
+        report->y |= m_last_value;
+        report->solo |= m_last_value;
         report->soloYellow |= m_last_value;
         break;
     case GuitarHeroGuitar_TapBlue:
+        report->x |= m_last_value;
+        report->solo |= m_last_value;
         report->soloBlue |= m_last_value;
         break;
     case GuitarHeroGuitar_TapOrange:
+        report->leftShoulder |= m_last_value;
+        report->solo |= m_last_value;
         report->soloOrange |= m_last_value;
         break;
     default:

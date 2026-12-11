@@ -275,6 +275,43 @@ TEST_F(Guitar, GHFretsOnXInput)
     EXPECT_FALSE(report->b);
 }
 
+// PS4/5 guitars send a fret as its face button and its fret bit, and a solo fret also with the solo flag
+template <typename T>
+static void expect_gh_frets_like_rb4(const std::function<void(GuitarHeroGuitarButtonType, uint8_t *)> &press)
+{
+    Report<T> frets;
+    press(GuitarHeroGuitar_Green, frets.buf());
+    press(GuitarHeroGuitar_Orange, frets.buf());
+    EXPECT_TRUE(frets->a);
+    EXPECT_TRUE(frets->green);
+    EXPECT_TRUE(frets->leftShoulder);
+    EXPECT_TRUE(frets->orange);
+    EXPECT_FALSE(frets->b);
+    EXPECT_FALSE(frets->red);
+    EXPECT_FALSE(frets->solo);
+
+    Report<T> tap;
+    press(GuitarHeroGuitar_TapRed, tap.buf());
+    EXPECT_TRUE(tap->b);
+    EXPECT_TRUE(tap->solo);
+    EXPECT_TRUE(tap->soloRed);
+    EXPECT_FALSE(tap->red);
+}
+
+TEST_F(Guitar, GHFretsOnPS4MatchRB4)
+{
+    expect_gh_frets_like_rb4<PS4RockBandGuitar_Data_t>([&](GuitarHeroGuitarButtonType type, uint8_t *buf) {
+        pressed<GuitarHeroGuitarButtonMapping>(gh_button(type))->update_ps4(buf);
+    });
+}
+
+TEST_F(Guitar, GHFretsOnPS5MatchRB4)
+{
+    expect_gh_frets_like_rb4<PS5RockBandGuitar_Data_t>([&](GuitarHeroGuitarButtonType type, uint8_t *buf) {
+        pressed<GuitarHeroGuitarButtonMapping>(gh_button(type))->update_ps5(buf);
+    });
+}
+
 // Guitar Hero Live
 
 TEST_F(Guitar, GHLPS3WhammyAndTilt)

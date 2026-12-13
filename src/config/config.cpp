@@ -315,6 +315,7 @@ bool load_device(pb_istream_t *stream, const pb_field_t *field, void **arg)
         (keep_on_full_reload || !config_mgr.is_full_reload()) &&
         previous_device->matches_reload_config(proto_device))
     {
+        previous_device->apply_reload_config(proto_device);
         device_mgr.add_active_device(previous_device);
         previous_device->still_connected = true;
         previous_device->rescan(true);

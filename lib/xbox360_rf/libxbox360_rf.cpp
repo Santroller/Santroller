@@ -9,6 +9,8 @@
 #define RF_SLIM_START 0x012
 #define RF_BOOT_ANIM 0x085
 #define RF_SYNC 0x004
+// Hands the ring back to the module after LED commands took it over (RFBoardPico's CMD_LED_CLEAR_OVERRIDE)
+#define RF_LED_CLEAR_OVERRIDE 0x090
 // The quadrant LEDs, ORed with a bit per quadrant (bit 0 top left, 1 top right, 2 bottom left, 3 bottom right)
 #define RF_LED_GREEN 0x0A0
 #define RF_LED_RED 0x0B0
@@ -39,6 +41,10 @@ bool Xbox360Rf::begin()
     m_head = 0;
     m_count = 0;
     m_sending = false;
+    m_timed_out = false;
+    m_initialised = false;
+    m_animating = false;
+    m_syncing = false;
     // init clears the LEDs
     m_sent_green = 0;
     m_sent_red = 0;
@@ -62,7 +68,18 @@ void Xbox360Rf::end()
 
 void Xbox360Rf::send_init()
 {
-    queue(m_slim ? RF_SLIM_START : RF_FAT_LED_INIT, RF_COMMAND_BITS);
+    m_leds_touched = false;
+    // init clears the LEDs, so they're sent again after it
+    m_sent_green = 0;
+    m_sent_red = 0;
+    m_initialised = false;
+    // Some slim boards (X821257, a 360 S board) only light the ring after the original module's LED init, while
+    // still needing slim timing and the slim sync, so slim modules get both inits
+    queue(RF_FAT_LED_INIT, RF_COMMAND_BITS);
+    if (m_slim)
+    {
+        queue(RF_SLIM_START, RF_COMMAND_BITS);
+    }
     // Only these two: RFBoardPico also sends its orientation command (0x010) here, which broke
     // controller pairing
     queue(RF_BOOT_ANIM, RF_COMMAND_BITS);
@@ -77,7 +94,31 @@ void Xbox360Rf::send_sync()
             return;
         }
     }
+    // Once it has had an LED command the module leaves the ring to us and no longer spins it while syncing
+    // (X821257 still bound, but showed nothing). Hand the ring back so it shows its own spin, and hold our
+    // LEDs off until a controller links or the sync is over.
+    if (m_leds_touched)
+    {
+        queue(RF_LED_CLEAR_OVERRIDE, RF_COMMAND_BITS);
+        m_leds_touched = false;
+        m_sent_green = 0;
+        m_sent_red = 0;
+    }
+    m_syncing = true;
+    m_sync_until = to_ms_since_boot(get_absolute_time()) + SYNC_MS;
+    m_sync_green = m_green;
+    if (m_slim)
+    {
+        // Radio on again right before binding: X821257 seems to drop the one sent during init (sent while it's
+        // powering up the front panel / animating), and only binds once it has taken it
+        queue(RF_SLIM_START, RF_COMMAND_BITS);
+    }
     queue(RF_SYNC, RF_COMMAND_BITS);
+}
+
+void Xbox360Rf::end_sync()
+{
+    m_syncing = false;
 }
 
 void Xbox360Rf::set_leds(uint8_t green, uint8_t red)
@@ -137,14 +178,62 @@ void Xbox360Rf::tick()
         if (idle())
         {
             m_sending = false;
+            if (m_timed_out)
+            {
+                printf("xbox360 rf: module clocking again\r\n");
+                m_timed_out = false;
+            }
+            if (!m_current_led)
+            {
+                // which init / sync commands the module clocked in, and when
+                printf("xbox360 rf: sent %03x @%lu\r\n", m_current.bits, (unsigned long)now);
+                if (m_current.bits == RF_BOOT_ANIM)
+                {
+                    m_initialised = true;
+                    // an LED command cuts the animation short, eg a controller that linked before init
+                    m_leds_at = now + BOOT_ANIM_MS;
+                    m_animating = true;
+                }
+            }
             m_next_at = now + m_gap_ms;
         }
         else if (now - m_sent_at > COMMAND_TIMEOUT_MS)
         {
-            printf("xbox360 rf: module never clocked the command, is it connected?\r\n");
+            if (!m_timed_out)
+            {
+                printf("xbox360 rf: module not clocking, retrying\r\n");
+                m_timed_out = true;
+                m_timed_out_at = now;
+            }
             reset_sm();
             m_sending = false;
             m_next_at = now + COMMAND_GAP_MS;
+            if (m_initialised && now - m_timed_out_at > REINIT_AFTER_MS)
+            {
+                // silent this long, it most likely lost power and needs init again
+                m_initialised = false;
+            }
+            if (!m_initialised)
+            {
+                // Still powering up (or back from losing power): a module that missed its init ignores sync and
+                // leaves the ring dark, so start over with init rather than dropping it
+                m_head = 0;
+                m_count = 0;
+                send_init();
+            }
+            else if (m_current_led)
+            {
+                // send the LED state again. Not init: that replays the boot animation and can drop linked pads
+                m_sent_green = 0xFF;
+                m_sent_red = 0xFF;
+            }
+            else if (m_count < QUEUE_SIZE)
+            {
+                // put the command back in front of the queue
+                m_head = (m_head + QUEUE_SIZE - 1) % QUEUE_SIZE;
+                m_queue[m_head] = m_current;
+                m_count++;
+            }
         }
         return;
     }
@@ -152,12 +241,25 @@ void Xbox360Rf::tick()
     {
         return;
     }
+    if (m_animating && (int32_t)(now - m_leds_at) >= 0)
+    {
+        m_animating = false;
+    }
+    // a controller linking (or leaving) ends the sync's hold on the LEDs
+    if (m_syncing && ((int32_t)(now - m_sync_until) >= 0 || m_green != m_sync_green))
+    {
+        m_syncing = false;
+    }
     if (m_count)
     {
         Command cmd = m_queue[m_head];
         m_head = (m_head + 1) % QUEUE_SIZE;
         m_count--;
         start(cmd.bits, cmd.count, now, false);
+    }
+    else if (m_animating || m_syncing)
+    {
+        // the boot animation is still playing, or the module is showing its own sync spin
     }
     else if (m_green != m_sent_green)
     {
@@ -175,15 +277,17 @@ void Xbox360Rf::start(uint16_t cmd_bits, uint8_t cmd_count, uint32_t now, bool l
 {
     uint32_t bits = cmd_bits;
     uint8_t count = cmd_count;
-    m_gap_ms = led ? LED_COMMAND_GAP_MS : COMMAND_GAP_MS;
+    m_current = {cmd_bits, cmd_count};
+    m_current_led = led;
     if (led)
     {
-        // hold the last bit for one more full clock before releasing data, as RFBoardPico does: without it
-        // the module misses the next command when they're sent back to back
-        bits = (bits << 1) | (bits & 1);
-        count++;
+        m_leds_touched = true;
     }
-    else if (m_slim && cmd_bits == RF_SYNC)
+    // LED commands are framed like every other command (10 bits, then the usual gap). They used to get an
+    // extra clock holding the last bit and a 1ms gap, as RFBoardPico chains them, but after one of those
+    // X821257 stopped taking sync
+    m_gap_ms = COMMAND_GAP_MS;
+    if (m_slim && cmd_bits == RF_SYNC)
     {
         // the slim module needs data held high for one more clock after sync
         bits = (bits << 1) | 1;

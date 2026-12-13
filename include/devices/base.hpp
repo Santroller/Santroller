@@ -151,6 +151,8 @@ public:
     virtual void handle_command(proto_Command command) {};
     virtual void save_reload_state(DeviceReloadState &state) const { state.valid = true; }
     virtual bool matches_reload_config(const proto_Device &config) const { return false; }
+    // Settings a kept device (see matches_reload_config) can take on without being rebuilt
+    virtual void apply_reload_config(const proto_Device &config) {}
     virtual void set_rumble(uint8_t left, uint8_t right) {}
     virtual void set_player_led(uint8_t player) {}
     virtual void set_lightbar(uint8_t r, uint8_t g, uint8_t b) {}

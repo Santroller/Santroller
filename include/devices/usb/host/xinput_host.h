@@ -179,7 +179,7 @@ private:
 class XInputWirelessGamepadHost : public UsbHostInterface
 {
 public:
-    ~XInputWirelessGamepadHost() { set_linked(false); }
+    ~XInputWirelessGamepadHost();
     XInputWirelessGamepadHost(uint8_t dev_addr, uint8_t interface, uint16_t id);
     bool set_config();
     bool xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_bytes);
@@ -207,6 +207,10 @@ private:
     // tracks how many slots have a controller linked, see xinput_wireless_status.hpp
     void set_linked(bool linked);
     bool m_linked = false;
+    // the player (1 - 4) whose quadrant this slot counts towards in xinput_wireless_player_quadrants, 0 while
+    // unlinked
+    uint8_t m_quadrant = 0;
+    void update_quadrant();
     void disconnect_controller();
     void process_in(const uint8_t *buf, uint32_t len);
     void process_out(xfer_result_t result);

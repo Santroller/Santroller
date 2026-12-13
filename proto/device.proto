@@ -319,6 +319,9 @@ message Xbox360RfDevice {
   required int32 clockPin = 3;
   // optional button that starts syncing a controller (active low)
   optional int32 syncPin = 4;
+  // LED mappings drive the ring. Off, the ring lights a green quadrant per linked controller's player
+  // number, as the console does.
+  optional bool customLeds = 5;
 }
 
 // Drives the power button / load pins of a battery module (eg a TP4056 charger with a boost

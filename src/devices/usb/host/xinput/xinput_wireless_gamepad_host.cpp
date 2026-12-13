@@ -140,10 +140,31 @@ static void trace_wireless_report(uint8_t dev_addr, uint8_t interface, uint8_t e
 #endif
 }
 
+static uint8_t s_receiver_slots = 0;
+static uint32_t s_receiver_generation = 0;
+
+XInputWirelessGamepadHost::~XInputWirelessGamepadHost()
+{
+    set_linked(false);
+    if (s_receiver_slots)
+    {
+        s_receiver_slots--;
+    }
+}
+
+uint32_t xinput_wireless_receiver_generation()
+{
+    return s_receiver_generation;
+}
+
 XInputWirelessGamepadHost::XInputWirelessGamepadHost(uint8_t dev_addr, uint8_t interface, uint16_t id) : UsbHostInterface(dev_addr, interface, id)
 {
     set_subtype(SubType_Unknown);
     m_delayed_init = true;
+    if (!s_receiver_slots++)
+    {
+        s_receiver_generation++;
+    }
 }
 
 void XInputWirelessGamepadHost::update(bool full_poll, bool send_events)
@@ -196,10 +217,62 @@ void XInputWirelessGamepadHost::update(bool full_poll, bool send_events)
 }
 
 static uint8_t s_linked_slots = 0;
+static uint32_t s_link_events = 0;
+
+uint32_t xinput_wireless_link_events()
+{
+    return s_link_events;
+}
+// how many linked slots show each player's quadrant
+static uint8_t s_quadrant_slots[4] = {};
 
 bool xinput_wireless_controller_linked()
 {
     return s_linked_slots > 0;
+}
+
+uint8_t xinput_wireless_player_quadrants()
+{
+    uint8_t quadrants = 0;
+    for (uint8_t i = 0; i < 4; i++)
+    {
+        if (s_quadrant_slots[i])
+        {
+            quadrants |= 1 << i;
+        }
+    }
+    return quadrants;
+}
+
+void XInputWirelessGamepadHost::update_quadrant()
+{
+    uint8_t quadrant = 0;
+    if (m_linked)
+    {
+        // the player set_player_led shows, which falls back to the slot's own number
+        uint8_t player = m_last_player_led;
+        if (player < 1 || player > 4)
+        {
+            player = (m_ep_out / 2) + 1;
+        }
+        if (player >= 1 && player <= 4)
+        {
+            quadrant = player;
+        }
+    }
+    if (quadrant == m_quadrant)
+    {
+        return;
+    }
+    if (m_quadrant && s_quadrant_slots[m_quadrant - 1])
+    {
+        s_quadrant_slots[m_quadrant - 1]--;
+    }
+    if (quadrant)
+    {
+        s_quadrant_slots[quadrant - 1]++;
+    }
+    m_quadrant = quadrant;
 }
 
 void XInputWirelessGamepadHost::set_linked(bool linked)
@@ -212,11 +285,13 @@ void XInputWirelessGamepadHost::set_linked(bool linked)
     if (linked)
     {
         s_linked_slots++;
+        s_link_events++;
     }
     else if (s_linked_slots)
     {
         s_linked_slots--;
     }
+    update_quadrant();
 }
 
 void XInputWirelessGamepadHost::link_restored(const char *why)
@@ -778,6 +853,7 @@ void XInputWirelessGamepadHost::set_rumble(uint8_t left, uint8_t right)
 void XInputWirelessGamepadHost::set_player_led(uint8_t player)
 {
     m_last_player_led = player;
+    update_quadrant();
     if (!m_ep_out || !m_found)
         return;
     uint8_t target_player = player;

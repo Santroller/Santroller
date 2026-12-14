@@ -87,14 +87,14 @@ void WiiExtensionDecoder::update_data(const uint8_t *data, uint8_t len, uint32_t
         mBuffer[0] = mBuffer[5];
     }
 
-    // wiibrew: bytes 0 and 1 are 0 0 SX / 0 0 SY, byte 4 is vel<1> 1 1 B- 1 B+ 1 vel<0> and byte 5 ends in 1 1.
-    // A corrupted read that slips past verifyData would otherwise turn into a note on some random channel.
+    // wiibrew: byte 4 is vel<1> 1 1 B- 1 B+ 1 vel<0> and byte 5 ends in 1 1. A corrupted read that slips past
+    // verifyData would otherwise turn into a note on some random channel. The top two bits of bytes 0 and 1
+    // aren't checked: wiibrew shows them as unused 0s, but Dolphin finds them random and usually set.
     if (mType == WiiExtType::WiiGuitarHeroDrums)
     {
         memset(mDrumHits, 0, sizeof(mDrumHits));
     }
     if (mType == WiiExtType::WiiGuitarHeroDrums && copy_len >= 6 &&
-        !(mBuffer[0] & 0xC0) && !(mBuffer[1] & 0xC0) &&
         (mBuffer[4] & 0x6A) == 0x6A && (mBuffer[5] & 0x03) == 0x03)
     {
         uint8_t velocity = ((mBuffer[4] & 0b00000001) |

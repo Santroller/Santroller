@@ -741,7 +741,7 @@ TEST(WiiDrums, CorruptReportsSendNoMidi)
 {
     // reads that aren't all 00 or all FF get past verifyData, but break the fixed bits
     const std::vector<uint8_t> valid = drums(38, 9, 100);
-    const std::pair<int, uint8_t> corruptions[] = {{0, 0x80}, {0, 0x40}, {1, 0xC0}, {4, 0x40}, {4, 0x08}, {5, 0x01}};
+    const std::pair<int, uint8_t> corruptions[] = {{4, 0x40}, {4, 0x20}, {4, 0x08}, {4, 0x02}, {5, 0x01}, {5, 0x02}};
     for (const auto &[byte, flip] : corruptions)
     {
         reset_wii_fakes();
@@ -750,6 +750,25 @@ TEST(WiiDrums, CorruptReportsSendNoMidi)
         report[byte] ^= flip;
         feed(decoder, report, fake_midi_device());
         EXPECT_TRUE(fake_midi::packets.empty()) << byte << " " << int(flip);
+    }
+}
+
+// wiibrew draws the top two bits of bytes 0 and 1 as unused 0s, but Dolphin finds them random and usually
+// set, so a kit that sets them must still send its hits
+TEST(WiiDrums, StickTopBitsDontBlockHits)
+{
+    for (uint8_t top : {0x00, 0x40, 0x80, 0xC0})
+    {
+        reset_wii_fakes();
+        auto decoder = decoder_for({0x01, 0x00, 0xA4, 0x20, 0x01, 0x03});
+        auto report = drums(38, 9, 100);
+        report[0] |= top;
+        report[1] |= top;
+        feed(decoder, report, fake_midi_device());
+        ASSERT_EQ(fake_midi::packets.size(), 1u) << int(top);
+        EXPECT_EQ(fake_midi::packets[0][2], 38);
+        EXPECT_EQ(decoder.read_axis(WiiAxisDrumJoystickX), 0x20 << 10);
+        EXPECT_EQ(decoder.read_axis(WiiAxisDrumJoystickY), 0x20 << 10);
     }
 }
 
@@ -888,7 +907,7 @@ TEST(WiiDrums, OtherChannelsAndCorruptReportsAreNotHits)
     feed(decoder, drums(38, 3, 100));
     EXPECT_EQ(decoder.tick_analog(red), 0);
     auto report = drums(38, 9, 100);
-    report[0] |= 0x80;
+    report[4] ^= 0x40;
     feed(decoder, report);
     EXPECT_EQ(decoder.tick_analog(red), 0);
 }

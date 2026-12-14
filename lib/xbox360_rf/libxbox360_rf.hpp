@@ -9,7 +9,8 @@ class Xbox360Rf
 {
 public:
     Xbox360Rf(uint8_t data_pin, uint8_t clock_pin, bool slim);
-    bool begin();
+    // init: send init after the power on delay, otherwise the caller calls send_init when it's ready
+    bool begin(bool init = true);
     void end();
     void send_init();
     void send_sync();

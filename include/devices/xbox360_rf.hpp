@@ -40,8 +40,8 @@ private:
     uint32_t m_receiver_generation = 0;
     // see xinput_wireless_link_events
     uint32_t m_link_events = 0;
-    // init again this long after the receiver enumerates
-    static constexpr uint32_t RECEIVER_INIT_DELAY_MS = 2000;
+    // init this long after begin, or after the receiver enumerates
+    static constexpr uint32_t INIT_DELAY_MS = 5000;
     uint32_t m_init_at = 0;
     uint32_t m_receiver_up_at = 0;
     bool m_init_pending = false;

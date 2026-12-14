@@ -13,8 +13,11 @@ Xbox360RfDevice::Xbox360RfDevice(proto_Xbox360RfDevice device, uint16_t id) : Le
 void Xbox360RfDevice::begin()
 {
     m_sync.begin();
-    m_rf.begin();
+    // init only once the module has had time to power up, see update
+    m_rf.begin(false);
     m_receiver_generation = xinput_wireless_receiver_generation();
+    m_init_at = millis() + INIT_DELAY_MS;
+    m_init_pending = true;
     m_link_events = xinput_wireless_link_events();
 }
 
@@ -26,16 +29,17 @@ void Xbox360RfDevice::end(bool full)
 
 void Xbox360RfDevice::update(bool full_poll, bool send_events)
 {
-    // The module's receiver just enumerated, so it has power. Its init sent at boot comes too early: the
-    // module clocks it in and ignores it, leaving sync and the ring dead (pads it already knows still link).
-    // Right at enumeration is still too early, so wait a little before sending it again.
+    // The module clocks in init sent within a few seconds of powering up and ignores it, leaving sync and the
+    // ring dead (pads it already knows still link): X821257 did at ~2.5s, took it at 10s. Its receiver
+    // enumerating means it just got power, so init once, a while after that. Without a receiver (or one already
+    // up) it's a while after begin.
     const uint32_t generation = xinput_wireless_receiver_generation();
     const uint32_t now = millis();
     if (generation != m_receiver_generation)
     {
         m_receiver_generation = generation;
         m_receiver_up_at = now;
-        m_init_at = now + RECEIVER_INIT_DELAY_MS;
+        m_init_at = now + INIT_DELAY_MS;
         m_init_pending = true;
     }
     if (m_init_pending && (int32_t)(now - m_init_at) >= 0)

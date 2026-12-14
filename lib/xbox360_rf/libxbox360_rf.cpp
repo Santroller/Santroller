@@ -27,7 +27,7 @@ Xbox360Rf::Xbox360Rf(uint8_t data_pin, uint8_t clock_pin, bool slim) : m_data_pi
 {
 }
 
-bool Xbox360Rf::begin()
+bool Xbox360Rf::begin(bool init)
 {
     uint base = m_data_pin < m_clock_pin ? m_data_pin : m_clock_pin;
     uint count = (m_data_pin < m_clock_pin ? m_clock_pin - m_data_pin : m_data_pin - m_clock_pin) + 1;
@@ -49,7 +49,10 @@ bool Xbox360Rf::begin()
     m_sent_green = 0;
     m_sent_red = 0;
     m_next_at = to_ms_since_boot(get_absolute_time()) + RF_POWER_ON_DELAY_MS;
-    send_init();
+    if (init)
+    {
+        send_init();
+    }
     return true;
 }
 
@@ -257,9 +260,10 @@ void Xbox360Rf::tick()
         m_count--;
         start(cmd.bits, cmd.count, now, false);
     }
-    else if (m_animating || m_syncing)
+    else if (!m_initialised || m_animating || m_syncing)
     {
-        // the boot animation is still playing, or the module is showing its own sync spin
+        // not inited yet (LED commands before init are lost), the boot animation is still playing, or the
+        // module is showing its own sync spin
     }
     else if (m_green != m_sent_green)
     {

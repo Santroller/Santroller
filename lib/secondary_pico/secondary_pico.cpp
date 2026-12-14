@@ -113,7 +113,8 @@ static bool g_is_secondary_pico_mode = false;
 static i2c_inst_t *g_slave_i2c = nullptr;
 static uint g_slave_sda = 0;
 static uint g_slave_scl = 0;
-static uint g_slave_id_pin = 0;
+// Negative when there is no ID pin, so the address is always 0x75
+static int g_slave_id_pin = -1;
 
 static size_t g_rx_len = 0;
 static size_t g_tx_len = 0;
@@ -239,7 +240,7 @@ uint get_secondary_pico_slave_scl()
     return g_slave_scl;
 }
 
-uint get_secondary_pico_slave_id_pin()
+int get_secondary_pico_slave_id_pin()
 {
     return g_slave_id_pin;
 }
@@ -375,7 +376,7 @@ static bool decode_sub_input_callback(pb_istream_t *stream, const pb_field_t *fi
     }
     // The master knows inputs by their index, so one that can't be used still takes its slot
     if (in.which_input == proto_Input_gpio_tag && in.input.gpio.pin >= 0 &&
-        ((uint)in.input.gpio.pin == g_slave_sda || (uint)in.input.gpio.pin == g_slave_scl || (uint)in.input.gpio.pin == g_slave_id_pin))
+        ((uint)in.input.gpio.pin == g_slave_sda || (uint)in.input.gpio.pin == g_slave_scl || in.input.gpio.pin == g_slave_id_pin))
     {
         // setting it up would take the pin away from the link to the master
         g_secondary_inputs.push_back(nullptr);
@@ -715,7 +716,7 @@ static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
     }
 }
 
-void secondary_pico_slave_init(i2c_inst_t *i2c_block, uint sda_pin, uint scl_pin, uint id_gpio)
+void secondary_pico_slave_init(i2c_inst_t *i2c_block, uint sda_pin, uint scl_pin, int id_gpio)
 {
     if (!g_bufs)
     {
@@ -726,12 +727,17 @@ void secondary_pico_slave_init(i2c_inst_t *i2c_block, uint sda_pin, uint scl_pin
     g_slave_scl = scl_pin;
     g_slave_id_pin = id_gpio;
 
-    gpio_init(id_gpio);
-    gpio_set_dir(id_gpio, false);
-    gpio_set_pulls(id_gpio, true, false); // Pull-up
+    // No ID pin reads as one left unconnected
+    bool id_bit = true;
+    if (id_gpio >= 0)
+    {
+        gpio_init(id_gpio);
+        gpio_set_dir(id_gpio, false);
+        gpio_set_pulls(id_gpio, true, false); // Pull-up
 
-    sleep_ms(2);
-    bool id_bit = gpio_get(id_gpio);
+        sleep_ms(2);
+        id_bit = gpio_get(id_gpio);
+    }
     uint8_t slave_addr = SECONDARY_PICO_BASE_ADDR + (id_bit ? 0 : 1);
 
     gpio_set_function(sda_pin, GPIO_FUNC_I2C);

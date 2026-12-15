@@ -178,7 +178,6 @@ bool gip_process_packet(XGIPProtocol *xgip, gip_device_t *device)
         }
         if (interface->on_arrival)
         {
-            printf("DBG gip arrival\n");
             interface->on_arrival(context);
         }
         return true;

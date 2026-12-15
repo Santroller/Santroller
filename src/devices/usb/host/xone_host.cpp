@@ -51,10 +51,7 @@ static void dump_gip_packet(const char *direction, const uint8_t *data, uint16_t
         printf("\n");
     }
 #else
-    printf("GIP %s %d:", direction, len);
-    for (uint16_t k = 0; k < len && k < 16; k++)
-        printf(" %02x", data[k]);
-    printf("\n");
+    printf("GIP %s: size = %d, cmd=0x%02X\n", direction, len, len > 0 ? data[0] : 0);
 #endif
 #else
     (void)direction;
@@ -262,7 +259,6 @@ bool XboxOneHost::set_config()
     // one just powered up and will announce itself, though a wireless dongle only once its controller links,
     // which can take longer than the reset wait, and a reset drops that link
     m_resets_left = m_configured_at - usb_host_started_at() < GIP_RESET_WINDOW_MS ? 3 : 0;
-    printf("DBG gip cfg +%lu resets=%d\n", (unsigned long)(m_configured_at - usb_host_started_at()), m_resets_left);
 
     return true;
 }
@@ -390,7 +386,6 @@ void XboxOneHost::update(bool full_poll, bool send_events)
             send_feedback_packet(GIP_SET_STATE, true, data, sizeof(data));
         }
         m_resets_left--;
-        printf("DBG gip wake sent left=%d\n", m_resets_left);
     }
 
     // Update GIP device - handles ACK timeout and outgoing packets

@@ -1,6 +1,8 @@
 #include "emulation/usb/ps3_device.h"
 #include "managers/battery_manager.hpp"
 #include "pico/time.h"
+#include "pico/unique_id.h"
+#include "usb/pio_hub/usb_port.hpp"
 #include <memory>
 #include "managers/profile_manager.hpp"
 #include "protocols/ps4.hpp"
@@ -43,7 +45,7 @@ static void write_ps3_motion(uint8_t *report, size_t offset, const MotionState &
 
 uint8_t ef_byte = 0;
 uint8_t master_bd_addr[6];
-uint8_t f5_state = 0;
+bool master_bd_addr_set = false;
 const uint8_t ps3_feature_01[] = {
     0x00, 0x01, 0x04, 0x00, 0x07, 0x0c, 0x01, 0x02,
     0x18, 0x18, 0x18, 0x18, 0x09, 0x0a, 0x10, 0x11,
@@ -666,9 +668,26 @@ uint16_t PS3GamepadDevice::get_report(uint8_t report_id, hid_report_type_t repor
     }
     switch (report_id)
     {
-    case ReportId::ReportIdPs3F2:
+    case ReportId::ReportIdPs3F2: {
         memcpy(buffer, ps3_feature_f2, sizeof(ps3_feature_f2));
+        // The PS3 pairs a DS3 by this bdaddr, so pads sharing one count as the same controller.
+        // Give each board, hub port and interface its own, stable across reboots
+        pico_unique_board_id_t id;
+        pico_get_unique_board_id(&id);
+        uint32_t hash = 2166136261u; // FNV-1a
+        for (const auto byte : id.id)
+        {
+            hash = (hash ^ byte) * 16777619u;
+        }
+        hash = (hash ^ usb_port::current()) * 16777619u;
+        hash = (hash ^ interface_id) * 16777619u;
+        uint32_t hash2 = (hash ^ 0x5a) * 16777619u;
+        uint8_t *addr = buffer + 4;
+        addr[0] = (uint8_t)(hash2 >> 8) & 0xFE; // unicast
+        addr[1] = (uint8_t)hash2;
+        memcpy(addr + 2, &hash, sizeof(hash));
         return sizeof(ps3_feature_f2);
+    }
 
     case ReportId::ReportIdPs3F8:
         memcpy(buffer, ps3_feature_f8, sizeof(ps3_feature_f8));
@@ -679,19 +698,10 @@ uint16_t PS3GamepadDevice::get_report(uint8_t report_id, hid_report_type_t repor
         memcpy(buffer, ps3_feature_f7, sizeof(ps3_feature_f7));
         return sizeof(ps3_feature_f7);
     case ReportId::ReportIdPs3F5:
+        // The pairing address: a dummy until the PS3 writes its own, then echo that back like a DS3 does
         memcpy(buffer, ps3_feature_f5, sizeof(ps3_feature_f5));
-        if (f5_state == 0)
+        if (master_bd_addr_set)
         {
-            /*
-             * First request, tell that the bdaddr is not the one of the PS3.
-             */
-            f5_state = 1;
-        }
-        else
-        {
-            /*
-             * Next requests, tell that the bdaddr is the one of the PS3.
-             */
             memcpy(buffer + 2, master_bd_addr, sizeof(master_bd_addr));
         }
         return sizeof(ps3_feature_f5);
@@ -782,11 +792,27 @@ void PS3GamepadDevice::set_report(uint8_t report_id, hid_report_type_t report_ty
         case ReportId::ReportIdPs3EF:
             ef_byte = buffer[6];
             return;
+        case ReportId::ReportIdPs3F5:
+            // The PS3 pairs a DS3 to itself by writing its bdaddr here, then reads it back
+            if (bufsize >= 2 + sizeof(master_bd_addr))
+            {
+                memcpy(master_bd_addr, buffer + 2, sizeof(master_bd_addr));
+                master_bd_addr_set = true;
+            }
+            printf("f5 set %u\r\n", bufsize);
+            return;
         }
         break;
     case HID_REPORT_TYPE_OUTPUT: {
         // rumble / led packets will be here
 
+        // The PS3 sends a DS3 its led / rumble report over the interrupt endpoint with report id 1 in front,
+        // and as a set report without it. Drop the id so both read as the same report
+        if (uses_ps3_gamepad_report(subtype) && bufsize > 10 && buffer[0] == PS3_RUMBLE_ID)
+        {
+            buffer++;
+            bufsize--;
+        }
         uint8_t id = buffer[0];
         if (id == PS3_LED_ID)
         {

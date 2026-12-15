@@ -27,6 +27,7 @@
 #include "devices/bhdrum.hpp"
 #include "devices/bluetooth.hpp"
 #include "devices/bt/bt_tlv_storage.hpp"
+#include "devices/bt/bluetooth_stack.hpp"
 #include "devices/crazyneck.hpp"
 #include "devices/crkd.hpp"
 #include "devices/crkd_drum.hpp"
@@ -127,9 +128,9 @@ static ConfigStorage config_storage;
 static bool save_after_upload = false;
 // The cached aux block is behind the pairings and bonds in memory, and has to
 // be rewritten
-static bool aux_pending = false;
+static volatile bool aux_pending = false;
 // and that rewrite also has to be committed to flash
-static bool aux_commit_pending = false;
+static volatile bool aux_commit_pending = false;
 // Unlike an automatic aux update, an explicit Save must also commit the
 // uploaded main config.
 static bool config_commit_pending = false;
@@ -1477,6 +1478,14 @@ void reload()
     config_mgr.schedule_reinit(millis());
 }
 
+// Encoding the aux block reads the pairings and bonds, which BTstack changes from its
+// interrupt, and rewrites the cache, so it holds BTstack off while it does
+static bool rewrite_aux(bool commit = true)
+{
+    BtStackLock lock;
+    return config_storage.update_auxiliary(encode_auxiliary, nullptr, commit);
+}
+
 void update_aux_cycle(uint32_t id, uint32_t state)
 {
     if (!config_mgr.has_loaded_any())
@@ -1484,7 +1493,7 @@ void update_aux_cycle(uint32_t id, uint32_t state)
         return;
     }
     DeviceFactory::set_cycle_state(id, state);
-    config_storage.update_auxiliary(encode_auxiliary);
+    rewrite_aux();
 }
 
 void update_aux_toggle(uint32_t id, bool state)
@@ -1496,7 +1505,7 @@ void update_aux_toggle(uint32_t id, bool state)
         return;
     }
     DeviceFactory::set_toggle_state(id, state);
-    config_storage.update_auxiliary(encode_auxiliary);
+    rewrite_aux();
 }
 
 void update_aux_arcade_side(uint8_t side)
@@ -1512,7 +1521,7 @@ void update_aux_arcade_side(uint8_t side)
     {
         return;
     }
-    config_storage.update_auxiliary(encode_auxiliary);
+    rewrite_aux();
 }
 
 static bool can_write_aux()
@@ -1522,14 +1531,14 @@ static bool can_write_aux()
 }
 
 // Pairings and bonds stay in memory across reloads, so a change to them can't
-// be dropped just because the cache can't be written right now. It's written by
-// flush_pending_aux once it can be
+// be dropped just because the cache can't be written right now. It's always
+// written by flush_pending_aux from the main loop: this runs from BTstack, in an
+// interrupt on a CYW43, and rewriting the cache there could land in the middle
+// of the main loop writing it to flash, which re-enables interrupts between
+// pages. Flash then got sectors from before and after the rewrite, failed its
+// CRC, and the config was gone on the next boot
 static void save_bluetooth_aux()
 {
-    if (can_write_aux() && config_storage.update_auxiliary(encode_auxiliary))
-    {
-        return;
-    }
     aux_pending = true;
     aux_commit_pending = true;
 }
@@ -1550,22 +1559,26 @@ void flush_pending_aux()
     {
         return;
     }
-    if (config_commit_pending)
+    // The flags are cleared under the lock too, so a change BTstack makes after
+    // this encode still gets written next time
     {
-        config_storage.save(encode_auxiliary);
+        BtStackLock lock;
+        const bool commit = aux_commit_pending;
+        aux_pending = false;
+        aux_commit_pending = false;
+        if (config_commit_pending)
+        {
+            config_storage.save(encode_auxiliary);
+        }
+        else if (!config_storage.update_auxiliary(encode_auxiliary, nullptr, commit) &&
+                 commit && !config_storage.preserving_flash())
+        {
+            // Still save what's cached rather than dropping a save that was waiting
+            // on this
+            printf("pairings write fail, saving cached cfg\r\n");
+            EEPROM.commit();
+        }
     }
-    else if (!config_storage.update_auxiliary(encode_auxiliary, nullptr,
-                                              aux_commit_pending) &&
-             aux_commit_pending && !config_storage.preserving_flash())
-    {
-        // Still save what's cached rather than dropping a save that was waiting on
-        // this
-        printf(
-            "pairings write fail, saving cached cfg\r\n");
-        EEPROM.commit();
-    }
-    aux_pending = false;
-    aux_commit_pending = false;
     if (config_commit_pending)
     {
         config_commit_pending = false;

@@ -46,7 +46,7 @@ private:
     // the MAC from the pairing info report, the same one the controller uses over bluetooth
     std::optional<uint64_t> m_hardware_id;
     bool send_ps4_output();
-    bool send_ghl_player_led();
+    bool send_ghl_command(uint8_t command, uint8_t value);
     ps4_output_report m_output_report = {};
     bool m_output_dirty = true;
     bool m_out_pending = false;
@@ -67,7 +67,8 @@ private:
     std::shared_ptr<LocalHidAuthSource> m_auth_source;
     uint32_t m_last_ghl_poke = 0;
     uint8_t m_player = 1;
-    bool m_ghl_player_led_dirty = false;
+    bool m_ghl_poke_due = false;
+    bool m_ghl_led_due = false;
     bool m_ghl_submit_failed = false;
     CFG_TUSB_MEM_ALIGN uint8_t m_ep_in_buf[64];
     CFG_TUSB_MEM_ALIGN uint8_t m_ep_out_buf[64];

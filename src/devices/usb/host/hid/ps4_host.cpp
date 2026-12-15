@@ -209,7 +209,8 @@ std::shared_ptr<UsbHostInterface> Ps4Host::open(std::shared_ptr<UsbHostDevice> l
         }
         if (intf->m_subtype == LiveGuitar)
         {
-            intf->m_ghl_player_led_dirty = true;
+            intf->m_ghl_poke_due = true;
+            intf->m_ghl_led_due = true;
             intf->m_last_ghl_poke = millis();
         }
         usb_host_add_assignable_interface(intf);
@@ -267,7 +268,9 @@ bool Ps4Host::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_by
             if ((millis() - m_last_ghl_poke) >= 8000)
             {
                 m_last_ghl_poke = millis();
-                m_ghl_player_led_dirty = true;
+                m_ghl_poke_due = true;
+                // the guitar goes back to LED 1 whenever it wakes, so keep resending it too
+                m_ghl_led_due = true;
             }
         }
         usbh_edpt_xfer(m_dev_addr, m_ep_in, m_ep_in_buf, m_ep_in_size);
@@ -587,17 +590,26 @@ void Ps4Host::update(bool full_poll, bool send_events)
     if (m_out_pending || (m_ep_out && usbh_edpt_busy(m_dev_addr, m_ep_out)))
         return;
 
-    if (m_subtype == LiveGuitar && m_ghl_player_led_dirty)
+    if (m_subtype == LiveGuitar && (m_ghl_poke_due || m_ghl_led_due))
     {
-        if (!send_ghl_player_led())
+        // 0x02 is the keep-alive, 0x01 sets the player LEDs from a bitmask
+        bool ok = !m_ghl_poke_due || send_ghl_command(0x02, 0x0A);
+        if (ok)
+            m_ghl_poke_due = false;
+        if (ok && m_ghl_led_due)
+        {
+            ok = send_ghl_command(0x01, static_cast<uint8_t>(1u << (m_player - 1)));
+            if (ok)
+                m_ghl_led_due = false;
+        }
+        if (!ok)
         {
             if (!m_ghl_submit_failed)
-                printf("ps4 ghl led submit fail dev=%u\r\n", m_dev_addr);
+                printf("ps4 ghl out fail dev=%u\r\n", m_dev_addr);
             m_ghl_submit_failed = true;
             return;
         }
         m_ghl_submit_failed = false;
-        m_ghl_player_led_dirty = false;
     }
 
     if (!m_output_dirty || m_out_pending ||
@@ -615,11 +627,13 @@ void Ps4Host::update(bool full_poll, bool send_events)
     m_out_pending = m_ep_out != 0;
 }
 
-bool Ps4Host::send_ghl_player_led()
+// Output report 0x30 carries the PS3 style instrument commands; the dongle rejects any other report id.
+// Without the keep-alive (0x02, as in Linux hid-sony.c's ghl_ps4_magic_data) the dongle stays in a
+// limited mode where strums are dropped while a fret is held.
+bool Ps4Host::send_ghl_command(uint8_t command, uint8_t value)
 {
-    uint8_t player_led = static_cast<uint8_t>(1u << (m_player - 1));
-    uint8_t report[] = {0x30, player_led, 0x08, 0x0A, 0x00, 0x00, 0x00, 0x00, 0x00};
-    return set_report(0x2, HID_REPORT_TYPE_OUTPUT, report, sizeof(report)) == sizeof(report);
+    uint8_t report[] = {0x30, command, 0x08, value, 0x00, 0x00, 0x00, 0x00, 0x00};
+    return set_report(0x30, HID_REPORT_TYPE_OUTPUT, report, sizeof(report)) == sizeof(report);
 }
 
 bool Ps4Host::send_ps4_output()
@@ -661,7 +675,7 @@ void Ps4Host::set_player_led(uint8_t player)
         if (player < 1 || player > 4 || m_player == player)
             return;
         m_player = player;
-        m_ghl_player_led_dirty = true;
+        m_ghl_led_due = true;
         return;
     }
 

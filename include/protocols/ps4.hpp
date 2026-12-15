@@ -239,8 +239,9 @@ typedef struct
     uint8_t report_id;
     uint8_t leftStickX;
     uint8_t strumBar;
-    uint8_t whammy;
+    // right stick x and y, as on the PS3 GHL guitar
     uint8_t tilt;
+    uint8_t whammy;
 
     // To make things easier we use bitfields here and them map to dpad later
     uint8_t dpadUp : 1;

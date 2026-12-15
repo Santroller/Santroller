@@ -47,6 +47,9 @@ static constexpr uint8_t HUB_PORTS = usb_port::HUB_PORTS;
 static constexpr uint32_t PORT_RESET_MS = 10;
 // Gone for this long, the host sees a device that was swapped as unplugged first
 static constexpr uint32_t RECONNECT_MS = 100;
+// Change bits still set get reported again this often: the PS3 ignores a
+// connect report that comes while it is still powering the other ports
+static constexpr uint32_t CHANGE_REPEAT_MS = 100;
 // No frames for this long is a suspended bus (a device has to suspend after 3ms)
 static constexpr uint32_t BUS_IDLE_MS = 5;
 
@@ -446,7 +449,7 @@ void PioUsbHub::update_suspend(uint32_t now)
     }
 }
 
-void PioUsbHub::send_status_change()
+void PioUsbHub::send_status_change(uint32_t now)
 {
     if (!m_cfg_num || pio_usb_mdev_busy(0, HUB_EP_STATUS))
     {
@@ -460,8 +463,8 @@ void PioUsbHub::send_status_change()
             changes |= 1u << number;
         }
     }
-    // Only for something the host hasn't been told about yet
-    if (!(changes & ~m_reported))
+    // Something the host hasn't been told about yet, or hasn't cleared for a while
+    if (!changes || (!(changes & ~m_reported) && now - m_reported_at < CHANGE_REPEAT_MS))
     {
         return;
     }
@@ -469,6 +472,7 @@ void PioUsbHub::send_status_change()
     if (pio_usb_mdev_transfer(0, HUB_EP_STATUS, &m_change_report, 1))
     {
         m_reported |= changes;
+        m_reported_at = now;
     }
 }
 
@@ -726,5 +730,5 @@ void PioUsbHub::task()
     const uint32_t now = millis();
     finish_resets(now);
     update_suspend(now);
-    send_status_change();
+    send_status_change(now);
 }

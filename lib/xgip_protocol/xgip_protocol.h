@@ -88,6 +88,7 @@ private:
     uint16_t packetLength;       // LAST SENT packet length
     uint16_t parsedWireLength;   // Wire length of last parsed incoming packet
     uint16_t lastChunkLength;    // Length processed by last parsed chunk
+    bool gapAcked;               // A fragment past a gap has been ACKed, so later ones aren't
     uint8_t data[1024];          // Total data in this packet
     uint16_t dataLength;         // actual length of data
     bool isValidPacket;          // is this a valid packet or did we get an error?

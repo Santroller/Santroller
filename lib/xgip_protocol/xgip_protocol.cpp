@@ -60,6 +60,7 @@ void XGIPProtocol::reset()
     packetLength = 0;                  // Set packet length to 0
     parsedWireLength = 0;              // Set parsed wire length to 0
     lastChunkLength = 0;
+    gapAcked = false;
     isWaitingToSend = false;
 }
 
@@ -120,6 +121,15 @@ bool XGIPProtocol::parse(const uint8_t *buffer, uint16_t len)
             packet += read;
             if (packet_len == 0)
             { // END OF CHUNK
+                // Ending with a fragment still missing: ACK what arrived in order, so the sender resends
+                // the rest ([MS-GIPUSB] 3.1.5.1)
+                if (actualDataReceived < total_len_or_offset && total_len_or_offset <= dataLength)
+                {
+                    header.needsAck = 1;
+                    isValidPacket = true;
+                    parsedWireLength = (uint16_t)(packet - buffer);
+                    return true;
+                }
                 // Verify chunk is good. The first fragment's size can be an upper bound: Glam drums
                 // announce 825 bytes for a 285 byte reply, and then end at 285
                 if (dataLength != total_len_or_offset && total_len_or_offset < dataLength &&
@@ -159,19 +169,35 @@ bool XGIPProtocol::parse(const uint8_t *buffer, uint16_t len)
                 isValidPacket = false;
                 return false;
             }
+            parsedWireLength = (uint16_t)((packet - buffer) + packet_len);
+            // Only data that follows on from what arrived in order is kept. A fragment past a gap (one
+            // got lost) is dropped, and the ACK says how far the data runs unbroken, so the sender goes
+            // back and resends from there ([MS-GIPUSB] 3.1.5.1). Keeping it would leave a hole in the
+            // message, and the ACK would tell the sender it all arrived
+            if (chunk_offset > actualDataReceived)
+            {
+                // Once per gap, rather than for every fragment the sender has already sent past it
+                if (!gapAcked)
+                {
+                    header.needsAck = 1;
+                    gapAcked = true;
+                }
+                isValidPacket = true;
+                return true;
+            }
+            gapAcked = false;
             memcpy(&data[chunk_offset], packet, packet_len);
             lastChunkLength = chunk_offset + packet_len;
             if (lastChunkLength > actualDataReceived)
             {
                 actualDataReceived = lastChunkLength;
             }
-            if (lastChunkLength == dataLength)
+            if (actualDataReceived == dataLength)
             {
                 header.needsAck = 1;
             }
             numberOfChunksSent++; // count our chunks for the ACK
             isValidPacket = true;
-            parsedWireLength = (uint16_t)((packet - buffer) + packet_len);
             return true;  // Successfully processed chunk
         }
         else
@@ -394,8 +420,9 @@ uint8_t *XGIPProtocol::generateAckPacket()
     packet[5] = header.command;
     packet[6] = 0x20 | header.client;
 
-    // For chunked transfers, ACK reports the offset+len of this specific chunk fragment (matching xone / GIP spec)
-    uint16_t dataReceived = (header.chunked == 1) ? lastChunkLength : actualDataReceived;
+    // How much of the message has arrived in order, which for a fragmented one is where the sender
+    // carries on from ([MS-GIPUSB] 3.1.5.1)
+    uint16_t dataReceived = actualDataReceived;
     packet[7] = dataReceived & 0x00FF;
     packet[8] = (dataReceived & 0xFF00) >> 8;
     packet[9] = 0x00;

@@ -454,12 +454,14 @@ void SecondaryPicoDevice::transfer_succeeded(Transfer transfer)
         {
             m_last_ota_percent = percent;
             send_ota_event(true, true, percent, false);
+            printf("2nd pico: OTA %u%%\n", (unsigned)percent);
         }
         if (m_ota_offset >= m_ota_total_size)
             m_ota_stage = OtaStage::Finish;
         break;
     }
     case Transfer::OtaFinish:
+        printf("2nd pico: OTA done, rebooting\n");
         m_ota_in_progress = false;
         m_version_checked = false;
         m_rebooting = true;

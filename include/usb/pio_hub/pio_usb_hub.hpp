@@ -84,7 +84,7 @@ private:
     void power_off(uint8_t number);
     void finish_resets(uint32_t now);
     void update_suspend(uint32_t now);
-    void send_status_change();
+    void send_status_change(uint32_t now);
     Port &port(uint8_t number) { return *m_ports[number - 1]; }
     const Port &port(uint8_t number) const { return *m_ports[number - 1]; }
 
@@ -97,6 +97,7 @@ private:
     bool m_remote_wakeup_en = false;
     // Ports whose changes went in a status change report the host hasn't cleared yet
     uint8_t m_reported = 0;
+    uint32_t m_reported_at = 0;
     uint8_t m_change_report = 0;
     uint8_t m_reply[4];
     uint32_t m_last_frame_count = 0;

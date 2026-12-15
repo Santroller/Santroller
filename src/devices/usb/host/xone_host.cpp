@@ -51,7 +51,10 @@ static void dump_gip_packet(const char *direction, const uint8_t *data, uint16_t
         printf("\n");
     }
 #else
-    printf("GIP %s: size = %d, cmd=0x%02X\n", direction, len, len > 0 ? data[0] : 0);
+    printf("GIP %s %d:", direction, len);
+    for (uint16_t k = 0; k < len && k < 16; k++)
+        printf(" %02x", data[k]);
+    printf("\n");
 #endif
 #else
     (void)direction;
@@ -192,7 +195,14 @@ std::shared_ptr<UsbHostInterface> XboxOneHost::open(std::shared_ptr<UsbHostDevic
         {
             intf->m_ep_in = desc_ep->bEndpointAddress;
             intf->m_ep_in_size = desc_ep->wMaxPacketSize;
-            TU_VERIFY(tuh_edpt_open(dev_addr, desc_ep), nullptr);
+            // Polled every frame rather than every bInterval frames, which a full speed host may do
+            // (USB 2.0 5.7.4). Glam drums stream a security reply a fragment about every 5ms, holding only
+            // the latest, so with their bInterval of 4 any poll that slips (the next poll is counted from
+            // the last, and waits for this endpoint to be re-armed from the main loop) loses a fragment.
+            // They never resend it, so the console's auth fails
+            tusb_desc_endpoint_t desc_in = *desc_ep;
+            desc_in.bInterval = 1;
+            TU_VERIFY(tuh_edpt_open(dev_addr, &desc_in), nullptr);
         }
         else
         {
@@ -252,6 +262,7 @@ bool XboxOneHost::set_config()
     // one just powered up and will announce itself, though a wireless dongle only once its controller links,
     // which can take longer than the reset wait, and a reset drops that link
     m_resets_left = m_configured_at - usb_host_started_at() < GIP_RESET_WINDOW_MS ? 3 : 0;
+    printf("DBG gip cfg +%lu resets=%d\n", (unsigned long)(m_configured_at - usb_host_started_at()), m_resets_left);
 
     return true;
 }
@@ -363,12 +374,23 @@ void XboxOneHost::update(bool full_poll, bool send_events)
     }
 
     // It only announces itself when it powers up, so one that stayed powered while the host restarted
-    // (the secondary pico rebooting) stays silent until it's replugged. A reset makes it announce again
-    if (!m_gip_device.vendor_id && m_resets_left && now - m_configured_at > 1000u + 2000u * (3u - m_resets_left))
+    // (the secondary pico rebooting) stays silent until it's replugged. One still in its old session
+    // (a Stratocaster sends nothing but heartbeats, and ignores a reset) answers a descriptor request,
+    // others need a reset to announce again
+    if (!m_gip_device.vendor_id && !m_power_on_sent && m_resets_left &&
+        now - m_configured_at > 1000u + 2000u * (3u - m_resets_left))
     {
-        uint8_t data[] = {GIP_STATE_RESET};
-        send_feedback_packet(GIP_SET_STATE, true, data, sizeof(data));
+        if (m_resets_left == 3)
+        {
+            gip_request_device_descriptor(&m_gip_device);
+        }
+        else
+        {
+            uint8_t data[] = {GIP_STATE_RESET};
+            send_feedback_packet(GIP_SET_STATE, true, data, sizeof(data));
+        }
         m_resets_left--;
+        printf("DBG gip wake sent left=%d\n", m_resets_left);
     }
 
     // Update GIP device - handles ACK timeout and outgoing packets

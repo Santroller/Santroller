@@ -275,6 +275,81 @@ TEST(GipFragmentReceive, CompletionShorterThanAnnouncedMatchingReceivedIsAccepte
     EXPECT_EQ(Bytes(p.getData(), p.getData() + 218), message);
 }
 
+// [MS-GIPUSB] 3.1.5.1: a fragment that doesn't follow on from the data received so far (one was lost)
+// is discarded, and acknowledged with how much arrived in order, so the sender resends from there.
+// Glam drums on a secondary pico's USB host lost one of their security reply's fragments, and
+// acknowledging the end of the fragment past the gap told them it all arrived, leaving a hole in the
+// reply the console then rejected.
+TEST(GipFragmentReceive, FragmentPastAGapIsDroppedAndAckedForAResend)
+{
+    Bytes message = message_bytes(218, 6);
+    auto frags = fragments(GIP_AUTH, 0x07, message);
+    ASSERT_EQ(frags.size(), 4u);
+    XGIPProtocol p;
+    ASSERT_TRUE(p.parse(frags[0].data(), frags[0].size()));
+    // Fragment 1 (offset 58) is lost
+    ASSERT_TRUE(p.parse(frags[2].data(), frags[2].size()));
+    EXPECT_EQ(p.getParsedWireLength(), frags[2].size());
+    EXPECT_FALSE(p.endOfChunk());
+    EXPECT_TRUE(p.ackRequired());
+    EXPECT_EQ(generated_ack(p), ack(GIP_AUTH, 0x07, 58, 218 - 58));
+    // The sender carries on past the gap before it sees that ACK: dropped too, and not acked again
+    // unless it asks
+    ASSERT_TRUE(p.parse(frags[3].data(), frags[3].size()));
+    EXPECT_EQ(p.ackRequired(), (decode(frags[3]).flags & FLAG_ACME) != 0);
+    // It goes back and resends from 58
+    for (size_t i = 1; i < frags.size(); i++)
+        ASSERT_TRUE(p.parse(frags[i].data(), frags[i].size()));
+    EXPECT_EQ(generated_ack(p), ack(GIP_AUTH, 0x07, 218, 0));
+    Bytes done = fragment_complete(GIP_AUTH, 0x07, 218);
+    ASSERT_TRUE(p.parse(done.data(), done.size()));
+    EXPECT_TRUE(p.endOfChunk());
+    EXPECT_EQ(Bytes(p.getData(), p.getData() + p.getDataLength()), message);
+}
+
+// The completion arriving while a fragment is still missing doesn't complete the message: it's acked
+// with how much arrived in order, and the message completes once the rest is resent
+TEST(GipFragmentReceive, CompletionWithAFragmentMissingAsksForTheRest)
+{
+    Bytes message = message_bytes(218, 7);
+    auto frags = fragments(GIP_AUTH, 0x08, message);
+    XGIPProtocol p;
+    for (size_t i : {0, 1, 3})
+        ASSERT_TRUE(p.parse(frags[i].data(), frags[i].size()));
+    Bytes done = fragment_complete(GIP_AUTH, 0x08, 218);
+    ASSERT_TRUE(p.parse(done.data(), done.size()));
+    EXPECT_FALSE(p.endOfChunk());
+    EXPECT_TRUE(p.ackRequired());
+    EXPECT_EQ(generated_ack(p), ack(GIP_AUTH, 0x08, 116, 218 - 116));
+    for (size_t i : {2, 3})
+        ASSERT_TRUE(p.parse(frags[i].data(), frags[i].size()));
+    ASSERT_TRUE(p.parse(done.data(), done.size()));
+    EXPECT_TRUE(p.endOfChunk());
+    EXPECT_EQ(Bytes(p.getData(), p.getData() + p.getDataLength()), message);
+}
+
+// The Glam drums' oversized announcement (see above) with a fragment lost: still a resend, not a
+// completion that "doesn't match"
+TEST(GipFragmentReceive, ShorterCompletionWithAFragmentMissingAsksForTheRest)
+{
+    Bytes message = message_bytes(218, 8);
+    auto frags = fragments(GIP_AUTH, 0x09, message);
+    frags[0][4] = 0xB9;
+    frags[0][5] = 0x06;
+    XGIPProtocol p;
+    for (size_t i : {0, 2, 3})
+        ASSERT_TRUE(p.parse(frags[i].data(), frags[i].size()));
+    Bytes done = fragment_complete(GIP_AUTH, 0x09, 218);
+    ASSERT_TRUE(p.parse(done.data(), done.size()));
+    EXPECT_FALSE(p.endOfChunk());
+    for (size_t i : {1, 2, 3})
+        ASSERT_TRUE(p.parse(frags[i].data(), frags[i].size()));
+    ASSERT_TRUE(p.parse(done.data(), done.size()));
+    EXPECT_TRUE(p.endOfChunk());
+    ASSERT_EQ(p.getDataLength(), 218);
+    EXPECT_EQ(Bytes(p.getData(), p.getData() + 218), message);
+}
+
 // A fragment that would write past the 1024 byte reassembly buffer is dropped, not copied
 TEST(GipFragmentReceive, FragmentPastTheBufferIsRejected)
 {

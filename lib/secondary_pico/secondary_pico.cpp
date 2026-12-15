@@ -817,6 +817,11 @@ static void secondary_pico_run_xb1_auth()
     packet.reset();
     packet.setHeader(g_bufs->xb1_in.header);
     packet.setData(g_bufs->xb1_in.data, g_bufs->xb1_in.len);
+    // The console's auth-complete (01 00), as the master sees it. Without it this broker never counts
+    // the console as authenticated, so a controller plugged in here afterwards is never told auth is
+    // complete and sends nothing but guide. Any other message means the console is authenticating again
+    bool const done = g_bufs->xb1_in.len == 2 && g_bufs->xb1_in.data[0] == 0x01 && g_bufs->xb1_in.data[1] == 0x00;
+    auth_broker.set_auth_completed(ModeXboxOne, done);
     __dmb();
     g_xb1_in_pending = false;
     auth_broker.forward_auth(ModeXboxOne, &packet);

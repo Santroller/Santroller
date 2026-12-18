@@ -14,7 +14,62 @@
 #define STEAM_CMD_CLEAR_REGISTER 0x88
 #define STEAM_CMD_READ_REGISTER 0x89
 #define STEAM_CMD_SET_MODE 0x8D
+#define STEAM_CMD_HAPTIC_PULSE 0x8F
 #define STEAM_CMD_HAPTIC_RUMBLE 0xEB
+
+// Haptic pulse sides, swapped from what you would expect (see hid-steam)
+#define STEAM_HAPTIC_RIGHT 0
+#define STEAM_HAPTIC_LEFT 1
+
+// Rumble has to be resent while it is on: the Deck and Triton stop after ~50ms without a command, and
+// the original controller's pulse trains are sized to outlast this interval
+#define STEAM_RUMBLE_REFRESH_MS 40
+#define STEAM_RUMBLE_MIN_INTERVAL_MS 8
+
+// The original Steam Controller has no motors, so rumble is a pulse train on a trackpad actuator.
+// The strong (left) motor drives the left pad at 200Hz and the weak (right) motor the right pad at
+// 400Hz, with the on time (duty cycle, up to 50%) following the strength
+#define STEAM_PULSE_PERIOD_LEFT_US 5000
+#define STEAM_PULSE_PERIOD_RIGHT_US 2500
+#define STEAM_PULSE_TRAIN_US 60000
+
+// Feature report (no report ID) for a haptic pulse train: on/off time in us, repeat count, gain in dB
+static inline uint8_t steam_build_haptic_pulse(uint8_t *buf, uint8_t side, uint8_t strength, uint16_t period_us)
+{
+    uint16_t on_us = strength * (uint32_t)period_us / 510;
+    uint16_t off_us = period_us - on_us;
+    uint16_t count = on_us ? STEAM_PULSE_TRAIN_US / period_us : 0;
+    buf[0] = STEAM_CMD_HAPTIC_PULSE;
+    buf[1] = 8;
+    buf[2] = side;
+    buf[3] = on_us & 0xFF;
+    buf[4] = on_us >> 8;
+    buf[5] = off_us & 0xFF;
+    buf[6] = off_us >> 8;
+    buf[7] = count & 0xFF;
+    buf[8] = count >> 8;
+    buf[9] = 0;
+    return 10;
+}
+
+// Steam Deck motor rumble feature report (no report ID), speeds are 16 bit, gains as hid-steam uses them
+static inline uint8_t steam_build_deck_rumble(uint8_t *buf, uint8_t left, uint8_t right)
+{
+    uint16_t l = left * 257;
+    uint16_t r = right * 257;
+    buf[0] = STEAM_CMD_HAPTIC_RUMBLE;
+    buf[1] = 9;
+    buf[2] = 0; // type
+    buf[3] = 0; // intensity
+    buf[4] = 0;
+    buf[5] = l & 0xFF;
+    buf[6] = l >> 8;
+    buf[7] = r & 0xFF;
+    buf[8] = r >> 8;
+    buf[9] = 2; // left gain
+    buf[10] = 0; // right gain
+    return 11;
+}
 
 #define STEAM_REG_LPAD_MODE 0x07
 #define STEAM_REG_RPAD_MODE 0x08

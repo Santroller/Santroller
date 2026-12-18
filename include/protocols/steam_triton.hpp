@@ -36,6 +36,26 @@ static const uint8_t TRITON_SETTINGS_MSG[] = {
     TRITON_SETTING_LIZARD_MODE, 0x00, 0x00,
     TRITON_SETTING_IMU_MODE, TRITON_IMU_MODE_RAW, 0x00};
 
+// Rumble is an output report, and the controller stops it ~50ms after the last one (SDL resends every
+// 40ms)
+#define TRITON_RUMBLE_REFRESH_MS 40
+#define TRITON_RUMBLE_MIN_INTERVAL_MS 8
+#define TRITON_OUT_REPORT_HAPTIC_RUMBLE 0x80
+#define TRITON_RUMBLE_REPORT_LEN 10
+
+// Rumble output report including its report ID: type, intensity, then speed / gain per motor
+static inline void steam_triton_build_rumble(uint8_t *buf, uint8_t left, uint8_t right)
+{
+    uint16_t l = left * 257;
+    uint16_t r = right * 257;
+    memset(buf, 0, TRITON_RUMBLE_REPORT_LEN);
+    buf[0] = TRITON_OUT_REPORT_HAPTIC_RUMBLE;
+    buf[4] = l & 0xFF;
+    buf[5] = l >> 8;
+    buf[7] = r & 0xFF;
+    buf[8] = r >> 8;
+}
+
 // State reports without the report ID are this long, for both 0x45 and 0x47
 #define TRITON_STATE_PAYLOAD_LEN 45
 

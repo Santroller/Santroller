@@ -50,7 +50,7 @@ std::shared_ptr<UsbHostInterface> SteamTritonHost::open(std::shared_ptr<UsbHostD
         tusb_desc_endpoint_t const *desc_ep = (tusb_desc_endpoint_t const *)p_desc;
         if (TUSB_DESC_ENDPOINT != desc_ep->bDescriptorType)
             return nullptr;
-        // Only the IN endpoint is used, settings go over feature reports
+        // Settings go over feature reports, the OUT endpoint is only used for rumble
         if (desc_ep->bEndpointAddress & 0x80)
         {
             intf->m_ep_in = desc_ep->bEndpointAddress;
@@ -58,11 +58,19 @@ std::shared_ptr<UsbHostInterface> SteamTritonHost::open(std::shared_ptr<UsbHostD
             if (!tuh_edpt_open(dev_addr, desc_ep))
                 return nullptr;
         }
+        else if (desc_ep->wMaxPacketSize >= TRITON_RUMBLE_REPORT_LEN)
+        {
+            intf->m_ep_out = desc_ep->bEndpointAddress;
+            if (!tuh_edpt_open(dev_addr, desc_ep))
+                return nullptr;
+        }
     }
     if (!intf->m_ep_in)
         return nullptr;
-    printf("triton open itf %d in=%02x\r\n", itf_desc->bInterfaceNumber, intf->m_ep_in);
+    printf("triton open itf %d in=%02x out=%02x\r\n", itf_desc->bInterfaceNumber, intf->m_ep_in, intf->m_ep_out);
     list->host_devices_by_endpoint_in[intf->m_ep_in & (~0x80)] = intf;
+    if (intf->m_ep_out)
+        list->host_devices_by_endpoint_out[intf->m_ep_out] = intf;
     if (intf->m_delayed_init)
         usb_host_add_enumerating_interface(intf);
     else
@@ -152,6 +160,41 @@ void SteamTritonHost::update(bool full_poll, bool send_events)
         m_lizard_dirty = false;
         disable_lizard_mode();
     }
+    uint32_t now = millis();
+    uint32_t since = now - m_last_rumble_ms;
+    bool active = m_rumble_left || m_rumble_right;
+    if (since < TRITON_RUMBLE_MIN_INTERVAL_MS)
+        return;
+    if (!m_rumble_dirty && !(active && since >= TRITON_RUMBLE_REFRESH_MS))
+        return;
+    m_last_rumble_ms = now;
+    send_rumble();
+}
+
+void SteamTritonHost::set_rumble(uint8_t left, uint8_t right)
+{
+    if (m_rumble_left == left && m_rumble_right == right)
+        return;
+    m_rumble_left = left;
+    m_rumble_right = right;
+    m_rumble_dirty = true;
+}
+
+void SteamTritonHost::send_rumble()
+{
+    if (m_ep_out)
+    {
+        // Still busy with the last one: keep it dirty and try again next update
+        if (usbh_edpt_busy(m_dev_addr, m_ep_out))
+            return;
+        steam_triton_build_rumble(m_rumble_buf, m_rumble_left, m_rumble_right);
+        if (send_intr_xfer(m_ep_out, m_rumble_buf, TRITON_RUMBLE_REPORT_LEN))
+            m_rumble_dirty = false;
+        return;
+    }
+    steam_triton_build_rumble(m_rumble_buf, m_rumble_left, m_rumble_right);
+    set_report(TRITON_OUT_REPORT_HAPTIC_RUMBLE, HID_REPORT_TYPE_OUTPUT, m_rumble_buf, TRITON_RUMBLE_REPORT_LEN);
+    m_rumble_dirty = false;
 }
 
 bool SteamTritonHost::tick_digital(proto_Output &type)

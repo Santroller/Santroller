@@ -19,6 +19,8 @@ public:
 
     bool set_config() override;
     bool xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_bytes) override;
+    void update(bool full_poll, bool send_events) override;
+    void set_rumble(uint8_t left, uint8_t right) override;
     static std::shared_ptr<UsbHostInterface> open(std::shared_ptr<UsbHostDevice> list,
                                                   tusb_desc_interface_t const *itf_desc,
                                                   uint16_t max_len,
@@ -32,6 +34,7 @@ public:
 
 private:
     void configure_controller();
+    void send_rumble();
 
     uint16_t m_vid = 0;
     uint16_t m_pid = 0;
@@ -44,4 +47,8 @@ private:
     CFG_TUSB_MEM_ALIGN uint8_t m_ep_out_buf[64] = {};
     SteamControllerState m_state = {};
     bool m_connected = false;
+    uint8_t m_rumble_left = 0;
+    uint8_t m_rumble_right = 0;
+    bool m_rumble_dirty = false;
+    uint32_t m_last_rumble_ms = 0;
 };

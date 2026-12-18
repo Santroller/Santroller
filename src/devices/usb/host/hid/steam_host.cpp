@@ -8,6 +8,7 @@
 #include "managers/device_manager.hpp"
 #include "hidparser.h"
 #include "devices/usb.hpp"
+#include "utils.h"
 
 std::shared_ptr<UsbHostInterface> SteamHost::open(std::shared_ptr<UsbHostDevice> list,
                                                   tusb_desc_interface_t const *itf_desc,
@@ -230,4 +231,48 @@ bool SteamHost::tick_digital(proto_Output &type)
 uint16_t SteamHost::tick_analog(proto_Output &type)
 {
     return steam_tick_analog(m_state, type);
+}
+
+void SteamHost::set_rumble(uint8_t left, uint8_t right)
+{
+    if (m_rumble_left == left && m_rumble_right == right)
+        return;
+    m_rumble_left = left;
+    m_rumble_right = right;
+    m_rumble_dirty = true;
+}
+
+void SteamHost::send_rumble()
+{
+    if (m_pid == VALVE_STEAM_DECK_PID)
+    {
+        memset(m_ep_out_buf, 0, sizeof(m_ep_out_buf));
+        steam_build_deck_rumble(m_ep_out_buf, m_rumble_left, m_rumble_right);
+        set_report(0, HID_REPORT_TYPE_FEATURE, m_ep_out_buf, sizeof(m_ep_out_buf));
+        return;
+    }
+    memset(m_ep_out_buf, 0, sizeof(m_ep_out_buf));
+    steam_build_haptic_pulse(m_ep_out_buf, STEAM_HAPTIC_LEFT, m_rumble_left, STEAM_PULSE_PERIOD_LEFT_US);
+    set_report(0, HID_REPORT_TYPE_FEATURE, m_ep_out_buf, sizeof(m_ep_out_buf));
+    memset(m_ep_out_buf, 0, sizeof(m_ep_out_buf));
+    steam_build_haptic_pulse(m_ep_out_buf, STEAM_HAPTIC_RIGHT, m_rumble_right, STEAM_PULSE_PERIOD_RIGHT_US);
+    set_report(0, HID_REPORT_TYPE_FEATURE, m_ep_out_buf, sizeof(m_ep_out_buf));
+}
+
+void SteamHost::update(bool full_poll, bool send_events)
+{
+    UsbHostInterface::update(full_poll, send_events);
+    // The HORI controller doesn't speak Valve's feature reports
+    if (!m_connected || m_vid != VALVE_USB_VID)
+        return;
+    uint32_t now = millis();
+    uint32_t since = now - m_last_rumble_ms;
+    bool active = m_rumble_left || m_rumble_right;
+    if (since < STEAM_RUMBLE_MIN_INTERVAL_MS)
+        return;
+    if (!m_rumble_dirty && !(active && since >= STEAM_RUMBLE_REFRESH_MS))
+        return;
+    m_rumble_dirty = false;
+    m_last_rumble_ms = now;
+    send_rumble();
 }

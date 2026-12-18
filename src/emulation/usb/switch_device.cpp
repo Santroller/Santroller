@@ -364,21 +364,18 @@ void SwitchArcadeDevice::set_report(uint8_t, hid_report_type_t, uint8_t const *,
 
 static inline uint8_t decode_switch_rumble(const uint8_t *data)
 {
-    if (data[0] == 0x00 && data[1] == 0x01 && data[2] == 0x40 && data[3] == 0x40)
+    // HD rumble: HF amp is byte 1 bits 1-7 (even, 0..0xC8). LF amp uses the same
+    // steps halved: byte 3 = 0x40 + step/2, byte 2 bit 7 = step & 1 (step 0..100).
+    uint16_t hf_amp = data[1] & 0xFE;
+    uint16_t lf_amp = 0;
+    if (data[3] >= 0x40)
     {
-        return 0;
+        lf_amp = ((((data[3] - 0x40) & 0x3F) << 1) | (data[2] >> 7)) << 1;
     }
-    uint8_t hf_amp = data[1] & 0xFE;
-    uint8_t lf_amp = 0;
-    if (data[2] & 0x80)
-    {
-        lf_amp = 128 + ((data[3] & 0x7F) >> 1);
-    }
-    else if (data[3] > 0x40)
-    {
-        lf_amp = (data[3] - 0x40) * 2;
-    }
-    return (hf_amp > lf_amp) ? hf_amp : lf_amp;
+    uint16_t amp = (hf_amp > lf_amp) ? hf_amp : lf_amp;
+    if (amp >= 0xC8)
+        return 0xFF;
+    return amp * 0xFF / 0xC8;
 }
 
 void SwitchGamepadDevice::set_report(uint8_t report_id, hid_report_type_t report_type, uint8_t const *buffer, uint16_t bufsize)

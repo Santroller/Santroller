@@ -97,6 +97,9 @@ public:
     // loaded.
     virtual void require_release() {}
     virtual bool valid() const { return true; }
+    // After a tick, whether something gating the input (a shift that isn't held)
+    // is holding it off, so its value means nothing and a mapping should rest
+    virtual bool gated_off() const { return false; }
     virtual bool has_independent_analog_value() const { return false; }
     virtual bool consumes_events() const { return false; }
     virtual bool consume_event(uint16_t &value)

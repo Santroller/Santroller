@@ -19,6 +19,8 @@ public:
     bool digital = false;
     uint16_t analog = 0;
     bool is_valid = true;
+    // held off like a shifted input whose shift isn't held
+    bool gated = false;
     bool independent_analog = false;
     // reads as a MIDI pitch bend, like MidiPitchBendInput
     bool midi_pitch_bend = false;
@@ -32,6 +34,7 @@ public:
     }
     void setup() override {}
     bool valid() const override { return is_valid; }
+    bool gated_off() const override { return gated; }
     bool has_independent_analog_value() const override
     {
         return independent_analog;

@@ -207,6 +207,23 @@ TEST_F(ShiftedTest, AnalogPedalAsTheShiftUsesItsTrigger)
     EXPECT_EQ(closed->tick_analog(), 50000);
 }
 
+TEST_F(ShiftedTest, GatedOffWhileTheShiftIsReleased)
+{
+    // So an axis mapping rests instead of calibrating the 0 it reads (issue #445)
+    TestInput *stick = nullptr;
+    auto input = shifted(test_input(stick), pin(SOLO), false);
+    stick->analog = 40000;
+    EXPECT_EQ(input->tick_analog(), 0);
+    EXPECT_TRUE(input->gated_off());
+    fake_pins::state[SOLO] = true;
+    EXPECT_EQ(input->tick_analog(), 40000);
+    EXPECT_FALSE(input->gated_off());
+    // a digital read updates it too, even with the primary input released
+    fake_pins::state[SOLO] = false;
+    EXPECT_FALSE(input->tick_digital());
+    EXPECT_TRUE(input->gated_off());
+}
+
 TEST_F(ShiftedTest, EventInputsPassThroughOnlyInTheActiveLayer)
 {
     auto event = std::make_unique<EventInput>();

@@ -61,6 +61,16 @@ uint16_t Mapping::calibrate(float val, float max, float min, float deadzone,
 uint16_t Mapping::tick_filtered_analog()
 {
     uint16_t raw = m_input->tick_analog();
+    if (m_input->gated_off())
+    {
+        // the value means nothing while the input is gated off, so don't let it
+        // drag the filter away from where the input will be once it opens again
+        if (m_filter)
+        {
+            m_filter->reset();
+        }
+        return raw;
+    }
     return m_filter ? m_filter->update(raw, time_us_64()) : raw;
 }
 
@@ -466,6 +476,13 @@ void AxisMapping::update(bool full_poll, bool send_events)
     else if (!m_mapping.has_pressed)
     {
         rest = 0;
+    }
+    // An input gated off (a shifted input whose shift isn't held) reads 0, which
+    // calibrates to an extreme on a stick, so rest instead, leaving the axis to
+    // any other mapping on it
+    if (!event_driven && !m_mapping.has_pressed && m_input->gated_off())
+    {
+        val = rest;
     }
 
     // whatever an input with nothing behind it reads would calibrate to some

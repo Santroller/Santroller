@@ -21,6 +21,7 @@ public:
     uint64_t hardware_id() const override { return m_input ? m_input->hardware_id() : 0; }
     Input *get_inner_input() const { return m_input.get(); }
     Input *get_shift_input() const { return m_shift.get(); }
+    bool gated_off() const override { return !m_shift_was_active; }
     bool valid() const override { return (m_input && m_input->valid()) && (m_shift && m_shift->valid()); }
     void link_device(bool claim_devices) override
     {
@@ -36,4 +37,5 @@ private:
     std::unique_ptr<Input> m_input;
     std::unique_ptr<Input> m_shift;
     bool m_invert_shift = false;
+    bool m_shift_was_active = false;
 };

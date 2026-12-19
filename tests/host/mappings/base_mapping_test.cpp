@@ -130,6 +130,35 @@ TEST_F(AxisUpdate, InvalidInputCountsAsCentred)
     EXPECT_EQ(axis->value(), kStickCentre);
 }
 
+TEST_F(AxisUpdate, GatedOffStickRestsAtCentre)
+{
+    // A shifted stick reads 0 while its shift isn't held, which would pin the
+    // axis to one end (issue #445)
+    auto axis = drive<ProbeAxis>(
+        with_gamepad_axis(stick_config(), Gamepad_RightStickX), profile);
+    axis.input->gated = true;
+    axis.set_analog(0);
+    EXPECT_EQ(axis->value(), kStickCentre);
+    EXPECT_TRUE(axis->centered());
+    axis.input->gated = false;
+    axis.set_analog(UINT16_MAX);
+    EXPECT_EQ(axis->value(), UINT16_MAX);
+    EXPECT_FALSE(axis->centered());
+}
+
+TEST_F(AxisUpdate, GatedOffTriggerRestsAtZero)
+{
+    // inverted, so the 0 a gated input reads would be a full press
+    auto config = with_gamepad_axis(trigger_config(), Gamepad_LeftTrigger);
+    config.min = UINT16_MAX;
+    config.max = 0;
+    auto axis = drive<ProbeAxis>(config, profile);
+    axis.input->gated = true;
+    axis.set_analog(0);
+    EXPECT_EQ(axis->value(), 0u);
+    EXPECT_TRUE(axis->centered());
+}
+
 TEST_F(AxisUpdate, DigitalToAxisUsesPressedValue)
 {
     auto config = with_gamepad_axis(stick_config(), Gamepad_LeftStickX);

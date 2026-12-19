@@ -30,17 +30,14 @@ bool ShiftedInput::tick_digital_raw()
         return false;
     }
     bool input_pressed = m_input->tick_digital();
-    if (!input_pressed)
-    {
-        return false;
-    }
-    return shift_active();
+    return shift_active() && input_pressed;
 }
 
 bool ShiftedInput::shift_active()
 {
     bool shift_pressed = m_shift->tick_digital();
-    return m_invert_shift ? !shift_pressed : shift_pressed;
+    m_shift_was_active = m_invert_shift ? !shift_pressed : shift_pressed;
+    return m_shift_was_active;
 }
 
 uint16_t ShiftedInput::tick_analog()

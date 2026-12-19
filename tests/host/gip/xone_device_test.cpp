@@ -3,6 +3,7 @@
 // sends are also checked directly against [MS-GIPUSB] and the real devices they imitate.
 #include <gtest/gtest.h>
 
+#include "emulation/usb/usb_devices.h"
 #include "emulation/usb/xone_device.h"
 #include "gip_device_mappings.h"
 #include "gip_fakes.hpp"
@@ -559,13 +560,28 @@ TEST_F(XoneDevice, Rb4FiltersUnsupportedProfilesBeforeAllocatingAllFourSlots)
     auto sent = run(400);
     auto infos = of_type(sent, GIP_LEGACY_DEVICE_INFO);
     ASSERT_EQ(infos.size(), 4u);
+    // Slots in profile order: RB guitar, RB drums, GH guitar, GH drums. An RB guitar
+    // is XInput subtype 0x06 on the Harmonix VID, as a real one on the adapter is;
+    // a GH guitar is 0x87 on RedOctane's
+    struct ExpectedInfo
+    {
+        uint8_t subtype;
+        uint16_t vid;
+    };
+    const ExpectedInfo expected[] = {
+        {0x06, HARMONIX_VID},
+        {0x88, HARMONIX_VID},
+        {0x87, XBOX_REDOCTANE_VID},
+        {0x88, HARMONIX_VID},
+    };
     for (size_t i = 0; i < infos.size(); ++i)
     {
         auto info = payload_of(infos[i]);
         ASSERT_GE(info.size(), 6u);
         EXPECT_EQ(info[0], i);
         EXPECT_EQ(info[1], i % 2 == 0 ? 0x01 : 0x02);
-        EXPECT_EQ(info[5], i % 2 == 0 ? 0x87 : 0x88);
+        EXPECT_EQ((info[2] << 8) | info[3], expected[i].vid);
+        EXPECT_EQ(info[5], expected[i].subtype);
     }
     auto reports = of_type(sent, GIP_INPUT_REPORT);
     ASSERT_EQ(reports.size(), 4u);

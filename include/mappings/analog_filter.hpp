@@ -32,6 +32,12 @@ public:
         m_rest = rest;
     }
 
+    // Start again from the next sample, as if the input had just appeared
+    void reset()
+    {
+        m_started = false;
+    }
+
     bool enabled() const
     {
         return m_low_pass_rc > 0 || m_high_pass_rc > 0 || m_responsive || m_zpd_window;

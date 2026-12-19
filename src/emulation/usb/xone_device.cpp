@@ -1245,7 +1245,7 @@ void XboxOneGamepadDevice::send_legacy_device_info(uint8_t user_index, SubType s
     {
         if (subtype == GuitarHeroGuitar)
         {
-            info.xinput_subtype = 0x07;
+            info.xinput_subtype = 0x87;
             info.vendor_id = __builtin_bswap16(XBOX_REDOCTANE_VID);
         }
         else

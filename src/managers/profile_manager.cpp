@@ -277,7 +277,8 @@ void ProfileManager::update_device_assignments(bool full_poll, bool send_events)
             {
                 bool matched = trigger_list->validate(false, full_poll, send_events);
 
-                if (matched && !has_claimed_list)
+                // A preview only stands in for an inactive profile, its controllers come with a reload
+                if (matched && !has_claimed_list && !profile->preview)
                 {
                     trigger_list->validate(true, full_poll, send_events);
                     has_claimed_list = true;

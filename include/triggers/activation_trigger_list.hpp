@@ -5,6 +5,7 @@
 #include "config.pb.h"
 
 class ActivationTrigger;
+class Profile;
 
 class ActivationTriggerList
 {
@@ -14,6 +15,9 @@ public:
     uint32_t list_id;
     std::vector<std::unique_ptr<ActivationTrigger>> triggers;
     bool validate(bool claim_devices, bool full_poll, bool send_events);
+    // For a preview: if all of the list's controllers are connected, puts them in the profile's slots,
+    // including ones other profiles have claimed, without claiming them
+    bool borrow_devices(Profile &profile);
     // Puts input triggers after the rest, once the list has been loaded
     void order_triggers();
     int assignedDevices();

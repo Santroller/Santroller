@@ -631,6 +631,11 @@ bool load_assignments(pb_istream_t *stream, const pb_field_t *field,
     list->order_triggers();
     if (context->preview)
     {
+        // Its mappings read the controllers the first matching list would get, wherever they are now
+        if (profile->claimed_devices.empty())
+        {
+            list->borrow_devices(*profile);
+        }
         return true;
     }
     if (profile->standby_lighting)
@@ -1119,6 +1124,12 @@ static std::shared_ptr<Profile> decode_profile(pb_istream_t stream,
     }
     profile->triggers_only = !context.matched && !context.preview;
     profile->preview = context.preview;
+    if (context.preview)
+    {
+        // Its inputs hold on to the controllers it borrowed. Out of its slots, its rules don't match with
+        // them, and other profiles don't take them as claimed
+        profile->claimed_devices.clear();
+    }
     // Need to update capabilities again now the leds have been loaded
     if (context.matched)
     {

@@ -7,6 +7,7 @@
 #include "main.hpp"
 #include "config/config.hpp"
 #include "emulation/usb/hid_device.h"
+#include "profiles/profile.hpp"
 #include <algorithm>
 
 // Destructor must be defined where ActivationTrigger is a complete type
@@ -64,6 +65,41 @@ bool ActivationTriggerList::validate(bool claim_devices, bool full_poll, bool se
         {
             auth->validate(true, full_poll, send_events);
         }
+    }
+    return matched;
+}
+
+bool ActivationTriggerList::borrow_devices(Profile &profile)
+{
+    // Only its controllers are wanted, so the console mode, held buttons etc don't have to match
+    bool matched = false;
+    for (auto &trigger : triggers)
+    {
+        if (!trigger->claims_device())
+        {
+            continue;
+        }
+        trigger->set_reads_claimed(true);
+        bool found = trigger->validate(false, false, false);
+        trigger->set_reads_claimed(false);
+        if (!found)
+        {
+            matched = false;
+            break;
+        }
+        matched = true;
+    }
+    // The triggers put what they matched in the temporary slots, which reset clears
+    if (matched)
+    {
+        for (const auto &slot : profile.temp_claimed_devices)
+        {
+            profile.claimed_devices[slot.first] = slot.second;
+        }
+    }
+    for (auto &trigger : triggers)
+    {
+        trigger->reset();
     }
     return matched;
 }

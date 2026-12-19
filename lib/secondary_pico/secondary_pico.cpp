@@ -85,6 +85,7 @@
 #define SLAVE_CMD_USB_LIST 0x08
 #define SLAVE_CMD_USB_SUBSCRIBE 0x09
 #define SLAVE_CMD_USB_OUTPUT 0x0A
+#define SLAVE_CMD_USB_POWER_OFF 0x0B
 #define SECONDARY_PICO_USB_MAX 12
 #define SECONDARY_PICO_USB_ENTRY 16
 #define SECONDARY_PICO_USB_LIST_SIZE (1 + SECONDARY_PICO_USB_MAX * SECONDARY_PICO_USB_ENTRY)
@@ -207,6 +208,9 @@ struct UsbOutput
     volatile bool dirty;
 };
 static UsbOutput g_usb_outputs[4];
+// Interfaces the master asked to turn off, dev addr << 8 | interface, turned off from the main loop
+static volatile uint16_t g_usb_power_off[4];
+static volatile uint8_t g_usb_power_off_count = 0;
 
 static std::vector<std::shared_ptr<Device>> g_secondary_sub_devices;
 // Each sub-device's encoded proto_Device, so one a new config leaves as it was is kept rather than built again
@@ -548,6 +552,15 @@ static void secondary_pico_usb_output(const uint8_t *buf, size_t len)
     slot->dirty = true;
 }
 
+static void secondary_pico_usb_power_off(const uint8_t *buf, size_t len)
+{
+    if (len < 3 || g_usb_power_off_count >= std::size(g_usb_power_off))
+        return;
+    g_usb_power_off[g_usb_power_off_count] = static_cast<uint16_t>(buf[1] << 8 | buf[2]);
+    __dmb();
+    g_usb_power_off_count = g_usb_power_off_count + 1;
+}
+
 static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
 {
     SecondaryBuffers &bufs = *g_bufs;
@@ -690,6 +703,10 @@ static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
             else if (bufs.rx_buf[0] == SLAVE_CMD_USB_OUTPUT)
             {
                 secondary_pico_usb_output(bufs.rx_buf, g_rx_len);
+            }
+            else if (bufs.rx_buf[0] == SLAVE_CMD_USB_POWER_OFF)
+            {
+                secondary_pico_usb_power_off(bufs.rx_buf, g_rx_len);
             }
             else if (bufs.rx_buf[0] == SLAVE_CMD_XB1_AUTH_TO)
             {
@@ -884,6 +901,24 @@ static void secondary_pico_usb_task()
             device->set_rumble(out.left, out.right);
             device->set_player_led(out.player);
         }
+    }
+
+    if (uint8_t const count = g_usb_power_off_count)
+    {
+        __dmb();
+        for (uint8_t i = 0; i < count; i++)
+        {
+            UsbHostInterface *device = secondary_pico_usb_find(g_usb_power_off[i] >> 8, g_usb_power_off[i] & 0xFF);
+            if (device && device->can_power_off())
+                device->power_off();
+        }
+        // Taken whole with interrupts off, so one arriving meanwhile isn't lost
+        uint32_t const saved = save_and_disable_interrupts();
+        uint8_t const left = g_usb_power_off_count - count;
+        for (uint8_t i = 0; i < left; i++)
+            g_usb_power_off[i] = g_usb_power_off[count + i];
+        g_usb_power_off_count = left;
+        restore_interrupts(saved);
     }
 
     if (now == g_usb_subs_polled)

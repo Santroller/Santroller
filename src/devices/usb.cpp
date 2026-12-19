@@ -29,6 +29,7 @@
 #include "devices/usb/host/switch2_command_host.h"
 #include "devices/usb/host/gamecube_adapter_host.h"
 #include "usb/pio_hub/pio_usb_hub.hpp"
+#include "devices/secondary_pico.hpp"
 
 static constexpr uint16_t GAMESIR_VID = 0x3537;
 static constexpr uint16_t GAMESIR_G7_PRO_HID_PID = 0x1022;
@@ -228,6 +229,15 @@ void usb_host_power_off(uint32_t source_id)
             device->power_off();
         }
     }
+    // A controller on a secondary pico's USB host: its hotplug event was passed on with the source id it
+    // has there, the id of the USB host device running on it, then its address and interface
+    DeviceManager::instance().for_each_active_device([source_id](const std::shared_ptr<Device> &device) {
+        if (device->owns_sub_device(source_id >> 16))
+        {
+            std::static_pointer_cast<SecondaryPicoDevice>(device)->remote_power_off((source_id >> 8) & 0xFF,
+                                                                                    source_id & 0xFF);
+        }
+    });
 }
 
 const std::vector<std::shared_ptr<UsbHostInterface>> &usb_host_assignable_interfaces()

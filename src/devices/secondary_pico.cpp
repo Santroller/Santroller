@@ -437,6 +437,10 @@ void SecondaryPicoDevice::transfer_succeeded(Transfer transfer)
         else
             m_usb_subs_sent = std::min(m_usb_subs.size(), m_usb_subs_sent + SECONDARY_PICO_USB_SUBS_PER_WRITE);
         break;
+    case Transfer::UsbPowerOff:
+        if (!m_usb_power_off.empty())
+            m_usb_power_off.erase(m_usb_power_off.begin());
+        break;
     case Transfer::OtaBegin:
         m_ota_stage = OtaStage::Chunks;
         m_ota_next = millis() + ota_erase_ms;
@@ -1175,6 +1179,15 @@ void SecondaryPicoDevice::rescan(bool first)
         DeviceManager::instance().add_assignable_device(device);
 }
 
+void SecondaryPicoDevice::remote_power_off(uint8_t dev_addr, uint8_t interface)
+{
+    uint16_t const entry = static_cast<uint16_t>(dev_addr << 8 | interface);
+    // A held button repeating it, or the tool, shouldn't queue it twice
+    if (std::find(m_usb_power_off.begin(), m_usb_power_off.end(), entry) == m_usb_power_off.end() &&
+        m_usb_power_off.size() < SECONDARY_PICO_USB_MAX)
+        m_usb_power_off.push_back(entry);
+}
+
 void SecondaryPicoDevice::usb_subs_reset()
 {
     for (size_t i = 0; i < m_usb_subs.size(); i++)
@@ -1252,6 +1265,13 @@ bool SecondaryPicoDevice::usb_step(uint32_t now)
             memcpy(out + 3, &sub.value, 2);
         }
         return start_transfer(Transfer::UsbSubscribe, m_usb_tx, out - m_usb_tx, nullptr, 0);
+    }
+    if (!m_usb_power_off.empty())
+    {
+        m_usb_tx[0] = SLAVE_CMD_USB_POWER_OFF;
+        m_usb_tx[1] = m_usb_power_off.front() >> 8;
+        m_usb_tx[2] = m_usb_power_off.front() & 0xFF;
+        return start_transfer(Transfer::UsbPowerOff, m_usb_tx, 3, nullptr, 0);
     }
     if (m_usb_out_dirty)
     {

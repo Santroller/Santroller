@@ -69,10 +69,12 @@
 // tag, output value (2)]: the output to read from that interface, as a button (kind 0), an axis (1) or an
 // axis as a button (2). Each comes back as a button or axis event with id USB_ID_BASE + its index. A count of
 // 0 from index 0 clears them. USB_OUTPUT writes [cmd, dev addr, interface, rumble left, right, player led].
+// USB_POWER_OFF writes [cmd, dev addr, interface], turning off the wireless controller on that interface.
 // Keep in sync with lib/secondary_pico/secondary_pico.cpp
 #define SLAVE_CMD_USB_LIST 0x08
 #define SLAVE_CMD_USB_SUBSCRIBE 0x09
 #define SLAVE_CMD_USB_OUTPUT 0x0A
+#define SLAVE_CMD_USB_POWER_OFF 0x0B
 #define SECONDARY_PICO_USB_MAX 12
 #define SECONDARY_PICO_USB_ENTRY 16
 #define SECONDARY_PICO_USB_LIST_SIZE (1 + SECONDARY_PICO_USB_MAX * SECONDARY_PICO_USB_ENTRY)
@@ -168,6 +170,8 @@ public:
     // value comes back
     uint16_t remote_value(RemoteUsbInterface &device, uint8_t kind, const proto_Output &output);
     void remote_output_changed() { m_usb_out_dirty = true; }
+    // Turns off the wireless controller on one of its USB host interfaces, by its address there
+    void remote_power_off(uint8_t dev_addr, uint8_t interface);
 
 private:
     // There is one waiting transfer per address, so only one is in flight at a time. process_data
@@ -189,6 +193,7 @@ private:
         UsbList,
         UsbSubscribe,
         UsbOutput,
+        UsbPowerOff,
     };
     enum class OtaStage : uint8_t
     {
@@ -331,6 +336,8 @@ private:
     size_t m_usb_subs_sent = 0;
     bool m_usb_subs_clear = true;
     bool m_usb_out_dirty = false;
+    // Interfaces to turn off, dev addr << 8 | interface, the first one sent until it goes through
+    std::vector<uint16_t> m_usb_power_off;
     bool m_usb_list_due = true;
     uint32_t m_usb_list_at = 0;
     uint32_t m_usb_reload_at = 0;

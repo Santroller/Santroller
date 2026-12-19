@@ -24,6 +24,9 @@ public:
     std::optional<uint64_t> hardware_id() const override;
     void set_rumble(uint8_t left, uint8_t right) override;
     void set_player_led(uint8_t player) override;
+    // Whether it can is up to the secondary pico, which ignores it for a wired controller
+    bool can_power_off() const override { return true; }
+    void power_off() override { m_owner->remote_power_off(remote_dev_addr(), m_interface); }
     // The secondary pico sends its own hotplug events, which are passed on to the tool
     void update(bool full_poll, bool send_events) override { still_connected = true; }
     void disconnect() override { still_connected = false; }

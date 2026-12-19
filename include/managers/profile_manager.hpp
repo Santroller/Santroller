@@ -134,6 +134,9 @@ public:
     size_t usb_instance_count() const;
     // Gamepads profiles are emulating over USB, not counting auxiliary interfaces (eg xinput security)
     size_t usb_gamepad_count() const { return m_current_subtypes.size(); }
+    // Whether RPCS3's passthrough can take every gamepad: it only takes one per USB device, but with a
+    // hub output each one is its own device on a hub port
+    bool rpcs3_takes_all_pads() const;
     // Windows with several XInput gamepads gets them as the slots of a 360 wireless receiver, as Steam's xbox
     // driver only takes one wired controller per USB device. Decided once a config has loaded, so the
     // descriptors can't change partway through an enumeration

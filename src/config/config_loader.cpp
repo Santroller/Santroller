@@ -286,8 +286,9 @@ bool ConfigLoader::apply(const ConfigImage &image, ConsoleMode current_mode)
     profile_mgr.finish_config_reload();
     config_mgr.sync_requested_mode_to_current();
     // RPCS3 was detected with one profile active, but more are now. Its passthrough only takes a single
-    // controller, so leave PS3 mode. The mode no longer matching makes the main loop load again.
-    if (config_mgr.is_rpcs3_detected() && profile_mgr.usb_gamepad_count() > 1)
+    // controller per device, so without a hub output leave PS3 mode. The mode no longer matching makes
+    // the main loop load again.
+    if (config_mgr.is_rpcs3_detected() && !profile_mgr.rpcs3_takes_all_pads())
     {
         printf("rpcs3 mode dropped, %zu pads\r\n", profile_mgr.usb_gamepad_count());
         config_mgr.clear_rpcs3_detected();

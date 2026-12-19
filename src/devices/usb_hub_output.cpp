@@ -11,6 +11,7 @@
 UsbHubOutputDevice::UsbHubOutputDevice(proto_UsbHubOutputDevice device, uint16_t id)
     : Device(id), m_device(device)
 {
+    s_configured++;
 }
 
 // The PHY controls the hub output takes over from the native port when they share D+/D-: its
@@ -37,6 +38,7 @@ static void native_phy_restore()
 }
 
 UsbHubOutputDevice *UsbHubOutputDevice::s_sharing = nullptr;
+int UsbHubOutputDevice::s_configured = 0;
 
 bool UsbHubOutputDevice::sharing_native_port()
 {

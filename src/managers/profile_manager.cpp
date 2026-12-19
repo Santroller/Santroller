@@ -12,6 +12,7 @@
 #include "emulation/standby_lighting.hpp"
 #include "emulation/usb/usb_descriptors.h"
 #include "usb/pio_hub/pio_usb_hub.hpp"
+#include "devices/usb_hub_output.hpp"
 #include "usb/auth_broker.h"
 #include <algorithm>
 
@@ -793,9 +794,14 @@ size_t ProfileManager::instance_count() const
     return m_instances.size();
 }
 
+bool ProfileManager::rpcs3_takes_all_pads() const
+{
+    return usb_gamepad_count() <= 1 || UsbHubOutputDevice::configured();
+}
+
 bool ProfileManager::ps3_on_rpcs3() const
 {
-    if (usb_gamepad_count() > 1)
+    if (!rpcs3_takes_all_pads())
     {
         return false;
     }

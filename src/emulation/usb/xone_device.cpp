@@ -662,11 +662,11 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
             {
                 if (i < count)
                 {
-                    GipLegacyWirelessDeviceType dev_type = get_legacy_wireless_device_type(legacy_players[i]->subtype);
+                    SubType subtype = legacy_players[i]->subtype;
                     legacy_connected[i] = true;
-                    legacy_device_types[i] = dev_type;
+                    legacy_subtypes[i] = subtype;
                     legacy_report_valid[i] = false;
-                    send_legacy_device_info(i, dev_type);
+                    send_legacy_device_info(i, subtype);
                 }
                 // Players that left while Rock Band 4 didn't have focus
                 else if (legacy_connected[i])
@@ -1043,21 +1043,21 @@ void XboxOneGamepadDevice::process(bool full_poll, bool send_events)
             bool should_be_connected = (i < count);
             if (should_be_connected)
             {
-                auto dev_type = get_legacy_wireless_device_type(legacy_players[i]->subtype);
+                SubType subtype = legacy_players[i]->subtype;
                 if (!legacy_connected[i])
                 {
                     legacy_connected[i] = true;
-                    legacy_device_types[i] = dev_type;
+                    legacy_subtypes[i] = subtype;
                     legacy_report_valid[i] = false;
-                    send_legacy_device_info((uint8_t)i, dev_type);
+                    send_legacy_device_info((uint8_t)i, subtype);
                 }
-                else if (legacy_device_types[i] != dev_type)
+                else if (legacy_subtypes[i] != subtype)
                 {
                     send_legacy_disconnection((uint8_t)i);
-                    legacy_device_types[i] = dev_type;
+                    legacy_subtypes[i] = subtype;
                     legacy_report_valid[i] = false;
                     memset(legacy_last_report[i], 0, sizeof(legacy_last_report[i]));
-                    send_legacy_device_info((uint8_t)i, dev_type);
+                    send_legacy_device_info((uint8_t)i, subtype);
                 }
             }
             else if (legacy_connected[i])
@@ -1232,8 +1232,9 @@ void XboxOneGamepadDevice::device_descriptor(tusb_desc_device_t *desc)
     desc->bDeviceProtocol = 0xd0;
 }
 
-void XboxOneGamepadDevice::send_legacy_device_info(uint8_t user_index, GipLegacyWirelessDeviceType dev_type)
+void XboxOneGamepadDevice::send_legacy_device_info(uint8_t user_index, SubType subtype)
 {
+    GipLegacyWirelessDeviceType dev_type = get_legacy_wireless_device_type(subtype);
     GipLegacyWirelessDeviceInfo_t info = {};
     info.user_index = user_index;
     info.device_type = static_cast<uint8_t>(dev_type);
@@ -1242,11 +1243,19 @@ void XboxOneGamepadDevice::send_legacy_device_info(uint8_t user_index, GipLegacy
     uint16_t data_len = 0;
     if (dev_type == GipLegacyWirelessDeviceType::Guitar)
     {
-        info.xinput_subtype = 0x87;
+        if (subtype == GuitarHeroGuitar)
+        {
+            info.xinput_subtype = 0x07;
+            info.vendor_id = __builtin_bswap16(XBOX_REDOCTANE_VID);
+        }
+        else
+        {
+            info.xinput_subtype = 0x06;
+            info.vendor_id = __builtin_bswap16(HARMONIX_VID);
+        }
         const uint16_t name[] = {'g', 'u', 'i', 't', 'a', 'r'};
         memcpy(info.name, name, sizeof(name));
         data_len = 18; // 6 header bytes + 12 name bytes
-        info.vendor_id = __builtin_bswap16(XBOX_REDOCTANE_VID);
     }
     else if (dev_type == GipLegacyWirelessDeviceType::Drums)
     {

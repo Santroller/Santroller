@@ -105,7 +105,8 @@ private:
     bool legacy_report_valid[MAX_LEGACY_PLAYERS] = {};
     uint8_t legacy_report_counter[MAX_LEGACY_PLAYERS] = {};
     bool legacy_connected[MAX_LEGACY_PLAYERS] = {};
-    GipLegacyWirelessDeviceType legacy_device_types[MAX_LEGACY_PLAYERS] = {};
+    // The profile subtype each slot was announced as, so a slot changing between GH and RB is announced again
+    SubType legacy_subtypes[MAX_LEGACY_PLAYERS] = {};
     bool legacy_guide_pressed[MAX_LEGACY_PLAYERS] = {};
     size_t legacy_poll_start_player = 0;
     // RB4 requests device info whenever it gains focus, and the console quiesces devices whenever focus changes.
@@ -123,7 +124,7 @@ private:
     bool legacy_ghl_report_valid = false;
     bool legacy_ghl_navigation_pending = false;
 
-    void send_legacy_device_info(uint8_t user_index, GipLegacyWirelessDeviceType dev_type);
+    void send_legacy_device_info(uint8_t user_index, SubType subtype);
     void send_legacy_disconnection(uint8_t user_index);
     bool send_legacy_ghl_report(uint8_t (&profile_buf)[sizeof(XboxOneRockBandGuitar_Data_t)], uint8_t &counter, bool ghl_navigation);
     void process_legacy_adapter(bool full_poll, bool send_events);

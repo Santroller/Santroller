@@ -351,7 +351,7 @@ void __not_in_flash_func(Accelerometer::process_data)(uint8_t addr, bool running
             }
             case ADXL345_ADDRESS:
             case ADXL345_ADDRESS_2:
-                if (addr == ADXL345_ADDRESS && idResponseAdxl1 != ADXL345_ID)
+                if (addr == ADXL345_ADDRESS && idResponseAdxl1 != ADXL345_ID && idResponseAdxl1 != ADXL346_ID)
                 {
                     // Something else is at this address
                     probe_round_done();
@@ -366,7 +366,7 @@ void __not_in_flash_func(Accelerometer::process_data)(uint8_t addr, bool running
                     }
                     return;
                 }
-                if (addr == ADXL345_ADDRESS_2 && idResponseAdxl2 != ADXL345_ID)
+                if (addr == ADXL345_ADDRESS_2 && idResponseAdxl2 != ADXL345_ID && idResponseAdxl2 != ADXL346_ID)
                 {
                     // Not an ADXL345, see if it is a LIS3DSH
                     if (interface.dmaWriteRead(LIS3DSH_ADDRESS, &lis3dh_init, 1, &idResponseLis3dsh1, 1))

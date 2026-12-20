@@ -79,5 +79,7 @@ private:
     // Descriptors and small replies, kept until the transfer reading them is done
     uint8_t m_desc[512];
     uint16_t m_str[64];
+    // The product string, from the bound profile's name
+    char m_product[32] = {};
     uint8_t m_reply[2];
 };

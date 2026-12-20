@@ -4,6 +4,7 @@
 #include "emulation/usb/device.hpp"
 #include "emulation/usb/usb_descriptors.h"
 #include "managers/config_manager.hpp"
+#include "profiles/profile.hpp"
 #include "pio_usb_multi_device.h"
 
 // The native port's device descriptor, which each device fills in the same way
@@ -14,6 +15,23 @@ static uint8_t s_scratch[512];
 
 VirtualUsbDevice::VirtualUsbDevice(uint8_t port) : m_port(port), m_pipe(port)
 {
+}
+
+// Each port is one profile's controller, so its name tells the ports apart better than the
+// device name they all share
+static void product_name(const UsbDevice *instance, char (&out)[sizeof(Profile::name)])
+{
+    const char *name = nullptr;
+    if (instance && !instance->profiles.empty() && instance->profiles.front()->name[0])
+    {
+        name = instance->profiles.front()->name;
+    }
+    else
+    {
+        name = ConfigManager::instance().get_device_name();
+    }
+    strncpy(out, name ? name : "Santroller", sizeof(out) - 1);
+    out[sizeof(out) - 1] = '\0';
 }
 
 size_t VirtualUsbDevice::device_descriptor(UsbDevice &instance, uint8_t *out)
@@ -47,10 +65,14 @@ size_t VirtualUsbDevice::config_descriptor(UsbDevice &instance, uint8_t *out, si
 
 bool VirtualUsbDevice::bind(std::shared_ptr<UsbDevice> instance)
 {
+    // Kept here, as a reload frees the old instance's profiles before it is replaced
+    char product[sizeof(m_product)];
+    product_name(instance.get(), product);
     if (!m_instance || !instance)
     {
         unbind();
         m_instance = instance;
+        memcpy(m_product, product, sizeof(m_product));
         return true;
     }
     if (instance == m_instance)
@@ -66,11 +88,14 @@ bool VirtualUsbDevice::bind(std::shared_ptr<UsbDevice> instance)
         new_len = device_descriptor(*instance, m_desc);
         new_len += config_descriptor(*instance, m_desc + new_len, sizeof(m_desc) - new_len);
     }
-    const bool same = old_len == new_len && memcmp(s_scratch, m_desc, new_len) == 0;
+    // The host keeps the product string it read, so a renamed profile has to enumerate again too
+    const bool same = old_len == new_len && memcmp(s_scratch, m_desc, new_len) == 0 &&
+                      strcmp(m_product, product) == 0;
     if (!same)
     {
         unbind();
         m_instance = instance;
+        memcpy(m_product, product, sizeof(m_product));
         return true;
     }
     const bool configured = m_cfg_num != 0;
@@ -320,7 +345,7 @@ bool VirtualUsbDevice::string_descriptor(uint8_t index)
             str = config.get_manufacturer_name() ? config.get_manufacturer_name() : "sanjay900";
             break;
         case STRID_PRODUCT:
-            str = config.get_device_name() ? config.get_device_name() : "Santroller";
+            str = m_product;
             break;
         case STRID_SERIAL: {
             // Each port its own serial, as a console can tell controllers apart by it

@@ -379,30 +379,28 @@ bool ps4_tick_digital(const uint8_t *buf, SubType subtype, bool third_party, pro
         if (type.which_mapping == proto_Output_rbButton_tag)
         {
             auto data = (PS4RockBandGuitar_Data_t *)buf;
-            // One solo flag for every fret, so a fret is pressed whenever its colour is and the solo fret
-            // also needs the flag (see xinput_tick_digital_impl)
             switch (type.mapping.rbButton)
             {
             case RockBandGuitar_Green:
-                return data->a;
+                return data->green;
             case RockBandGuitar_Red:
-                return data->b;
+                return data->red;
             case RockBandGuitar_Yellow:
-                return data->y;
+                return data->yellow;
             case RockBandGuitar_Blue:
-                return data->x;
+                return data->blue;
             case RockBandGuitar_Orange:
-                return data->leftShoulder;
+                return data->orange;
             case RockBandGuitar_SoloGreen:
-                return data->a && data->solo;
+                return data->soloGreen;
             case RockBandGuitar_SoloRed:
-                return data->b && data->solo;
+                return data->soloRed;
             case RockBandGuitar_SoloYellow:
-                return data->y && data->solo;
+                return data->soloYellow;
             case RockBandGuitar_SoloBlue:
-                return data->x && data->solo;
+                return data->soloBlue;
             case RockBandGuitar_SoloOrange:
-                return data->leftShoulder && data->solo;
+                return data->soloOrange;
             case RockBandGuitar_Pedal:
                 return data->rightShoulder;
             default:

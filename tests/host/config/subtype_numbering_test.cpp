@@ -1,7 +1,6 @@
 // SubType numbering (subtype_numbering.hpp): every subtype is valid BCD as it is, the old numbering's values only
 // ever mean their replacements, and things derived from the old values (slot order, bluetooth addresses) stay put.
 #include "subtype_numbering.hpp"
-#include "config/slot_ids.hpp"
 #include <gtest/gtest.h>
 #include <fstream>
 #include <map>
@@ -90,13 +89,4 @@ TEST(SubTypeNumbering, MatchesSantroller1)
     EXPECT_EQ(ProGuitarMustang, 0x11);
     EXPECT_EQ(ProGuitarSquier, 0x12);
     EXPECT_EQ(Taiko, 0x18);
-}
-
-TEST(SubTypeNumbering, SlotsKeepTheirOrder)
-{
-    // Slots are numbered in order of type, so a renumbered subtype keeps its place: Wheel was 15, before ProKeys
-    EXPECT_LT(slot_subtype(Wheel), slot_subtype(ProKeys));
-    EXPECT_LT(slot_subtype(KeyboardMania), slot_subtype(Microphone));
-    // and an old config's value gives the same type as the new one
-    EXPECT_EQ(slot_subtype((SubType)15), slot_subtype(Wheel));
 }

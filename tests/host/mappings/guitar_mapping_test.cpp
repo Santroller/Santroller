@@ -377,8 +377,8 @@ TEST_F(Guitar, GHLReleasedStrumLeavesTheStrumBarAlone)
 // Rock Band
 
 // A Rock Band guitar's XInput report (from USB, or a Santroller over bluetooth) has one solo flag for
-// every fret, so reading it back a fret is pressed whenever its colour is, and its solo fret also needs
-// the flag
+// every fret, so reading it back every fret held while the flag is set is a solo fret, as RB4 guitars
+// report them
 TEST_F(Guitar, RBXInputFretsReadBack)
 {
     proto_Output green = rb_button(RockBandGuitar_Green).mapping;
@@ -391,13 +391,20 @@ TEST_F(Guitar, RBXInputFretsReadBack)
     EXPECT_FALSE(xinput_tick_digital_impl(upper.buf(), RockBandGuitar, solo_green));
     EXPECT_FALSE(xinput_tick_digital_impl(upper.buf(), RockBandGuitar, red));
 
-    // most guitars have their solo frets on the same pins as the frets
+    Report<XInputRockBandGuitar_Data_t> lower;
+    pressed<RockBandGuitarButtonMapping>(rb_button(RockBandGuitar_SoloGreen))->update_xinput(lower.buf());
+    EXPECT_FALSE(xinput_tick_digital_impl(lower.buf(), RockBandGuitar, green));
+    EXPECT_TRUE(xinput_tick_digital_impl(lower.buf(), RockBandGuitar, solo_green));
+    EXPECT_FALSE(xinput_tick_digital_impl(lower.buf(), RockBandGuitar, red));
+
+    // A fret held with a solo fret can't be told apart from a second solo fret
     Report<XInputRockBandGuitar_Data_t> shared;
     pressed<RockBandGuitarButtonMapping>(rb_button(RockBandGuitar_Green))->update_xinput(shared.buf());
-    pressed<RockBandGuitarButtonMapping>(rb_button(RockBandGuitar_SoloGreen))->update_xinput(shared.buf());
-    EXPECT_TRUE(xinput_tick_digital_impl(shared.buf(), RockBandGuitar, green));
+    pressed<RockBandGuitarButtonMapping>(rb_button(RockBandGuitar_SoloRed))->update_xinput(shared.buf());
+    proto_Output solo_red = rb_button(RockBandGuitar_SoloRed).mapping;
+    EXPECT_FALSE(xinput_tick_digital_impl(shared.buf(), RockBandGuitar, green));
     EXPECT_TRUE(xinput_tick_digital_impl(shared.buf(), RockBandGuitar, solo_green));
-    EXPECT_FALSE(xinput_tick_digital_impl(shared.buf(), RockBandGuitar, red));
+    EXPECT_TRUE(xinput_tick_digital_impl(shared.buf(), RockBandGuitar, solo_red));
 
     proto_Output pedal = rb_button(RockBandGuitar_Pedal).mapping;
     EXPECT_FALSE(xinput_tick_digital_impl(shared.buf(), RockBandGuitar, pedal));

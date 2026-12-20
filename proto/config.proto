@@ -359,6 +359,10 @@ message ProfileAssignmentInfo {
   }
   // Only for midiChannel and midiProGuitar, which otherwise take any MIDI device
   optional MidiSourceDevice midiDevice = 26;
+  // The slot an assignment that claims a device fills (the deviceid its profile's inputs read it by),
+  // numbered by the configurator for the profile's deviceSlotIdVersion. Missing on configs saved before
+  // it existed
+  optional uint32 slotId = 27;
   reserved 12;
 }
 

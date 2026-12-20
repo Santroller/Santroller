@@ -553,20 +553,20 @@ bool ps3_tick_digital(const uint8_t *buf, SubType subtype, bool third_party, pro
         if (type.which_mapping == proto_Output_rbButton_tag)
         {
             auto data = (PS3RockBandGuitar_Data_t *)m_ep_in_buf;
-            // One solo flag for every fret, so a fret is pressed whenever its colour is and the solo fret
-            // also needs the flag (see xinput_tick_digital_impl)
+            // One solo flag for every fret, so while it's set every held fret is a solo fret (see
+            // xinput_tick_digital_impl)
             switch (type.mapping.rbButton)
             {
             case RockBandGuitar_Green:
-                return data->a;
+                return data->a && !data->solo;
             case RockBandGuitar_Red:
-                return data->b;
+                return data->b && !data->solo;
             case RockBandGuitar_Yellow:
-                return data->y;
+                return data->y && !data->solo;
             case RockBandGuitar_Blue:
-                return data->x;
+                return data->x && !data->solo;
             case RockBandGuitar_Orange:
-                return data->leftShoulder;
+                return data->leftShoulder && !data->solo;
             case RockBandGuitar_SoloGreen:
                 return data->a && data->solo;
             case RockBandGuitar_SoloRed:
@@ -590,16 +590,17 @@ bool ps3_tick_digital(const uint8_t *buf, SubType subtype, bool third_party, pro
             const auto *data = reinterpret_cast<const PS3RockBandProGuitar_Data_t *>(m_ep_in_buf);
             switch (type.mapping.proButton)
             {
+            // One solo flag for every fret, like the Rock Band guitar above
             case ProGuitar_Green:
-                return data->green;
+                return data->green && !data->solo;
             case ProGuitar_Red:
-                return data->red;
+                return data->red && !data->solo;
             case ProGuitar_Yellow:
-                return data->yellow;
+                return data->yellow && !data->solo;
             case ProGuitar_Blue:
-                return data->blue;
+                return data->blue && !data->solo;
             case ProGuitar_Orange:
-                return data->orange;
+                return data->orange && !data->solo;
             case ProGuitar_SoloGreen:
                 return data->green && data->solo;
             case ProGuitar_SoloRed:

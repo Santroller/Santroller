@@ -12,6 +12,11 @@ public:
     }
     void clear_seen_masks() { fake_loader::state.calls.push_back("clear_seen_masks"); }
     void clear_deferred_forced_mode() {}
+    bool is_forced_mode_deferred() const { return false; }
+    ConsoleMode get_deferred_mode() const { return ModeHid; }
+    ConsoleMode get_last_profile_mode() const { return m_last_profile_mode; }
+    void set_last_profile_mode(ConsoleMode mode) { m_last_profile_mode = mode; }
+    ConsoleMode get_current_mode() const { return fake_loader::state.requested_mode; }
     bool wants_standby_pass(bool) const { return false; }
     void set_standby_pass(bool pass) { fake_loader::state.calls.push_back(pass ? "standby_pass" : "end_standby_pass"); }
     bool is_mode_from_profile() const { return fake_loader::state.mode_from_profile; }
@@ -45,4 +50,7 @@ public:
     bool is_rpcs3_detected() const { return false; }
     void clear_rpcs3_detected() {}
     void sync_requested_mode_to_current() { fake_loader::state.calls.push_back("sync_requested_mode_to_current"); }
+
+private:
+    ConsoleMode m_last_profile_mode = ModeHid;
 };

@@ -392,3 +392,8 @@ void load_global_standby()
     fake_loader::state.global_standby_calls++;
     fake_loader::state.global_profile_seen_by_standby = fake_loader::state.has_global_profile;
 }
+
+void reload()
+{
+    fake_loader::state.calls.push_back("reload");
+}

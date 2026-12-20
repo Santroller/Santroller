@@ -16,7 +16,6 @@ add_executable(config_tests
   ${CMAKE_CURRENT_SOURCE_DIR}/config/nanopb_oneof_test.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/config/configurator_fixture_test.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/config/profile_opts_test.cpp
-  ${CMAKE_CURRENT_SOURCE_DIR}/config/slot_ids_test.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/config/subtype_numbering_test.cpp
 )
 # The fakes come first so they shadow the firmware's own headers

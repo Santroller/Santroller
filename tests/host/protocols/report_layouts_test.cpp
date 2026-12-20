@@ -71,6 +71,27 @@ TEST(Ps4Layout, RockBandInstruments)
     EXPECT_BIT_AT(PS4RockBandDrums_Data_t, powerLevel, 30, 0x01);
 }
 
+// RB4 guitars report the frets and the solo frets in bytes of their own, which ps4_host and ps5_host
+// read rather than the face buttons, so a solo fret isn't also its fret
+TEST(Ps4Layout, RockBandGuitarFrets)
+{
+    EXPECT_BYTE_AT(PS4RockBandGuitar_Data_t, pickup, 43);
+    EXPECT_BIT_AT(PS4RockBandGuitar_Data_t, green, 46, 0x01);
+    EXPECT_BIT_AT(PS4RockBandGuitar_Data_t, orange, 46, 0x10);
+    EXPECT_BIT_AT(PS4RockBandGuitar_Data_t, soloGreen, 47, 0x01);
+    EXPECT_BIT_AT(PS4RockBandGuitar_Data_t, soloOrange, 47, 0x10);
+}
+
+// The PS5 guitar's data sits 3 bytes before the PS4 one's
+TEST(Ps5Layout, RockBandGuitarFrets)
+{
+    EXPECT_BYTE_AT(PS5RockBandGuitar_Data_t, pickup, 40);
+    EXPECT_BIT_AT(PS5RockBandGuitar_Data_t, green, 43, 0x01);
+    EXPECT_BIT_AT(PS5RockBandGuitar_Data_t, orange, 43, 0x10);
+    EXPECT_BIT_AT(PS5RockBandGuitar_Data_t, soloGreen, 44, 0x01);
+    EXPECT_BIT_AT(PS5RockBandGuitar_Data_t, soloOrange, 44, 0x10);
+}
+
 // The Rock Band 4 PS4 instruments use the 64 byte DS4 USB report: they're written into the 64 byte HID
 // buffer and sent with sizeof(PS4Dpad_Data_t)
 TEST(Ps4Layout, RockBandInstrumentsAreTheUsbReport)

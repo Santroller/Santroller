@@ -16,7 +16,6 @@
 #include "config/led_factory.hpp"
 #include "config/mapping_factory.hpp"
 #include "config/profile_opts.hpp"
-#include "config/slot_ids.hpp"
 #include "config/trigger_factory.hpp"
 #include "devices/accelerometer.hpp"
 #include "devices/ads1115.hpp"
@@ -155,10 +154,6 @@ struct ConfigDecodeContext
     // claimed instead
     bool standby_borrows = false;
     std::array<uint16_t, 7> slot_counts{};
-    // deviceSlotIdVersion 2: slot ids come from the whole profile, scanned before
-    // it is loaded
-    bool profile_wide_slot_ids = false;
-    ProfileSlotIds slot_ids;
     // The position of the next LED in the profile's config, which the tool knows it by
     uint32_t next_led_id = 0;
     // Adding the global profile's mappings and LEDs to this profile. Its LEDs give way to the profile's own,
@@ -552,13 +547,12 @@ bool load_assignment_info(pb_istream_t *stream, const pb_field_t *field,
                            *context, stream);
     }
 
+    // The configurator numbers the slots (deviceSlotIdVersion 2 and up). Configs saved before it did fall back
+    // to numbering each kind within the list, as version 1 does, until it saves them again on connecting
     auto slot_id = static_cast<uint32_t>(list->triggers.size());
-    if (context->profile_wide_slot_ids)
+    if (proto_assignment.has_slotId)
     {
-        if (slot_kind_and_type(proto_assignment).first != DeviceSlotKind::None)
-        {
-            slot_id = context->slot_ids.next_id(proto_assignment);
-        }
+        slot_id = proto_assignment.slotId;
     }
     else if (profile->per_kind_slot_ids)
     {
@@ -619,7 +613,6 @@ bool load_assignments(pb_istream_t *stream, const pb_field_t *field,
     auto profile = context->profile;
     auto list = new ActivationTriggerList();
     context->slot_counts.fill(0);
-    context->slot_ids.end_list();
     list->list_id = profile->triggers.size();
     profile->triggers.emplace_back(list);
     proto_ProfileAssignment proto_assignment =
@@ -960,72 +953,6 @@ bool load_opts(pb_istream_t *stream, const pb_field_t *field, void **arg)
         100;
     return true;
 }
-struct SlotIdScan
-{
-    uint32_t version = 0;
-    ProfileSlotIds ids;
-};
-
-static bool scan_slot_assignment_info(pb_istream_t *stream,
-                                      const pb_field_t *field, void **arg)
-{
-    auto *ids = static_cast<ProfileSlotIds *>(*arg);
-    proto_ProfileAssignmentInfo info = proto_ProfileAssignmentInfo_init_default;
-    if (!pb_decode(stream, proto_ProfileAssignmentInfo_fields, &info))
-    {
-        return false;
-    }
-    ids->add(info);
-    return true;
-}
-
-static bool scan_slot_assignments(pb_istream_t *stream, const pb_field_t *field,
-                                  void **arg)
-{
-    auto *ids = static_cast<ProfileSlotIds *>(*arg);
-    proto_ProfileAssignment list = proto_ProfileAssignment_init_default;
-    list.assignments.funcs.decode = &scan_slot_assignment_info;
-    list.assignments.arg = ids;
-    bool ok = pb_decode(stream, proto_ProfileAssignment_fields, &list);
-    ids->end_list();
-    return ok;
-}
-
-static bool scan_slot_opts(pb_istream_t *stream, const pb_field_t *field,
-                           void **arg)
-{
-    auto *scan = static_cast<SlotIdScan *>(*arg);
-    proto_ProfileOpts opts = proto_ProfileOpts_init_default;
-    if (!decode_profile_opts(stream, &opts))
-    {
-        return false;
-    }
-    scan->version = opts.has_deviceSlotIdVersion ? opts.deviceSlotIdVersion : 0;
-    return true;
-}
-
-// Slot ids from deviceSlotIdVersion 2 depend on every assignment list in the
-// profile, but the lists are claimed as they are decoded, so read them all
-// first
-static void scan_slot_ids(pb_istream_t stream, ConfigDecodeContext &context)
-{
-    SlotIdScan scan;
-    proto_Profile proto_profile = proto_Profile_init_default;
-    proto_profile.opts.funcs.decode = &scan_slot_opts;
-    proto_profile.opts.arg = &scan;
-    proto_profile.assignments.funcs.decode = &scan_slot_assignments;
-    proto_profile.assignments.arg = &scan.ids;
-    if (!pb_decode_ex(&stream, proto_Profile_fields, &proto_profile,
-                      PB_DECODE_NOINIT) ||
-        scan.version < 2)
-    {
-        return;
-    }
-    scan.ids.build(scan.version);
-    context.slot_ids = std::move(scan.ids);
-    context.profile_wide_slot_ids = true;
-}
-
 struct ProfileUid
 {
     uint32_t uid = 0;
@@ -1096,7 +1023,6 @@ static void merge_global_profile(ConfigDecodeContext &context)
 static std::shared_ptr<Profile> decode_profile(pb_istream_t stream,
                                                ConfigDecodeContext &context)
 {
-    scan_slot_ids(stream, context);
     auto profile = std::make_shared<Profile>();
     device_mgr.for_each_active_device([profile](const auto &device) {
         if (!device->is_assignable())

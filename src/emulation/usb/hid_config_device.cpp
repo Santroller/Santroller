@@ -146,7 +146,11 @@ void HIDConfigDevice::process(bool full_poll, bool send_events)
         auto &config_mgr = ConfigManager::instance();
         if (config_mgr.is_forced_mode_deferred() && !config_mgr.is_working() && !tool_may_be_open())
         {
+            // Requested as a profile forcing it, so the reload knows the mode before profiles load (the
+            // USB hub output, which loads with the devices, has to start for it)
             config_mgr.clear_deferred_forced_mode();
+            config_mgr.request_mode(config_mgr.get_deferred_mode());
+            config_mgr.set_mode_from_profile(true);
             reload();
         }
         return;

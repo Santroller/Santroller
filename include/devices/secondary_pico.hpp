@@ -89,6 +89,13 @@
 #define SECONDARY_PICO_USB_RUMBLE 0x10
 #define SECONDARY_PICO_USB_PLAYER_LED 0x20
 
+// LED_OUTPUT writes [cmd, count, entries...], each [pin, analog, level (2)]: every pin there that LED mappings
+// here drive, as PWM (analog) or on / off (level non zero). Pins it drove that aren't listed are let go.
+// Keep in sync with lib/secondary_pico/secondary_pico.cpp
+#define SLAVE_CMD_LED_OUTPUT 0x0C
+#define SECONDARY_PICO_LED_MAX 48
+#define SECONDARY_PICO_LED_ENTRY 4
+
 class SecondaryPicoDevice;
 class RemoteUsbInterface;
 
@@ -173,6 +180,12 @@ public:
     // Turns off the wireless controller on one of its USB host interfaces, by its address there
     void remote_power_off(uint8_t dev_addr, uint8_t interface);
 
+    // A pin there that an LED mapping here drives. Each use_led_output needs a release_led_output, and LEDs
+    // sharing a pin share its level. level is a PWM level for analog pins, otherwise any non zero level is high
+    void use_led_output(uint8_t pin, bool analog, uint16_t level);
+    void release_led_output(uint8_t pin);
+    void set_led_output(uint8_t pin, uint16_t level);
+
 private:
     // There is one waiting transfer per address, so only one is in flight at a time. process_data
     // runs in the I2C IRQ and only records the result, update() acts on it and starts the next
@@ -194,6 +207,7 @@ private:
         UsbSubscribe,
         UsbOutput,
         UsbPowerOff,
+        LedOutput,
     };
     enum class OtaStage : uint8_t
     {
@@ -343,4 +357,17 @@ private:
     uint32_t m_usb_reload_at = 0;
     uint8_t m_usb_cmd[1] = {SLAVE_CMD_USB_LIST};
     uint8_t m_usb_tx[3 + SECONDARY_PICO_USB_SUBS_PER_WRITE * SECONDARY_PICO_USB_SUB_ENTRY];
+
+    // The pins there LED mappings drive, all sent again whenever one changes
+    struct LedPin
+    {
+        uint8_t pin;
+        bool analog;
+        uint8_t users;
+        uint16_t level;
+    };
+    std::vector<LedPin> m_led_pins;
+    bool m_leds_dirty = false;
+    uint8_t m_led_tx[2 + SECONDARY_PICO_LED_MAX * SECONDARY_PICO_LED_ENTRY];
+    void send_leds();
 };

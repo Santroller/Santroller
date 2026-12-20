@@ -9,6 +9,7 @@
 #include "devices/display.hpp"
 #include "devices/gpio_led_group.hpp"
 #include "devices/xbox360_rf.hpp"
+#include "devices/secondary_pico.hpp"
 #include "leds/display_element_data.hpp"
 #include "input/input.hpp"
 #include <memory>
@@ -201,6 +202,30 @@ public:
 protected:
     proto_MPR121LedDevice m_device;
     std::shared_ptr<MPR121Device> m_led_device;
+};
+
+// A pin on a secondary pico, which it drives for us
+class PeripheralLedDevice : public LedMappingDevice
+{
+public:
+    PeripheralLedDevice(proto_PeripheralLedDevice device, std::shared_ptr<SecondaryPicoDevice> peripheral)
+        : LedMappingDevice(), m_device(device), m_peripheral(std::move(peripheral))
+    {
+        setup();
+    }
+    ~PeripheralLedDevice();
+    void off();
+    void write_val(uint16_t val);
+    void write_val_raw(uint8_t index, uint8_t r, uint8_t g, uint8_t b, uint8_t brightness);
+    void setup();
+    bool supports_brightness() { return false; }
+    uint8_t led_count() { return 1; }
+    LedId led_id(uint8_t i) { return {m_peripheral.get(), (uint32_t)m_device.pin}; }
+
+protected:
+    proto_PeripheralLedDevice m_device;
+    std::shared_ptr<SecondaryPicoDevice> m_peripheral;
+    bool m_used = false;
 };
 
 // One element on a display: text and images show while the value is non zero, bars are filled by it. Each

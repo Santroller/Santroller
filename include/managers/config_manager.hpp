@@ -129,6 +129,11 @@ public:
     // The requested mode came from a profile forcing it, rather than from detecting the host
     bool is_mode_from_profile() const { return m_mode_from_profile; }
     void set_mode_from_profile(bool forced) { m_mode_from_profile = forced; }
+    // The mode a profile forced on the last load (ModeHid if none did). A reload starts back in the
+    // detected mode, but devices load before profiles, so this is how they see the mode it's likely
+    // to end up in again
+    ConsoleMode get_last_profile_mode() const { return m_last_profile_mode; }
+    void set_last_profile_mode(ConsoleMode mode) { m_last_profile_mode = mode; }
     // RPCS3 probed us, so profiles with ps3_on_rpcs3 run in PS3 mode. Kept across reloads, as the
     // profile picks the mode again on each load, like one that forces it
     bool is_rpcs3_detected() const { return m_rpcs3_detected; }
@@ -214,6 +219,7 @@ private:
     ConsoleMode m_deferred_mode = ModeHid;
     bool m_mode_from_profile = false;
     ConsoleMode m_detected_mode = ModeHid;
+    ConsoleMode m_last_profile_mode = ModeHid;
     uint32_t m_last_work = 0;
     uint32_t m_reinit_time;
     uint32_t m_time_since_mode;

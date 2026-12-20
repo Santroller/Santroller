@@ -81,6 +81,7 @@ void ConfigManager::clear_all()
     m_mode_from_profile = false;
     m_rpcs3_detected = false;
     m_detected_mode = ModeHid;
+    m_last_profile_mode = ModeHid;
     m_latched_startup_triggers.clear();
 }
 

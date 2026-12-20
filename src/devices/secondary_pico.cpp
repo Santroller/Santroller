@@ -350,6 +350,8 @@ void SecondaryPicoDevice::transfer_failed(Transfer transfer)
     // Config and OTA steps are retried as they were never marked done
     if (transfer == Transfer::Config)
         m_config_dirty = true;
+    if (transfer == Transfer::LedOutput)
+        m_leds_dirty = true;
 
     if (m_ota_in_progress && (millis() - m_last_recv > ota_timeout_ms))
     {
@@ -417,6 +419,11 @@ void SecondaryPicoDevice::transfer_succeeded(Transfer transfer)
     case Transfer::AuthRequest:
         m_auth_sent = true;
         m_auth_last_poll = millis();
+        break;
+    case Transfer::Config:
+        // Inputs it sets up for the new config may have taken pins back, and one that rebooted has
+        // nothing lit
+        m_leds_dirty = !m_led_pins.empty();
         break;
     case Transfer::AuthResult:
         auth_result_received();
@@ -844,7 +851,12 @@ void SecondaryPicoDevice::update(bool full_poll, bool send_events)
         return;
 
     if ((now - m_last_poll) < 2) // Poll for streamed events every 2ms
+    {
+        // LEDs go between polls, so ones changing every frame (a breathing effect) don't hold up the inputs
+        if (m_version_checked && m_leds_dirty)
+            send_leds();
         return;
+    }
     m_last_poll = now;
 
     if (!m_version_checked)
@@ -1186,6 +1198,72 @@ void SecondaryPicoDevice::remote_power_off(uint8_t dev_addr, uint8_t interface)
     if (std::find(m_usb_power_off.begin(), m_usb_power_off.end(), entry) == m_usb_power_off.end() &&
         m_usb_power_off.size() < SECONDARY_PICO_USB_MAX)
         m_usb_power_off.push_back(entry);
+}
+
+void SecondaryPicoDevice::use_led_output(uint8_t pin, bool analog, uint16_t level)
+{
+    for (auto &led : m_led_pins)
+    {
+        if (led.pin == pin)
+        {
+            led.users++;
+            return;
+        }
+    }
+    if (m_led_pins.size() >= SECONDARY_PICO_LED_MAX)
+        return;
+    m_led_pins.push_back({pin, analog, 1, level});
+    m_leds_dirty = true;
+}
+
+void SecondaryPicoDevice::release_led_output(uint8_t pin)
+{
+    for (auto it = m_led_pins.begin(); it != m_led_pins.end(); ++it)
+    {
+        if (it->pin == pin)
+        {
+            if (!--it->users)
+            {
+                m_led_pins.erase(it);
+                m_leds_dirty = true;
+            }
+            return;
+        }
+    }
+}
+
+void SecondaryPicoDevice::set_led_output(uint8_t pin, uint16_t level)
+{
+    for (auto &led : m_led_pins)
+    {
+        if (led.pin == pin)
+        {
+            if (led.level != level)
+            {
+                led.level = level;
+                m_leds_dirty = true;
+            }
+            return;
+        }
+    }
+}
+
+void SecondaryPicoDevice::send_leds()
+{
+    // Cleared before it is sent so a change during the transfer sends them again
+    m_leds_dirty = false;
+    m_led_tx[0] = SLAVE_CMD_LED_OUTPUT;
+    m_led_tx[1] = m_led_pins.size();
+    uint8_t *out = m_led_tx + 2;
+    for (const auto &led : m_led_pins)
+    {
+        out[0] = led.pin;
+        out[1] = led.analog;
+        memcpy(out + 2, &led.level, 2);
+        out += SECONDARY_PICO_LED_ENTRY;
+    }
+    if (!start_transfer(Transfer::LedOutput, m_led_tx, out - m_led_tx, nullptr, 0))
+        m_leds_dirty = true;
 }
 
 void SecondaryPicoDevice::usb_subs_reset()

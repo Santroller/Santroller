@@ -58,9 +58,11 @@ void UsbHubOutputDevice::native_stack_started()
 
 bool UsbHubOutputDevice::wanted()
 {
-    // Devices load before profiles, so this is the detected mode, or the one a profile asked for on
-    // the last load
-    return PioUsbHub::carries_mode(ConfigManager::instance().get_requested_mode());
+    // Devices load before profiles, so this is the detected mode, or the one a profile forced on the
+    // last load (a reload resets the requested mode to the detected one first)
+    auto &config_mgr = ConfigManager::instance();
+    return PioUsbHub::carries_mode(config_mgr.get_requested_mode()) ||
+           PioUsbHub::carries_mode(config_mgr.get_last_profile_mode());
 }
 
 bool UsbHubOutputDevice::matches_reload_config(const proto_Device &config) const

@@ -94,6 +94,18 @@ bool ConfigLoader::apply(const ConfigImage &image, ConsoleMode current_mode)
     config.profiles.funcs.decode = &load_profile;
     config.guiConfig.funcs.decode = nullptr;
     config_mgr.clear_seen_masks();
+    // The mode profiles are likely to force again, for devices that depend on it (they load first). One
+    // deferred while the tool was open is applied by this load once the tool has gone.
+    ConsoleMode last_profile_mode = ModeHid;
+    if (config_mgr.is_mode_from_profile())
+    {
+        last_profile_mode = config_mgr.get_requested_mode();
+    }
+    else if (config_mgr.is_forced_mode_deferred() && !HIDConfigDevice::tool_may_be_open())
+    {
+        last_profile_mode = config_mgr.get_deferred_mode();
+    }
+    config_mgr.set_last_profile_mode(last_profile_mode);
     config_mgr.clear_deferred_forced_mode();
     if (config_mgr.is_mode_from_profile() && !HIDConfigDevice::tool_may_be_open())
     {
@@ -292,6 +304,15 @@ bool ConfigLoader::apply(const ConfigImage &image, ConsoleMode current_mode)
     {
         printf("rpcs3 mode dropped, %zu pads\r\n", profile_mgr.usb_gamepad_count());
         config_mgr.clear_rpcs3_detected();
+    }
+    // The hub output started for the mode a profile forced last time, but none forces it now. Load
+    // again, which stops it as nothing forced a carried mode this time. Only then, or a mode the hub
+    // doesn't carry that isn't forced (eg a HID only subtype on a detected console) would reload forever
+    if (PioUsbHub::instance().running() && PioUsbHub::carries_mode(config_mgr.get_last_profile_mode()) &&
+        !PioUsbHub::carries_mode(config_mgr.get_current_mode()))
+    {
+        printf("hub out unwanted mode=%d\r\n", config_mgr.get_current_mode());
+        reload();
     }
     return ret;
 }

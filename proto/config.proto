@@ -150,6 +150,15 @@ message GpioLedDevice {
   required bool analog = 3;
   optional bool inverted = 4;
 }
+// A pin on a secondary pico (a peripheral device), driven over I2C
+message PeripheralLedDevice {
+  required int32 deviceId = 1;
+  required int32 pin = 2;
+  // Dimmable through PWM, instead of only on or off
+  required bool analog = 3;
+  // Lit while the pin is low
+  optional bool inverted = 4;
+}
 message VTechGuitarIOExpanderLedDevice {
   required int32 deviceId = 1;
   required int32 activeLed = 2;
@@ -226,6 +235,7 @@ message LedDevice {
     DisplayLedDevice display = 10;
     GpioGroupLedDevice gpioGroup = 11;
     Xbox360RfLedDevice xbox360Rf = 12;
+    PeripheralLedDevice peripheral = 13;
   }
 }
 message LedMapping {

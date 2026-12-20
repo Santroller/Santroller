@@ -72,6 +72,15 @@ std::unique_ptr<LedMappingDevice> LedFactory::create_led_device(
             proto_led_device.device.xbox360Rf,
             std::static_pointer_cast<Xbox360RfDevice>(profile->devices[proto_led_device.device.xbox360Rf.deviceId]));
 
+    case proto_LedDevice_peripheral_tag:
+        if (profile->devices.find(proto_led_device.device.peripheral.deviceId) == profile->devices.end())
+        {
+            return nullptr;
+        }
+        return std::make_unique<PeripheralLedDevice>(
+            proto_led_device.device.peripheral,
+            std::static_pointer_cast<SecondaryPicoDevice>(profile->devices[proto_led_device.device.peripheral.deviceId]));
+
     case proto_LedDevice_vtechExpander_tag:
         if (profile->devices.find(proto_led_device.device.vtechExpander.deviceId) == profile->devices.end())
         {

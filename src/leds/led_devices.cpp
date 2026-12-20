@@ -481,6 +481,38 @@ bool DMXLedDevice::supports_brightness()
     return true;
 }
 
+void PeripheralLedDevice::setup()
+{
+    if (m_used || m_device.pin < 0)
+        return;
+    m_used = true;
+    m_peripheral->use_led_output(m_device.pin, m_device.analog, m_device.has_inverted && m_device.inverted ? UINT16_MAX : 0);
+}
+PeripheralLedDevice::~PeripheralLedDevice()
+{
+    if (m_used)
+        m_peripheral->release_led_output(m_device.pin);
+}
+void PeripheralLedDevice::write_val(uint16_t val)
+{
+    if (!m_used)
+        return;
+    // Pins that are only on or off are sent as fully on or off
+    uint16_t level = m_device.analog ? val : (val ? UINT16_MAX : 0);
+    if (m_device.has_inverted && m_device.inverted)
+        level = UINT16_MAX - level;
+    m_peripheral->set_led_output(m_device.pin, level);
+}
+void PeripheralLedDevice::write_val_raw(uint8_t index, uint8_t r, uint8_t g, uint8_t b, uint8_t brightness)
+{
+    // Dimmed by red alone, as for a GPIO LED here
+    write_val(m_device.analog ? ((uint16_t)r << 8) | r : ((r || g || b) ? UINT16_MAX : 0));
+}
+void PeripheralLedDevice::off()
+{
+    write_val(0);
+}
+
 void MPR121LedDevice::setup()
 {
     m_led_device->use_gpio_output(m_device.pin);

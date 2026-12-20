@@ -9,6 +9,7 @@
 #include "hardware/i2c.h"
 #include "hardware/gpio.h"
 #include "hardware/adc.h"
+#include "hardware/pwm.h"
 #include "pico/i2c_slave.h"
 #include "pico_fota_bootloader/core.h"
 #include "events.pb.h"
@@ -99,6 +100,14 @@
 #define SECONDARY_PICO_USB_HARDWARE_ID 0x08
 #define SECONDARY_PICO_USB_RUMBLE 0x10
 #define SECONDARY_PICO_USB_PLAYER_LED 0x20
+
+// LED_OUTPUT writes [cmd, count, entries...], each [pin, analog, level (2)]: every pin here that LED mappings
+// on the master drive, as PWM (analog) or on / off (level non zero). Pins driven before that aren't listed
+// are let go. Keep in sync with include/devices/secondary_pico.hpp
+#define SLAVE_CMD_LED_OUTPUT 0x0C
+#define SECONDARY_PICO_LED_MAX 48
+#define SECONDARY_PICO_LED_ENTRY 4
+#define SECONDARY_PICO_LED_MSG (2 + SECONDARY_PICO_LED_MAX * SECONDARY_PICO_LED_ENTRY)
 
 #define EVENT_QUEUE_MAX 32
 // Inputs configured on the secondary pico report with their index from here, keep in sync with
@@ -193,6 +202,10 @@ struct SecondaryBuffers
     // Written from the I2C interrupt, read from the main loop
     UsbSubscription usb_subs[SECONDARY_PICO_USB_SUBS_MAX];
     XGIPProtocol xb1_packet;
+    // The master's latest LED_OUTPUT, written from the I2C interrupt and applied from the main loop
+    uint8_t led_msg[SECONDARY_PICO_LED_MSG];
+    // How each pin is driven as an LED: 0 not, 1 on / off, 2 PWM
+    uint8_t led_mode[NUM_BANK0_GPIOS];
 };
 static SecondaryBuffers *g_bufs = nullptr;
 static uint32_t g_usb_subs_polled = 0;
@@ -211,6 +224,7 @@ static UsbOutput g_usb_outputs[4];
 // Interfaces the master asked to turn off, dev addr << 8 | interface, turned off from the main loop
 static volatile uint16_t g_usb_power_off[4];
 static volatile uint8_t g_usb_power_off_count = 0;
+static volatile uint8_t g_led_msg_len = 0;
 
 static std::vector<std::shared_ptr<Device>> g_secondary_sub_devices;
 // Each sub-device's encoded proto_Device, so one a new config leaves as it was is kept rather than built again
@@ -561,6 +575,66 @@ static void secondary_pico_usb_power_off(const uint8_t *buf, size_t len)
     g_usb_power_off_count = g_usb_power_off_count + 1;
 }
 
+static void secondary_pico_led_output(const uint8_t *buf, size_t len)
+{
+    if (len < 2 || len > SECONDARY_PICO_LED_MSG || len < 2 + (size_t)buf[1] * SECONDARY_PICO_LED_ENTRY)
+        return;
+    memcpy(g_bufs->led_msg, buf, len);
+    g_led_msg_len = len;
+}
+
+// Drives the pins the master's LEDs are on, and lets go of ones it no longer uses
+static void secondary_pico_led_task()
+{
+    uint8_t msg[SECONDARY_PICO_LED_MSG];
+    uint32_t const saved = save_and_disable_interrupts();
+    size_t const len = g_led_msg_len;
+    memcpy(msg, g_bufs->led_msg, len);
+    g_led_msg_len = 0;
+    restore_interrupts(saved);
+    if (!len)
+        return;
+    uint8_t mode[NUM_BANK0_GPIOS] = {};
+    uint16_t level[NUM_BANK0_GPIOS];
+    for (uint8_t i = 0; i < msg[1]; i++)
+    {
+        const uint8_t *entry = msg + 2 + i * SECONDARY_PICO_LED_ENTRY;
+        uint8_t const pin = entry[0];
+        // The link to the master keeps its pins
+        if (pin >= NUM_BANK0_GPIOS || pin == g_slave_sda || pin == g_slave_scl || pin == g_slave_id_pin)
+            continue;
+        mode[pin] = entry[1] ? 2 : 1;
+        memcpy(&level[pin], entry + 2, 2);
+    }
+    uint8_t *current = g_bufs->led_mode;
+    for (uint pin = 0; pin < NUM_BANK0_GPIOS; pin++)
+    {
+        if (mode[pin] != current[pin])
+        {
+            // Only if it's still an LED, an input in a new config may have it now
+            auto const func = gpio_get_function(pin);
+            if ((current[pin] == 2 && func == GPIO_FUNC_PWM) ||
+                (current[pin] == 1 && func == GPIO_FUNC_SIO && gpio_is_dir_out(pin)))
+                gpio_deinit(pin);
+            current[pin] = mode[pin];
+            if (mode[pin] == 2)
+            {
+                gpio_set_function(pin, GPIO_FUNC_PWM);
+                pwm_set_enabled(pwm_gpio_to_slice_num(pin), true);
+            }
+            else if (mode[pin] == 1)
+            {
+                gpio_init(pin);
+                gpio_set_dir(pin, true);
+            }
+        }
+        if (mode[pin] == 2)
+            pwm_set_gpio_level(pin, level[pin]);
+        else if (mode[pin] == 1)
+            gpio_put(pin, level[pin] != 0);
+    }
+}
+
 static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
 {
     SecondaryBuffers &bufs = *g_bufs;
@@ -707,6 +781,10 @@ static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
             else if (bufs.rx_buf[0] == SLAVE_CMD_USB_POWER_OFF)
             {
                 secondary_pico_usb_power_off(bufs.rx_buf, g_rx_len);
+            }
+            else if (bufs.rx_buf[0] == SLAVE_CMD_LED_OUTPUT)
+            {
+                secondary_pico_led_output(bufs.rx_buf, g_rx_len);
             }
             else if (bufs.rx_buf[0] == SLAVE_CMD_XB1_AUTH_TO)
             {
@@ -1025,6 +1103,7 @@ void secondary_pico_coprocessor_loop()
             secondary_pico_run_xb1_auth();
         }
         secondary_pico_usb_task();
+        secondary_pico_led_task();
         secondary_pico_report_auth_sources();
 
         // 1. Update active sub-devices

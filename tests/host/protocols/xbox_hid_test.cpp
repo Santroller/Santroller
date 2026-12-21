@@ -31,9 +31,9 @@ Bytes input_report(uint16_t lx, uint16_t ly, uint16_t rx, uint16_t ry, uint16_t 
     return r;
 }
 
-XboxHidState parse(const Bytes &r, bool has_share = false, XboxHidState state = {})
+XboxHidState parse(const Bytes &r, bool has_share = false, XboxHidState state = {}, bool nano = false)
 {
-    xbox_hid_parse_fixed(r.data(), r.size(), has_share, state);
+    xbox_hid_parse_fixed(r.data(), r.size(), has_share, nano, state);
     return state;
 }
 
@@ -243,6 +243,38 @@ TEST(XboxHid, LegacyOneSLayoutIsPackedInOrder)
             EXPECT_EQ(pressed(s, (GamepadButtonType)b), b == c.button)
                 << "bytes " << int(c.b14) << "/" << int(c.b15) << " button " << b;
     }
+}
+
+// The Xbox Nano's report is 16 bytes like the original One S firmware's, but packed in the newer layout
+// with Guide inline
+TEST(XboxHid, NanoShortReportUsesTheNewerLayout)
+{
+    struct
+    {
+        uint8_t b14, b15;
+        GamepadButtonType button;
+    } cases[] = {
+        {0x01, 0, Gamepad_A},
+        {0x02, 0, Gamepad_B},
+        {0x08, 0, Gamepad_X},
+        {0x10, 0, Gamepad_Y},
+        {0x40, 0, Gamepad_LeftShoulder},
+        {0x80, 0, Gamepad_RightShoulder},
+        {0, 0x04, Gamepad_Back},
+        {0, 0x08, Gamepad_Start},
+        {0, 0x10, Gamepad_Guide},
+        {0, 0x20, Gamepad_LeftThumbClick},
+        {0, 0x40, Gamepad_RightThumbClick},
+    };
+    for (auto c : cases)
+    {
+        auto s = parse(input_report(0x8000, 0x8000, 0x8000, 0x8000, 0, 0, 0, c.b14, c.b15, 0, 16), false, {}, true);
+        for (int b = Gamepad_A; b <= Gamepad_DpadRight; b++)
+            EXPECT_EQ(pressed(s, (GamepadButtonType)b), b == c.button)
+                << "bytes " << int(c.b14) << "/" << int(c.b15) << " button " << b;
+    }
+    EXPECT_TRUE(is_xbox_hid_nano(XBOX_NANO_PID));
+    EXPECT_TRUE(is_xbox_hid_nano(XBOX_NANO_BLE_PID));
 }
 
 TEST(XboxHid, LegacyGuideComesFromReport2)

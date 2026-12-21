@@ -207,6 +207,9 @@ void BtDs4Host::set_player_led(uint8_t player)
 
 bool BtDs4Host::tick_digital(proto_Output &type)
 {
+    uint16_t touch;
+    if (m_touchpad_supported && ps_touch_host(m_report_buf + PS4_TOUCH_POINTS_OFFSET, PS4_TOUCHPAD_WIDTH, PS4_TOUCHPAD_HEIGHT, type, touch))
+        return touch;
     return ps4_tick_digital(m_report_buf, m_subtype, m_third_party, type, nullptr);
 }
 
@@ -214,5 +217,8 @@ uint16_t BtDs4Host::tick_analog(proto_Output &type)
 {
     // First party controllers over bluetooth use the nominal scale, as their calibration is only read
     // to switch them to full reports
+    uint16_t touch;
+    if (m_touchpad_supported && ps_touch_host(m_report_buf + PS4_TOUCH_POINTS_OFFSET, PS4_TOUCHPAD_WIDTH, PS4_TOUCHPAD_HEIGHT, type, touch))
+        return touch;
     return ps4_tick_analog(m_report_buf, m_subtype, m_third_party, type, m_sensors_supported ? &m_imu_calibration : nullptr);
 }

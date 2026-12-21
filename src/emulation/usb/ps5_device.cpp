@@ -250,6 +250,7 @@ void PS5GamepadDevice::process(bool full_poll, bool send_events)
         return;
     memcpy(epin_buf, &m_initial_report, sizeof(m_initial_report));
     MotionState motion;
+    TouchState touch;
     for (const auto &profile : profiles)
     {
         for (const auto &mapping : profile->mappings)
@@ -257,6 +258,7 @@ void PS5GamepadDevice::process(bool full_poll, bool send_events)
             mapping->update(full_poll, send_events);
             mapping->update_ps5(epin_buf);
             mapping->update_motion(motion);
+            mapping->update_touch(touch);
         }
         for (const auto &led : profile->leds)
         {
@@ -269,6 +271,11 @@ void PS5GamepadDevice::process(bool full_poll, bool send_events)
         // in the scale feature report 0x03 states
         gamepad->imu = ps_imu_encode(motion, PS5_IMU_GYRO_PER_DPS, PS5_IMU_ACCEL_PER_G);
         gamepad->sensorTimestamp = (uint16_t)time_us_32();
+    }
+    // the subtypes whose feature report says they have a touchpad
+    if (subtype == Gamepad || subtype == FightStick)
+    {
+        m_touch.encode(touch, (uint8_t *)&gamepad->touchpad_data, PS5_TOUCHPAD_WIDTH, PS5_TOUCHPAD_HEIGHT);
     }
     if (!m_sent_first_report)
     {

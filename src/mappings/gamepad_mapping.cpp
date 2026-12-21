@@ -753,6 +753,17 @@ void GamepadAxisMapping::update_motion(MotionState &motion)
         break;
     }
 }
+void GamepadAxisMapping::update_touch(TouchState &touch)
+{
+    // wheel axes are written as gamepad axes too
+    GamepadAxisType axis = m_mapping.mapping.mapping.gamepadAxis;
+    if (m_mapping.mapping.which_mapping != proto_Output_gamepadAxis_tag || !is_touch_axis(axis) || !m_input->valid())
+    {
+        return;
+    }
+    TouchFinger finger = touch_axis_finger(axis);
+    (touch_axis_is_y(axis) ? touch.y : touch.x)[finger] = m_calibrated_value;
+}
 
 PS3GamepadAxisMapping::PS3GamepadAxisMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile) : GamepadAxisMapping(mapping, std::move(input), id, profile)
 {
@@ -1621,6 +1632,15 @@ void GamepadButtonMapping::update_ogxbox(uint8_t *buf)
         break;
     }
 }
+void GamepadButtonMapping::update_touch(TouchState &touch)
+{
+    GamepadButtonType button = m_mapping.mapping.mapping.gamepadButton;
+    if (m_mapping.mapping.which_mapping == proto_Output_gamepadButton_tag && is_touch_button(button))
+    {
+        touch.down[touch_button_finger(button)] |= m_last_value;
+    }
+}
+
 void GamepadButtonMapping::update_xboxone(uint8_t *buf)
 {
     XboxOneGamepad_Data_t *report = (XboxOneGamepad_Data_t *)buf;

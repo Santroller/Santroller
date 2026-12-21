@@ -99,6 +99,7 @@ typedef struct
     uint8_t hash[8];
 
 } __attribute__((packed)) PS5Dpad_Data_t;
+#define PS5_TOUCH_POINTS_OFFSET offsetof(PS5Dpad_Data_t, touchpad_data)
 typedef struct
 {
     uint8_t report_id;

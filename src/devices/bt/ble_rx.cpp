@@ -747,6 +747,7 @@ static void handle_gatt_client_event(uint8_t packet_type, uint16_t channel,
             host->m_cid = handle;
             host->m_con_handle = handle;
             host->m_input_handle = ctx->triton_characteristic.value_handle;
+            host->m_input_report_id = ctx->triton_report_id;
             host->m_report_char_handle = ctx->steam_characteristic.value_handle;
             host->m_vid = VALVE_USB_VID;
             host->m_pid = VALVE_STEAM_TRITON_BLE_PID;

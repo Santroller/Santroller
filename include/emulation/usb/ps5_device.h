@@ -2,6 +2,7 @@
 #pragma once
 #include "emulation/usb/usb_descriptors.h"
 #include "hid_device.h"
+#include "protocols/touchpad.hpp"
 
 #include "tusb.h"
 
@@ -25,4 +26,5 @@ private:
     uint8_t report_sequence_number = 1;
     bool got_feature = false;
     bool m_sent_first_report = false;
+    PSTouchEncoder m_touch;
 };

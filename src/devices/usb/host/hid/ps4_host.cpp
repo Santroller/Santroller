@@ -564,11 +564,17 @@ uint16_t ps4_tick_analog(const uint8_t *buf, SubType subtype, bool third_party, 
 
 bool Ps4Host::tick_digital(proto_Output &type)
 {
+    uint16_t touch;
+    if (m_touchpad_supported && ps_touch_host(m_ep_in_buf + PS4_TOUCH_POINTS_OFFSET, PS4_TOUCHPAD_WIDTH, PS4_TOUCHPAD_HEIGHT, type, touch))
+        return touch;
     return ps4_tick_digital(m_ep_in_buf, m_subtype, m_third_party, type, &m_last_ghl_poke);
 }
 
 uint16_t Ps4Host::tick_analog(proto_Output &type)
 {
+    uint16_t touch;
+    if (m_touchpad_supported && ps_touch_host(m_ep_in_buf + PS4_TOUCH_POINTS_OFFSET, PS4_TOUCHPAD_WIDTH, PS4_TOUCHPAD_HEIGHT, type, touch))
+        return touch;
     return ps4_tick_analog(m_ep_in_buf, m_subtype, m_third_party, type, m_sensors_supported ? &m_imu_calibration : nullptr);
 }
 

@@ -20,6 +20,7 @@ public:
     void update_ogxbox(uint8_t *report);
     void update_xboxone(uint8_t *report);
     void update_motion(MotionState &motion);
+    void update_touch(TouchState &touch);
 
 protected:
     // For outputs written as a gamepad axis that calibrate differently, e.g. a wheel's pedals rest at their minimum
@@ -109,6 +110,7 @@ public:
     void update_xinput(uint8_t *report);
     void update_ogxbox(uint8_t *report);
     void update_xboxone(uint8_t *report);
+    void update_touch(TouchState &touch);
     // HID hat values for the dpad bits (up 1, down 2, left 4, right 8), 8 being neutral
     static const uint8_t dpad_bindings[16];
 

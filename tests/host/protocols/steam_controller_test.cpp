@@ -267,16 +267,143 @@ TEST(SteamController, ParsesBleChunksInOrder)
     EXPECT_EQ(s.pad_y, -4000);
 }
 
-TEST(SteamController, BleSkipsTheLeftPadChunk)
+TEST(SteamController, BleReadsBothPads)
 {
     SteamControllerState s;
-    Bytes r = ble_header(kBleLeftPad | kBleRightPad);
-    r.insert(r.end(), {0x11, 0x11, 0x22, 0x22}); // left pad, unused
+    Bytes r = ble_header(kBleButtons | kBleLeftPad | kBleRightPad);
+    r.insert(r.end(), {0x00, 0x00, 0x18});       // both pads touched
+    r.insert(r.end(), {0x11, 0x11, 0x22, 0x22}); // left pad 0x1111, 0x2222
     r.insert(r.end(), {0x01, 0x00, 0xFF, 0xFF}); // right pad 1, -1
     ASSERT_TRUE(steam_parse_ble_report(r.data(), r.size(), s));
+    EXPECT_EQ(s.left_pad_x, 0x1111);
+    EXPECT_EQ(s.left_pad_y, 0x2222);
     EXPECT_EQ(s.pad_x, 1);
     EXPECT_EQ(s.pad_y, -1);
     EXPECT_EQ(s.stick_x, 0);
+    EXPECT_TRUE(pressed(s, Gamepad_Touch1));
+    EXPECT_TRUE(pressed(s, Gamepad_Touch2));
+}
+
+// SDL_hidapi_steam.c: the left pad and the stick share bytes 16..19, and the left pad touch bit says which
+// one a report carries. While both are in use (STEAM_LEFTPAD_AND_JOYSTICK_MASK) they alternate.
+TEST(SteamController, WiredLeftPadAndStickShareTheirAxes)
+{
+    SteamControllerState s;
+    auto stick = usb_report(0, 0, 0, 1000, 2000, 0, 0);
+    ASSERT_TRUE(steam_parse_usb_report(stick.data(), stick.size(), s));
+    EXPECT_EQ(s.stick_x, 1000);
+    EXPECT_FALSE(pressed(s, Gamepad_Touch1));
+
+    // only the pad: the stick is centred
+    auto pad = usb_report(STEAM_BTN_LEFT_PAD_TOUCH, 0, 0, -5000, 6000, 0, 0);
+    ASSERT_TRUE(steam_parse_usb_report(pad.data(), pad.size(), s));
+    EXPECT_EQ(s.stick_x, 0);
+    EXPECT_EQ(s.stick_y, 0);
+    EXPECT_EQ(s.left_pad_x, -5000);
+    EXPECT_EQ(s.left_pad_y, 6000);
+    EXPECT_TRUE(pressed(s, Gamepad_Touch1));
+
+    // both: each report keeps the other one where it was
+    auto both_stick = usb_report(STEAM_BTN_LEFT_PAD_AND_STICK, 0, 0, 1000, 2000, 0, 0);
+    ASSERT_TRUE(steam_parse_usb_report(both_stick.data(), both_stick.size(), s));
+    EXPECT_EQ(s.stick_x, 1000);
+    EXPECT_EQ(s.left_pad_x, -5000);
+    EXPECT_TRUE(pressed(s, Gamepad_Touch1));
+    auto both_pad = usb_report(STEAM_BTN_LEFT_PAD_AND_STICK | STEAM_BTN_LEFT_PAD_TOUCH, 0, 0, 7000, 0, 0, 0);
+    ASSERT_TRUE(steam_parse_usb_report(both_pad.data(), both_pad.size(), s));
+    EXPECT_EQ(s.stick_x, 1000);
+    EXPECT_EQ(s.stick_y, 2000);
+    EXPECT_EQ(s.left_pad_x, 7000);
+
+    // lifted: the pad keeps its last position
+    ASSERT_TRUE(steam_parse_usb_report(stick.data(), stick.size(), s));
+    EXPECT_FALSE(pressed(s, Gamepad_Touch1));
+    EXPECT_EQ(s.left_pad_x, 7000);
+}
+
+TEST(SteamController, OldFirmwareStickClickIsALeftPadClick)
+{
+    SteamControllerState s;
+    auto r = usb_report(STEAM_BTN_LEFT_PAD_CLICK, 0, 0, 0, 0, 0, 0);
+    ASSERT_TRUE(steam_parse_usb_report(r.data(), r.size(), s));
+    EXPECT_TRUE(pressed(s, Gamepad_LeftThumbClick));
+    r = usb_report(STEAM_BTN_LEFT_PAD_CLICK | STEAM_BTN_LEFT_PAD_TOUCH, 0, 0, 0, 0, 0, 0);
+    ASSERT_TRUE(steam_parse_usb_report(r.data(), r.size(), s));
+    EXPECT_FALSE(pressed(s, Gamepad_LeftThumbClick));
+}
+
+TEST(SteamController, PadsAreTouchPoints)
+{
+    SteamControllerState s;
+    s.buttons = STEAM_BTN_RIGHT_PAD_TOUCH;
+    s.right_touch = true;
+    s.left_pad_x = -32768;
+    s.left_pad_y = 32767; // top
+    s.pad_x = 32767;
+    s.pad_y = -32768; // bottom
+    EXPECT_FALSE(pressed(s, Gamepad_Touch1));
+    EXPECT_TRUE(pressed(s, Gamepad_Touch2));
+    EXPECT_EQ(axis(s, Gamepad_Touch1X), 0);
+    EXPECT_EQ(axis(s, Gamepad_Touch1Y), 0);
+    EXPECT_EQ(axis(s, Gamepad_Touch2X), 0xFFFF);
+    EXPECT_EQ(axis(s, Gamepad_Touch2Y), 0xFFFF);
+    // the right pad is still the right stick
+    EXPECT_EQ(axis(s, Gamepad_RightStickX), 0xFFFF);
+}
+
+// SDL's SteamDeckStatePacket_t and SteamDeckButtons
+static Bytes deck_report()
+{
+    Bytes r(64, 0);
+    r[0] = 0x01;
+    r[2] = 0x09;
+    r[3] = 0x40;
+    return r;
+}
+
+static void put32(Bytes &r, size_t at, uint32_t v)
+{
+    for (int i = 0; i < 4; i++)
+        r[at + i] = (v >> (i * 8)) & 0xFF;
+}
+
+TEST(SteamController, ParsesDeckReport)
+{
+    SteamControllerState s;
+    Bytes r = deck_report();
+    put32(r, 8, STEAM_BTN_A | STEAM_BTN_LEFT_PAD_TOUCH | STEAM_DECK_BTN_R3 | STEAM_BTN_GRIP_L);
+    put32(r, 12, STEAM_DECK_BTN_HI_R4 | STEAM_DECK_BTN_HI_QAM);
+    put16(r, 16, -32768); // left pad
+    put16(r, 18, 32767);
+    put16(r, 20, 1111); // right pad, not touched
+    put16(r, 24, 100);  // accel x
+    put16(r, 44, 32767); // triggers
+    put16(r, 46, 16384);
+    put16(r, 48, -1000); // left stick
+    put16(r, 50, 2000);
+    put16(r, 52, 3000); // right stick
+    put16(r, 54, -4000);
+    ASSERT_TRUE(steam_parse_usb_report(r.data(), r.size(), s));
+    EXPECT_TRUE(s.deck);
+    EXPECT_TRUE(pressed(s, Gamepad_A));
+    EXPECT_TRUE(pressed(s, Gamepad_RightThumbClick));
+    EXPECT_TRUE(pressed(s, Gamepad_LeftPaddle2)); // L5
+    EXPECT_FALSE(pressed(s, Gamepad_LeftPaddle1));
+    EXPECT_TRUE(pressed(s, Gamepad_RightPaddle1)); // R4
+    EXPECT_TRUE(pressed(s, Gamepad_Capture));       // QAM
+    EXPECT_TRUE(pressed(s, Gamepad_Touch1));
+    EXPECT_FALSE(pressed(s, Gamepad_Touch2));
+    EXPECT_EQ(axis(s, Gamepad_Touch1X), 0);
+    EXPECT_EQ(axis(s, Gamepad_Touch1Y), 0);
+    EXPECT_EQ(s.pad_x, 0); // only read while touched
+    EXPECT_EQ(axis(s, Gamepad_LeftTrigger), 0xFFFF);
+    EXPECT_EQ(axis(s, Gamepad_RightTrigger), 0x8080);
+    EXPECT_EQ(axis(s, Gamepad_LeftStickX), 0x8000 - 1000);
+    EXPECT_EQ(axis(s, Gamepad_LeftStickY), 0x8000 + 2000);
+    EXPECT_EQ(axis(s, Gamepad_RightStickX), 0x8000 + 3000);
+    EXPECT_EQ(axis(s, Gamepad_RightStickY), 0x8000 - 4000);
+    EXPECT_TRUE(s.has_imu);
+    EXPECT_FALSE(steam_parse_usb_report(r.data(), STEAM_DECK_STATE_LEN - 1, s));
 }
 
 TEST(SteamController, BleOnlyUpdatesChunksThatArePresent)

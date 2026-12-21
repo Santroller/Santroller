@@ -3,6 +3,7 @@
 #include <string.h>
 #include "input.pb.h"
 #include "protocols/motion.hpp"
+#include "protocols/touchpad.hpp"
 
 // 2026 Steam Controller (Triton), see SDL's SDL_hidapi_steam_triton.c
 
@@ -91,8 +92,10 @@ static const uint8_t TRITON_BLE_INPUT_0x47_UUID[16] = {
 #define TRITON_BTN_L4 0x00020000
 #define TRITON_BTN_L5 0x00040000
 #define TRITON_BTN_L 0x00080000
+#define TRITON_BTN_RIGHT_PAD_TOUCH 0x00200000
 #define TRITON_BTN_RIGHT_PAD_CLICK 0x00400000
 #define TRITON_BTN_RT_CLICK 0x00800000
+#define TRITON_BTN_LEFT_PAD_TOUCH 0x02000000
 #define TRITON_BTN_LEFT_PAD_CLICK 0x04000000
 #define TRITON_BTN_LT_CLICK 0x08000000
 #define TRITON_BTN_RIGHT_GRIP_TOUCH 0x10000000
@@ -107,6 +110,11 @@ struct SteamTritonState
     int16_t left_y = 0;
     int16_t right_x = 0;
     int16_t right_y = 0;
+    // Pads keep where they were last touched
+    int16_t left_pad_x = 0;
+    int16_t left_pad_y = 0;
+    int16_t right_pad_x = 0;
+    int16_t right_pad_y = 0;
     int16_t accel[3] = {};
     int16_t gyro[3] = {};
     bool has_imu = false;
@@ -120,7 +128,8 @@ static inline bool steam_triton_is_state_report(uint8_t report_id)
 
 // All state report variants share the same layout up to the trackpads, after the report ID:
 // [seq] [buttons u32] [trig L] [trig R] [LX] [LY] [RX] [RY] (all int16 LE)
-static inline bool steam_triton_parse_state(const uint8_t *buf, uint16_t len, SteamTritonState &out)
+// then each pad's X, Y and pressure, which 0x47 puts after a 16 bit trackpad timestamp
+__attribute__((noipa)) inline bool steam_triton_parse_state(uint8_t report_id, const uint8_t *buf, uint16_t len, SteamTritonState &out)
 {
     if (len < 17)
         return false;
@@ -131,6 +140,20 @@ static inline bool steam_triton_parse_state(const uint8_t *buf, uint16_t len, St
     out.left_y = (int16_t)(buf[11] | (buf[12] << 8));
     out.right_x = (int16_t)(buf[13] | (buf[14] << 8));
     out.right_y = (int16_t)(buf[15] | (buf[16] << 8));
+    uint8_t pads = report_id == TRITON_REPORT_STATE_TIMESTAMP ? 19 : 17;
+    if (len >= pads + 10)
+    {
+        if (out.buttons & TRITON_BTN_LEFT_PAD_TOUCH)
+        {
+            out.left_pad_x = (int16_t)(buf[pads] | (buf[pads + 1] << 8));
+            out.left_pad_y = (int16_t)(buf[pads + 2] | (buf[pads + 3] << 8));
+        }
+        if (out.buttons & TRITON_BTN_RIGHT_PAD_TOUCH)
+        {
+            out.right_pad_x = (int16_t)(buf[pads + 6] | (buf[pads + 7] << 8));
+            out.right_pad_y = (int16_t)(buf[pads + 8] | (buf[pads + 9] << 8));
+        }
+    }
     // then the trackpads and the IMU timestamp, which change size between the report variants, but
     // the motion always ends the report
     if (len >= TRITON_STATE_PAYLOAD_LEN)
@@ -150,15 +173,19 @@ static inline bool steam_triton_parse_report(const uint8_t *buf, uint16_t len, S
 {
     if (len < 1 || !steam_triton_is_state_report(buf[0]))
         return false;
-    return steam_triton_parse_state(buf + 1, len - 1, out);
+    return steam_triton_parse_state(buf[0], buf + 1, len - 1, out);
 }
 
-static inline bool steam_triton_tick_digital(const SteamTritonState &s, proto_Output &type)
+__attribute__((noipa)) inline bool steam_triton_tick_digital(const SteamTritonState &s, proto_Output &type)
 {
     if (type.which_mapping == proto_Output_gamepadButton_tag)
     {
         switch (type.mapping.gamepadButton)
         {
+        case Gamepad_Touch1:
+            return (s.buttons & TRITON_BTN_LEFT_PAD_TOUCH) != 0;
+        case Gamepad_Touch2:
+            return (s.buttons & TRITON_BTN_RIGHT_PAD_TOUCH) != 0;
         case Gamepad_A:
             return (s.buttons & TRITON_BTN_A) != 0;
         case Gamepad_B:
@@ -217,7 +244,7 @@ static inline uint16_t steam_triton_trigger(int16_t value)
     return value <= 0 ? 0 : (uint16_t)(value * 2 + 1);
 }
 
-static inline uint16_t steam_triton_tick_analog(const SteamTritonState &s, proto_Output &type)
+__attribute__((noipa)) inline uint16_t steam_triton_tick_analog(const SteamTritonState &s, proto_Output &type)
 {
     if (type.which_mapping == proto_Output_gamepadAxis_tag)
     {
@@ -231,6 +258,14 @@ static inline uint16_t steam_triton_tick_analog(const SteamTritonState &s, proto
             return (uint16_t)s.right_x ^ 0x8000;
         case Gamepad_RightStickY:
             return (uint16_t)s.right_y ^ 0x8000;
+        case Gamepad_Touch1X:
+            return touch_from_centered(s.left_pad_x, false);
+        case Gamepad_Touch1Y:
+            return touch_from_centered(s.left_pad_y, true);
+        case Gamepad_Touch2X:
+            return touch_from_centered(s.right_pad_x, false);
+        case Gamepad_Touch2Y:
+            return touch_from_centered(s.right_pad_y, true);
         case Gamepad_LeftTrigger:
             return steam_triton_trigger(s.trigger_l);
         case Gamepad_RightTrigger:

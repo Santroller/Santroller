@@ -165,7 +165,7 @@ TEST(SteamTriton, BlePayloadHasNoReportId)
         Bytes payload(r.begin() + 1, r.end());
         ASSERT_EQ(payload.size(), (size_t)TRITON_STATE_PAYLOAD_LEN);
         SteamTritonState s;
-        ASSERT_TRUE(steam_triton_parse_state(payload.data(), payload.size(), s));
+        ASSERT_TRUE(steam_triton_parse_state(id, payload.data(), payload.size(), s));
         EXPECT_TRUE(pressed(s, Gamepad_B));
         EXPECT_TRUE(pressed(s, Gamepad_DpadUp));
         EXPECT_EQ(axis(s, Gamepad_RightTrigger), 0xFFFF);
@@ -174,7 +174,46 @@ TEST(SteamTriton, BlePayloadHasNoReportId)
     }
     SteamTritonState s;
     Bytes tooShort(16, 0);
-    EXPECT_FALSE(steam_triton_parse_state(tooShort.data(), tooShort.size(), s));
+    EXPECT_FALSE(steam_triton_parse_state(TRITON_REPORT_STATE_BLE, tooShort.data(), tooShort.size(), s));
+}
+
+// SDL's TritonMTUNoQuat_t has the pads right after the sticks, TritonMTUNoQuat32TS_t (0x47) puts a 16 bit
+// trackpad timestamp first. Each pad is X, Y then pressure.
+TEST(SteamTriton, ParsesTrackpads)
+{
+    for (int id : {TRITON_REPORT_STATE, TRITON_REPORT_STATE_BLE, TRITON_REPORT_STATE_TIMESTAMP})
+    {
+        Bytes r = state_report(id, TRITON_BTN_LEFT_PAD_TOUCH | TRITON_BTN_RIGHT_PAD_TOUCH, 0, 0, 0, 0, 0, 0);
+        size_t pads = id == TRITON_REPORT_STATE_TIMESTAMP ? 20 : 18;
+        put16(r, pads, -32768);     // left pad at the left
+        put16(r, pads + 2, 32767);  // and the top
+        put16(r, pads + 4, 1234);   // pressure
+        put16(r, pads + 6, 32767);  // right pad at the right
+        put16(r, pads + 8, -32768); // and the bottom
+        SteamTritonState s;
+        ASSERT_TRUE(steam_triton_parse_report(r.data(), r.size(), s)) << id;
+        EXPECT_TRUE(pressed(s, Gamepad_Touch1)) << id;
+        EXPECT_TRUE(pressed(s, Gamepad_Touch2)) << id;
+        EXPECT_EQ(axis(s, Gamepad_Touch1X), 0) << id;
+        EXPECT_EQ(axis(s, Gamepad_Touch1Y), 0) << id;
+        EXPECT_EQ(axis(s, Gamepad_Touch2X), 0xFFFF) << id;
+        EXPECT_EQ(axis(s, Gamepad_Touch2Y), 0xFFFF) << id;
+        // the sticks aren't the pads
+        EXPECT_EQ(axis(s, Gamepad_RightStickX), 0x8000) << id;
+    }
+}
+
+TEST(SteamTriton, LiftedPadsKeepTheirLastPosition)
+{
+    SteamTritonState s;
+    Bytes r = state_report(TRITON_REPORT_STATE, TRITON_BTN_RIGHT_PAD_TOUCH, 0, 0, 0, 0, 0, 0);
+    put16(r, 24, 1000);
+    ASSERT_TRUE(steam_triton_parse_report(r.data(), r.size(), s));
+    EXPECT_EQ(axis(s, Gamepad_Touch2X), 0x8000 + 1000);
+    r = state_report(TRITON_REPORT_STATE, 0, 0, 0, 0, 0, 0, 0);
+    ASSERT_TRUE(steam_triton_parse_report(r.data(), r.size(), s));
+    EXPECT_FALSE(pressed(s, Gamepad_Touch2));
+    EXPECT_EQ(axis(s, Gamepad_Touch2X), 0x8000 + 1000);
 }
 
 TEST(SteamTriton, SettingsMessage)

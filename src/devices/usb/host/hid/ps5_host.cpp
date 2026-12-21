@@ -540,11 +540,17 @@ uint16_t ps5_tick_analog(const uint8_t *buf, SubType subtype, bool third_party, 
 
 bool Ps5Host::tick_digital(proto_Output &type)
 {
+    uint16_t touch;
+    if (m_touchpad_supported && ps_touch_host(m_ep_in_buf + PS5_TOUCH_POINTS_OFFSET, PS5_TOUCHPAD_WIDTH, PS5_TOUCHPAD_HEIGHT, type, touch))
+        return touch;
     return ps5_tick_digital(m_ep_in_buf, m_subtype, false, type);
 }
 
 uint16_t Ps5Host::tick_analog(proto_Output &type)
 {
+    uint16_t touch;
+    if (m_touchpad_supported && ps_touch_host(m_ep_in_buf + PS5_TOUCH_POINTS_OFFSET, PS5_TOUCHPAD_WIDTH, PS5_TOUCHPAD_HEIGHT, type, touch))
+        return touch;
     return ps5_tick_analog(m_ep_in_buf, m_subtype, false, type, m_sensors_supported ? &m_imu_calibration : nullptr);
 }
 

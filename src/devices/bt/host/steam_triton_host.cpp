@@ -65,7 +65,7 @@ void BleSteamTritonHost::handle_report(const uint8_t *data, uint16_t len)
     memcpy(m_report_buf, data, copy_len);
 
     if (m_input_handle)
-        steam_triton_parse_state(data, len, m_state);
+        steam_triton_parse_state(m_input_report_id, data, len, m_state);
     else
         steam_triton_parse_report(data, len, m_state);
 }

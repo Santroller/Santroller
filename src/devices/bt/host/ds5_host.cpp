@@ -214,11 +214,17 @@ void BtDs5Host::set_player_led(uint8_t player)
 
 bool BtDs5Host::tick_digital(proto_Output &type)
 {
+    uint16_t touch;
+    if (m_touchpad_supported && ps_touch_host(m_report_buf + PS5_TOUCH_POINTS_OFFSET, PS5_TOUCHPAD_WIDTH, PS5_TOUCHPAD_HEIGHT, type, touch))
+        return touch;
     return ps5_tick_digital(m_report_buf, m_subtype, m_third_party, type);
 }
 
 uint16_t BtDs5Host::tick_analog(proto_Output &type)
 {
     // The calibration is only read to switch the controller to full reports, so this is the nominal scale
+    uint16_t touch;
+    if (m_touchpad_supported && ps_touch_host(m_report_buf + PS5_TOUCH_POINTS_OFFSET, PS5_TOUCHPAD_WIDTH, PS5_TOUCHPAD_HEIGHT, type, touch))
+        return touch;
     return ps5_tick_analog(m_report_buf, m_subtype, m_third_party, type, m_sensors_supported ? &m_imu_calibration : nullptr);
 }

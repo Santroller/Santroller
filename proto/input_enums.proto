@@ -33,6 +33,10 @@ enum GamepadButtonType {
   Gamepad_RightGripTouch = 22;
   // An extra system button with no standard equivalent, such as the Stadia Google Assistant button
   Gamepad_Misc = 23;
+  // A finger on the touchpad, see Gamepad_Touch1X. A Steam controller's left pad is finger 1 and its
+  // right pad finger 2.
+  Gamepad_Touch1 = 24;
+  Gamepad_Touch2 = 25;
 }
 enum GamepadAxisType {
   Gamepad_LeftStickX = 1;
@@ -52,6 +56,13 @@ enum GamepadAxisType {
   Gamepad_GyroY = 10;
   Gamepad_GyroX = 11;
   Gamepad_GyroZ = 12;
+
+  // Where a finger is on the touchpad, from 0 at the left / top to 65535 at the right / bottom.
+  // Only sent while its Gamepad_Touch button is held. See include/protocols/touchpad.hpp
+  Gamepad_Touch1X = 13;
+  Gamepad_Touch1Y = 14;
+  Gamepad_Touch2X = 15;
+  Gamepad_Touch2Y = 16;
 }
 enum ProjectDivaAxisType {
   ProjectDiva_Slider = 7;

@@ -26,6 +26,8 @@ public:
     // Direct GATT only
     uint16_t m_con_handle = 0;
     uint16_t m_input_handle = 0;
+    // the report m_input_handle's notifications carry
+    uint8_t m_input_report_id = TRITON_REPORT_STATE_BLE;
     uint16_t m_report_char_handle = 0;
 
 private:

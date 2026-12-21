@@ -3,6 +3,7 @@
 #include <string.h>
 #include "input.pb.h"
 #include "protocols/motion.hpp"
+#include "protocols/touchpad.hpp"
 
 // ---------------------------------------------------------------------------
 // Steam Controller Commands & Registers
@@ -109,13 +110,24 @@ struct SteamControllerState
     uint32_t buttons = 0;
     int16_t stick_x = 0;
     int16_t stick_y = 0;
+    // the right pad, which is also the right stick on the original controller
     int16_t pad_x = 0;
     int16_t pad_y = 0;
+    int16_t left_pad_x = 0;
+    int16_t left_pad_y = 0;
     uint8_t trigger_l = 0;
     uint8_t trigger_r = 0;
     int16_t accel[3] = {};
     int16_t gyro[3] = {};
     bool has_imu = false;
+    // Pads keep where they were last touched
+    bool left_touch = false;
+    bool right_touch = false;
+    // A Steam Deck, which has a right stick of its own and more buttons
+    bool deck = false;
+    uint32_t deck_buttons_hi = 0;
+    int16_t right_stick_x = 0;
+    int16_t right_stick_y = 0;
 };
 
 // Button bits in 32-bit state:
@@ -137,14 +149,34 @@ struct SteamControllerState
 #define STEAM_BTN_GRIP_L 0x00008000
 #define STEAM_BTN_GRIP_R 0x00010000
 #define STEAM_BTN_STICK_CLICK 0x00400000
+#define STEAM_BTN_LEFT_PAD_CLICK 0x00020000
 #define STEAM_BTN_PAD_CLICK 0x00040000 // right pad clicked
+#define STEAM_BTN_LEFT_PAD_TOUCH 0x00080000
+#define STEAM_BTN_RIGHT_PAD_TOUCH 0x00100000
+// The left pad and the stick share a wired report's left axes. While both are in use the controller
+// alternates between them, and the left pad touch bit says which one a report has.
+#define STEAM_BTN_LEFT_PAD_AND_STICK 0x00800000
 
-static inline bool steam_tick_digital(const SteamControllerState &s, proto_Output &type)
+// The Steam Deck's first 3 button bytes match the original controller, with L5 / R5 where the grips
+// are. The rest are its own, see SDL_hidapi_steamdeck.c.
+#define STEAM_DECK_BTN_R3 0x04000000
+#define STEAM_DECK_BTN_HI_L4 0x00000200
+#define STEAM_DECK_BTN_HI_R4 0x00000400
+#define STEAM_DECK_BTN_HI_QAM 0x00040000
+// Report type 9 instead of 1, with the pads, motion, triggers and both sticks at fixed offsets
+#define STEAM_DECK_STATE_REPORT 0x09
+#define STEAM_DECK_STATE_LEN 56
+
+__attribute__((noipa)) inline bool steam_tick_digital(const SteamControllerState &s, proto_Output &type)
 {
     if (type.which_mapping == proto_Output_gamepadButton_tag)
     {
         switch (type.mapping.gamepadButton)
         {
+        case Gamepad_Touch1:
+            return s.left_touch;
+        case Gamepad_Touch2:
+            return s.right_touch;
         case Gamepad_A:
             return (s.buttons & STEAM_BTN_A) != 0;
         case Gamepad_B:
@@ -157,11 +189,17 @@ static inline bool steam_tick_digital(const SteamControllerState &s, proto_Outpu
             return (s.buttons & STEAM_BTN_LB) != 0;
         case Gamepad_RightShoulder:
             return (s.buttons & STEAM_BTN_RB) != 0;
-        // the grips are the back paddles
+        // the grips are the back paddles, the lower ones (L5 / R5) on a Deck
         case Gamepad_LeftPaddle1:
-            return (s.buttons & STEAM_BTN_GRIP_L) != 0;
+            return s.deck ? (s.deck_buttons_hi & STEAM_DECK_BTN_HI_L4) != 0 : (s.buttons & STEAM_BTN_GRIP_L) != 0;
         case Gamepad_RightPaddle1:
-            return (s.buttons & STEAM_BTN_GRIP_R) != 0;
+            return s.deck ? (s.deck_buttons_hi & STEAM_DECK_BTN_HI_R4) != 0 : (s.buttons & STEAM_BTN_GRIP_R) != 0;
+        case Gamepad_LeftPaddle2:
+            return s.deck && (s.buttons & STEAM_BTN_GRIP_L) != 0;
+        case Gamepad_RightPaddle2:
+            return s.deck && (s.buttons & STEAM_BTN_GRIP_R) != 0;
+        case Gamepad_Capture:
+            return s.deck && (s.deck_buttons_hi & STEAM_DECK_BTN_HI_QAM) != 0;
         case Gamepad_Back:
             return (s.buttons & STEAM_BTN_SELECT) != 0;
         case Gamepad_Start:
@@ -169,7 +207,7 @@ static inline bool steam_tick_digital(const SteamControllerState &s, proto_Outpu
         case Gamepad_LeftThumbClick:
             return (s.buttons & STEAM_BTN_STICK_CLICK) != 0;
         case Gamepad_RightThumbClick:
-            return (s.buttons & STEAM_BTN_PAD_CLICK) != 0;
+            return (s.buttons & (s.deck ? STEAM_DECK_BTN_R3 : STEAM_BTN_PAD_CLICK)) != 0;
         case Gamepad_Guide:
             return (s.buttons & STEAM_BTN_GUIDE) != 0;
         case Gamepad_DpadUp:
@@ -187,7 +225,7 @@ static inline bool steam_tick_digital(const SteamControllerState &s, proto_Outpu
     return false;
 }
 
-static inline uint16_t steam_tick_analog(const SteamControllerState &s, proto_Output &type)
+__attribute__((noipa)) inline uint16_t steam_tick_analog(const SteamControllerState &s, proto_Output &type)
 {
     if (type.which_mapping == proto_Output_gamepadAxis_tag)
     {
@@ -198,9 +236,17 @@ static inline uint16_t steam_tick_analog(const SteamControllerState &s, proto_Ou
         case Gamepad_LeftStickY:
             return (uint16_t)s.stick_y ^ 0x8000;
         case Gamepad_RightStickX:
-            return (uint16_t)(s.pad_x + 32768);
+            return (uint16_t)(s.deck ? s.right_stick_x : s.pad_x) ^ 0x8000;
         case Gamepad_RightStickY:
-            return (uint16_t)s.pad_y ^ 0x8000;
+            return (uint16_t)(s.deck ? s.right_stick_y : s.pad_y) ^ 0x8000;
+        case Gamepad_Touch1X:
+            return touch_from_centered(s.left_pad_x, false);
+        case Gamepad_Touch1Y:
+            return touch_from_centered(s.left_pad_y, true);
+        case Gamepad_Touch2X:
+            return touch_from_centered(s.pad_x, false);
+        case Gamepad_Touch2Y:
+            return touch_from_centered(s.pad_y, true);
         case Gamepad_LeftTrigger:
             return (uint16_t)s.trigger_l * 0x101;
         case Gamepad_RightTrigger:
@@ -211,7 +257,10 @@ static inline uint16_t steam_tick_analog(const SteamControllerState &s, proto_Ou
                 if (!s.has_imu)
                     return MOTION_ZERO;
                 float accel[3], gyro[3];
-                steam_imu_decode(s.accel, s.gyro, accel, gyro);
+                if (s.deck)
+                    steam_triton_imu_decode(s.accel, s.gyro, accel, gyro);
+                else
+                    steam_imu_decode(s.accel, s.gyro, accel, gyro);
                 return motion_host_axis(type.mapping.gamepadAxis, accel, gyro);
             }
             return 0;
@@ -220,8 +269,13 @@ static inline uint16_t steam_tick_analog(const SteamControllerState &s, proto_Ou
     return 0;
 }
 
+static inline int16_t steam_le16(const uint8_t *p)
+{
+    return (int16_t)(p[0] | (p[1] << 8));
+}
+
 // Parse BLE report (20 bytes)
-static inline bool steam_parse_ble_report(const uint8_t *report, uint16_t len, SteamControllerState &out)
+__attribute__((noipa)) inline bool steam_parse_ble_report(const uint8_t *report, uint16_t len, SteamControllerState &out)
 {
     if (len < 10)
         return false;
@@ -265,6 +319,11 @@ static inline bool steam_parse_ble_report(const uint8_t *report, uint16_t len, S
     }
     if (flags & 0x0100) // LEFT PAD
     {
+        if (idx + 4 <= len)
+        {
+            out.left_pad_x = (int16_t)(report[idx] | (report[idx + 1] << 8));
+            out.left_pad_y = (int16_t)(report[idx + 2] | (report[idx + 3] << 8));
+        }
         idx += 4;
     }
     if (flags & 0x0200) // RIGHT PAD
@@ -295,11 +354,13 @@ static inline bool steam_parse_ble_report(const uint8_t *report, uint16_t len, S
         }
         idx += 6;
     }
+    out.left_touch = (out.buttons & STEAM_BTN_LEFT_PAD_TOUCH) != 0;
+    out.right_touch = (out.buttons & STEAM_BTN_RIGHT_PAD_TOUCH) != 0;
     return true;
 }
 
 // Parse USB report (64 bytes)
-static inline bool steam_parse_usb_report(const uint8_t *buf, uint16_t len, SteamControllerState &out)
+__attribute__((noipa)) inline bool steam_parse_usb_report(const uint8_t *buf, uint16_t len, SteamControllerState &out)
 {
     if (len < 14)
         return false;
@@ -311,13 +372,33 @@ static inline bool steam_parse_usb_report(const uint8_t *buf, uint16_t len, Stea
         if (len < 24)
             return false;
         // Buttons 3 bytes at offset 8..10
-        out.buttons = buf[8] | (buf[9] << 8) | (buf[10] << 16);
+        uint32_t buttons = buf[8] | (buf[9] << 8) | (buf[10] << 16);
         out.trigger_l = buf[11];
         out.trigger_r = buf[12];
-        out.stick_x = (int16_t)(buf[16] | (buf[17] << 8));
-        out.stick_y = (int16_t)(buf[18] | (buf[19] << 8));
-        out.pad_x = (int16_t)(buf[20] | (buf[21] << 8));
-        out.pad_y = (int16_t)(buf[22] | (buf[23] << 8));
+        int16_t left_x = steam_le16(buf + 16);
+        int16_t left_y = steam_le16(buf + 18);
+        // as SDL_hidapi_steam.c sorts them out
+        bool both = buttons & STEAM_BTN_LEFT_PAD_AND_STICK;
+        if (buttons & STEAM_BTN_LEFT_PAD_TOUCH)
+        {
+            out.left_pad_x = left_x;
+            out.left_pad_y = left_y;
+            if (!both)
+                out.stick_x = out.stick_y = 0;
+        }
+        else
+        {
+            out.stick_x = left_x;
+            out.stick_y = left_y;
+            // older firmware sends a stick click as a left pad click while the pad isn't in use
+            if (!both && (buttons & STEAM_BTN_LEFT_PAD_CLICK))
+                buttons = (buttons & ~STEAM_BTN_LEFT_PAD_CLICK) | STEAM_BTN_STICK_CLICK;
+        }
+        out.buttons = buttons;
+        out.left_touch = (buttons & (STEAM_BTN_LEFT_PAD_TOUCH | STEAM_BTN_LEFT_PAD_AND_STICK)) != 0;
+        out.right_touch = (buttons & STEAM_BTN_RIGHT_PAD_TOUCH) != 0;
+        out.pad_x = steam_le16(buf + 20);
+        out.pad_y = steam_le16(buf + 22);
         // then the 16 bit triggers, acceleration and gyro
         if (len >= 40)
         {
@@ -328,6 +409,42 @@ static inline bool steam_parse_usb_report(const uint8_t *buf, uint16_t len, Stea
             }
             out.has_imu = out.accel[0] || out.accel[1] || out.accel[2];
         }
+        return true;
+    }
+
+    // Steam Deck, see SDL's SteamDeckStatePacket_t
+    if (buf[0] == 0x01 && buf[1] == 0x00 && buf[2] == STEAM_DECK_STATE_REPORT)
+    {
+        if (len < STEAM_DECK_STATE_LEN)
+            return false;
+        out.deck = true;
+        out.buttons = buf[8] | (buf[9] << 8) | (buf[10] << 16) | ((uint32_t)buf[11] << 24);
+        out.deck_buttons_hi = buf[12] | (buf[13] << 8) | (buf[14] << 16) | ((uint32_t)buf[15] << 24);
+        out.left_touch = (out.buttons & STEAM_BTN_LEFT_PAD_TOUCH) != 0;
+        out.right_touch = (out.buttons & STEAM_BTN_RIGHT_PAD_TOUCH) != 0;
+        if (out.left_touch)
+        {
+            out.left_pad_x = steam_le16(buf + 16);
+            out.left_pad_y = steam_le16(buf + 18);
+        }
+        if (out.right_touch)
+        {
+            out.pad_x = steam_le16(buf + 20);
+            out.pad_y = steam_le16(buf + 22);
+        }
+        for (int i = 0; i < 3; i++)
+        {
+            out.accel[i] = steam_le16(buf + 24 + i * 2);
+            out.gyro[i] = steam_le16(buf + 30 + i * 2);
+        }
+        out.has_imu = out.accel[0] || out.accel[1] || out.accel[2];
+        // 15 bit triggers
+        out.trigger_l = (uint16_t)steam_le16(buf + 44) >> 7;
+        out.trigger_r = (uint16_t)steam_le16(buf + 46) >> 7;
+        out.stick_x = steam_le16(buf + 48);
+        out.stick_y = steam_le16(buf + 50);
+        out.right_stick_x = steam_le16(buf + 52);
+        out.right_stick_y = steam_le16(buf + 54);
         return true;
     }
 

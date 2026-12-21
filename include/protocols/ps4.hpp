@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "protocols/motion.hpp"
+#include "protocols/touchpad.hpp"
 
 static const uint8_t ps4_colors[4][3] = {
     {0x00, 0x00, 0x40}, /* Blue */
@@ -65,7 +66,10 @@ typedef struct
     uint16_t sensorTimestamp;
     uint8_t sensorTemperature;
     PSImuSample imu;
-    uint8_t mystery[10];
+    uint8_t mystery[8];
+    // touch reports that follow, each a timestamp then two touch points
+    uint8_t touchReportCount;
+    uint8_t touchTimestamp;
     uint8_t touchpadData[8];
     uint8_t mystery_2[21];
 } __attribute__((packed)) PS4Dpad_Data_t;
@@ -113,6 +117,7 @@ typedef struct
     uint8_t touchpadData[8];
     uint8_t mystery_2[21];
 } __attribute__((packed)) PS4Gamepad_Data_t;
+#define PS4_TOUCH_POINTS_OFFSET offsetof(PS4Gamepad_Data_t, touchpadData)
 
 typedef struct
 {

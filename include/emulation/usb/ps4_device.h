@@ -2,6 +2,7 @@
 #pragma once
 #include "emulation/usb/usb_descriptors.h"
 #include "hid_device.h"
+#include "protocols/touchpad.hpp"
 
 #include "tusb.h"
 
@@ -24,4 +25,8 @@ public:
     void set_report(uint8_t report_id, hid_report_type_t report_type, uint8_t const *buffer, uint16_t bufsize);
     std::shared_ptr<AuthRequest> get_report_deferred(uint8_t report_id, hid_report_type_t report_type, uint16_t reqlen) override;
     uint16_t deferred_report_done(uint8_t report_id, const AuthRequest &request, uint8_t *buffer, uint16_t reqlen) override;
+
+private:
+    PSTouchEncoder m_touch;
+    uint8_t m_touch_timestamp = 0;
 };

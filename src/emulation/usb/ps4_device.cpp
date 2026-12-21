@@ -160,6 +160,7 @@ void PS4GamepadDevice::process(bool full_poll, bool send_events)
         return;
     memcpy(epin_buf, &m_initial_report, sizeof(m_initial_report));
     MotionState motion;
+    TouchState touch;
     for (const auto &profile : profiles)
     {
         for (const auto &mapping : profile->mappings)
@@ -167,6 +168,7 @@ void PS4GamepadDevice::process(bool full_poll, bool send_events)
             mapping->update(full_poll, send_events);
             mapping->update_ps4(epin_buf);
             mapping->update_motion(motion);
+            mapping->update_touch(touch);
         }
         for (const auto &led : profile->leds)
         {
@@ -179,6 +181,14 @@ void PS4GamepadDevice::process(bool full_poll, bool send_events)
         // in the scale feature report 0x03 states
         gamepad->imu = ps_imu_encode(motion, PS4_IMU_GYRO_PER_DPS, PS4_IMU_ACCEL_PER_G);
         gamepad->sensorTimestamp = (uint16_t)((uint64_t)time_us_32() * 3 / 16);
+        // a DualShock 4 always sends one touch report, its timestamp counting while a finger is down
+        gamepad->touchReportCount = 1;
+        if (touch.down[TouchFinger1] || touch.down[TouchFinger2])
+        {
+            m_touch_timestamp++;
+        }
+        gamepad->touchTimestamp = m_touch_timestamp;
+        m_touch.encode(touch, gamepad->touchpadData, PS4_TOUCHPAD_WIDTH, PS4_TOUCHPAD_HEIGHT);
     }
     if (!m_sent_first_report)
     {

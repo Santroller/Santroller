@@ -5,6 +5,7 @@
 #include "mappings/analog_filter.hpp"
 #include "profiles/profile.hpp"
 #include "protocols/motion.hpp"
+#include "protocols/touchpad.hpp"
 #include "wiimote.h"
 #include <memory>
 #include <stdint.h>
@@ -113,6 +114,8 @@ public:
     // with motion gets it from the same mappings. The device turns it into its
     // own format afterwards.
     virtual void update_motion(MotionState &motion) { (void)motion; }
+    // The touchpad works the same way
+    virtual void update_touch(TouchState &touch) { (void)touch; }
     virtual ButtonMapping *as_button_mapping() { return nullptr; }
     virtual KeyboardPassthroughMapping *as_keyboard_passthrough()
     {

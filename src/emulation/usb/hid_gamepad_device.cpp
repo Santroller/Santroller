@@ -306,14 +306,6 @@ uint16_t HIDGamepadDevice::get_report(uint8_t report_id, hid_report_type_t repor
     }
     switch (report_id)
     {
-    case ReportId::ReportIdPs3F2:
-        // RPCS3 sends this when probing the controller
-        if (ProfileManager::instance().rpcs3_takes_all_pads() &&
-            std::any_of(profiles.begin(), profiles.end(), [](const auto &profile) { return profile->ps3_on_rpcs3; }))
-        {
-            ConfigManager::instance().rpcs3_detected();
-        }
-        return 0;
     case ReportId::ReportIdPs4Feature:
         // In auto, only go to PS4/5 mode when something can sign the console's challenges
         if (ps4_auto && reqlen == 0x30 && !auth_broker.can_auth_ps4_or_ps5())

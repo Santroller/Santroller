@@ -776,21 +776,6 @@ bool XInputSecurityDevice::control_transfer(uint8_t stage, tusb_control_request_
 {
     static uint8_t buf[0x22];
 
-    if (request->bmRequestType_bit.type == TUSB_REQ_TYPE_CLASS)
-    {
-        switch (request->bRequest)
-        {
-        // RPCS3 will send this, so jump to PS3 mode if the profile wants passthrough there
-        case HID_REQ_CONTROL_GET_REPORT:
-            if (stage == CONTROL_STAGE_SETUP)
-            {
-                uint8_t const report_id = tu_u16_low(request->wValue);
-                if (report_id == 0xF2 && ProfileManager::instance().ps3_on_rpcs3())
-                    ConfigManager::instance().rpcs3_detected();
-            }
-            break;
-        }
-    }
     if (request->bmRequestType_bit.direction == TUSB_DIR_IN)
     {
         switch (request->bRequest)

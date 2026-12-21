@@ -455,6 +455,27 @@ bool tud_vendor_control_xfer_cb(uint8_t rhport, uint8_t stage, tusb_control_requ
             }
         }
     }
+    // RPCS3 probes a Santroller with an empty GET_REPORT for feature 0xF2, always at interface 2 (see
+    // sys_usbd.cpp). Whatever sits there depends on the layout (a second pad, the config interface, or
+    // nothing), so catch it here. A PS3 asks for 0xF2 too, but always with a length
+    if (request->bmRequestType_bit.recipient == TUSB_REQ_RCPT_INTERFACE &&
+        request->bmRequestType_bit.type == TUSB_REQ_TYPE_CLASS &&
+        request->bmRequestType_bit.direction == TUSB_DIR_IN &&
+        request->bRequest == HID_REQ_CONTROL_GET_REPORT &&
+        request->wValue == ((HID_REPORT_TYPE_FEATURE << 8) | ReportId::ReportIdPs3F2) &&
+        request->wLength == 0)
+    {
+        if (stage == CONTROL_STAGE_SETUP)
+        {
+            printf("rpcs3 probe itf=%u\r\n", request->wIndex & 0xFF);
+            if (ProfileManager::instance().ps3_on_rpcs3())
+            {
+                ConfigManager::instance().rpcs3_detected();
+            }
+            return tud_control_status(rhport, request);
+        }
+        return true;
+    }
     if (request->bmRequestType_bit.recipient == TUSB_REQ_RCPT_INTERFACE)
     {
         auto wIndex = request->wIndex & 0xFF;

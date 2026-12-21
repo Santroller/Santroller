@@ -5,7 +5,8 @@
 #include "protocols/proto_output.hpp"
 
 // DualShock 4 / DualSense touch points as Linux hid-playstation reads them: contact byte (bit 7 set while
-// lifted, the rest a touch id), then 12 bit X and 12 bit Y.
+// lifted, the rest a touch id), then 12 bit X and 12 bit Y counting down from the top. Touch axes grow
+// upwards like the sticks, so Y flips on the way in and out.
 
 namespace
 {
@@ -50,17 +51,23 @@ TEST(Touchpad, NothingMappedIsLifted)
 TEST(Touchpad, EncodesTheCornersOfTheTouchpad)
 {
     TouchState touch;
+    // top left
     touch.down[TouchFinger1] = true;
     touch.x[TouchFinger1] = 0;
-    touch.y[TouchFinger1] = 0;
+    touch.y[TouchFinger1] = UINT16_MAX;
+    // bottom right
     touch.down[TouchFinger2] = true;
     touch.x[TouchFinger2] = UINT16_MAX;
-    touch.y[TouchFinger2] = UINT16_MAX;
+    touch.y[TouchFinger2] = 0;
     uint8_t points[8];
     PSTouchEncoder enc;
     enc.encode(touch, points, PS5_TOUCHPAD_WIDTH, PS5_TOUCHPAD_HEIGHT);
     EXPECT_FALSE(points[0] & PS_TOUCH_LIFTED);
     EXPECT_FALSE(points[4] & PS_TOUCH_LIFTED);
+    // 0, 0
+    EXPECT_EQ(points[1], 0);
+    EXPECT_EQ(points[2], 0);
+    EXPECT_EQ(points[3], 0);
     // 1919, 1079
     EXPECT_EQ(points[5], 0x7F);
     EXPECT_EQ(points[6], 0x77);
@@ -81,6 +88,14 @@ TEST(Touchpad, RoundTripsThroughAHost)
     // within one touchpad pixel
     EXPECT_NEAR(host_axis(points, PS4_TOUCHPAD_WIDTH, PS4_TOUCHPAD_HEIGHT, Gamepad_Touch2X), 0x4000, 65535 / 1919 + 1);
     EXPECT_NEAR(host_axis(points, PS4_TOUCHPAD_WIDTH, PS4_TOUCHPAD_HEIGHT, Gamepad_Touch2Y), 0xC000, 65535 / 941 + 1);
+}
+
+TEST(Touchpad, HostTopIsTheTopOfTheAxis)
+{
+    // finger 1 at the top left: X 0, Y 0
+    uint8_t points[8] = {0x01, 0x00, 0x00, 0x00, PS_TOUCH_LIFTED, 0, 0, 0};
+    EXPECT_EQ(host_axis(points, PS5_TOUCHPAD_WIDTH, PS5_TOUCHPAD_HEIGHT, Gamepad_Touch1X), 0);
+    EXPECT_EQ(host_axis(points, PS5_TOUCHPAD_WIDTH, PS5_TOUCHPAD_HEIGHT, Gamepad_Touch1Y), 0xFFFF);
 }
 
 TEST(Touchpad, EachTouchGetsANewId)

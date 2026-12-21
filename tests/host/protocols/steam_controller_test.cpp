@@ -343,10 +343,11 @@ TEST(SteamController, PadsAreTouchPoints)
     s.pad_y = -32768; // bottom
     EXPECT_FALSE(pressed(s, Gamepad_Touch1));
     EXPECT_TRUE(pressed(s, Gamepad_Touch2));
+    // Y grows upwards, like the sticks
     EXPECT_EQ(axis(s, Gamepad_Touch1X), 0);
-    EXPECT_EQ(axis(s, Gamepad_Touch1Y), 0);
+    EXPECT_EQ(axis(s, Gamepad_Touch1Y), 0xFFFF);
     EXPECT_EQ(axis(s, Gamepad_Touch2X), 0xFFFF);
-    EXPECT_EQ(axis(s, Gamepad_Touch2Y), 0xFFFF);
+    EXPECT_EQ(axis(s, Gamepad_Touch2Y), 0);
     // the right pad is still the right stick
     EXPECT_EQ(axis(s, Gamepad_RightStickX), 0xFFFF);
 }
@@ -394,7 +395,7 @@ TEST(SteamController, ParsesDeckReport)
     EXPECT_TRUE(pressed(s, Gamepad_Touch1));
     EXPECT_FALSE(pressed(s, Gamepad_Touch2));
     EXPECT_EQ(axis(s, Gamepad_Touch1X), 0);
-    EXPECT_EQ(axis(s, Gamepad_Touch1Y), 0);
+    EXPECT_EQ(axis(s, Gamepad_Touch1Y), 0xFFFF);
     EXPECT_EQ(s.pad_x, 0); // only read while touched
     EXPECT_EQ(axis(s, Gamepad_LeftTrigger), 0xFFFF);
     EXPECT_EQ(axis(s, Gamepad_RightTrigger), 0x8080);

@@ -194,10 +194,11 @@ TEST(SteamTriton, ParsesTrackpads)
         ASSERT_TRUE(steam_triton_parse_report(r.data(), r.size(), s)) << id;
         EXPECT_TRUE(pressed(s, Gamepad_Touch1)) << id;
         EXPECT_TRUE(pressed(s, Gamepad_Touch2)) << id;
+        // Y grows upwards, like the sticks
         EXPECT_EQ(axis(s, Gamepad_Touch1X), 0) << id;
-        EXPECT_EQ(axis(s, Gamepad_Touch1Y), 0) << id;
+        EXPECT_EQ(axis(s, Gamepad_Touch1Y), 0xFFFF) << id;
         EXPECT_EQ(axis(s, Gamepad_Touch2X), 0xFFFF) << id;
-        EXPECT_EQ(axis(s, Gamepad_Touch2Y), 0xFFFF) << id;
+        EXPECT_EQ(axis(s, Gamepad_Touch2Y), 0) << id;
         // the sticks aren't the pads
         EXPECT_EQ(axis(s, Gamepad_RightStickX), 0x8000) << id;
     }

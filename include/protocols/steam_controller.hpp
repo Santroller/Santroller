@@ -240,13 +240,13 @@ __attribute__((noipa)) inline uint16_t steam_tick_analog(const SteamControllerSt
         case Gamepad_RightStickY:
             return (uint16_t)(s.deck ? s.right_stick_y : s.pad_y) ^ 0x8000;
         case Gamepad_Touch1X:
-            return touch_from_centered(s.left_pad_x, false);
+            return touch_from_centered(s.left_pad_x);
         case Gamepad_Touch1Y:
-            return touch_from_centered(s.left_pad_y, true);
+            return touch_from_centered(s.left_pad_y);
         case Gamepad_Touch2X:
-            return touch_from_centered(s.pad_x, false);
+            return touch_from_centered(s.pad_x);
         case Gamepad_Touch2Y:
-            return touch_from_centered(s.pad_y, true);
+            return touch_from_centered(s.pad_y);
         case Gamepad_LeftTrigger:
             return (uint16_t)s.trigger_l * 0x101;
         case Gamepad_RightTrigger:

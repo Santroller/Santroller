@@ -259,13 +259,13 @@ __attribute__((noipa)) inline uint16_t steam_triton_tick_analog(const SteamTrito
         case Gamepad_RightStickY:
             return (uint16_t)s.right_y ^ 0x8000;
         case Gamepad_Touch1X:
-            return touch_from_centered(s.left_pad_x, false);
+            return touch_from_centered(s.left_pad_x);
         case Gamepad_Touch1Y:
-            return touch_from_centered(s.left_pad_y, true);
+            return touch_from_centered(s.left_pad_y);
         case Gamepad_Touch2X:
-            return touch_from_centered(s.right_pad_x, false);
+            return touch_from_centered(s.right_pad_x);
         case Gamepad_Touch2Y:
-            return touch_from_centered(s.right_pad_y, true);
+            return touch_from_centered(s.right_pad_y);
         case Gamepad_LeftTrigger:
             return steam_triton_trigger(s.trigger_l);
         case Gamepad_RightTrigger:

@@ -3,8 +3,9 @@
 #include "input.pb.h"
 
 // Touchpads travel through mappings like any other axis: Gamepad_Touch1X / Y place finger 1 using the
-// full axis range, 0 at the left / top, and Gamepad_Touch1 says whether it is on the pad. Outputs with a
-// touchpad collect them into a TouchState and send it in their own format afterwards.
+// full axis range, and Gamepad_Touch1 says whether it is on the pad. Like the sticks, X grows to the right
+// and Y grows upwards. Outputs with a touchpad collect them into a TouchState and send it in their own
+// format afterwards.
 enum TouchFinger : uint8_t
 {
     TouchFinger1,
@@ -42,14 +43,13 @@ inline TouchFinger touch_button_finger(GamepadButtonType button)
 }
 
 // For hosts with a signed position centred on the pad and Y pointing up, as Steam controllers send it
-inline uint16_t touch_from_centered(int16_t value, bool up)
+inline uint16_t touch_from_centered(int16_t value)
 {
-    uint16_t v = (uint16_t)value ^ 0x8000;
-    return up ? UINT16_MAX - v : v;
+    return (uint16_t)value ^ 0x8000;
 }
 
 // DualShock 4 and DualSense touch points: a 7 bit touch id with bit 7 set while the finger is lifted,
-// then 12 bit X and 12 bit Y. Every touch gets a new id.
+// then 12 bit X and 12 bit Y, with Y counting down from the top. Every touch gets a new id.
 #define PS_TOUCH_POINT_LEN 4
 #define PS_TOUCH_LIFTED 0x80
 #define PS4_TOUCHPAD_WIDTH 1920
@@ -77,7 +77,7 @@ __attribute__((noipa)) inline bool ps_touch_host(const uint8_t *points, uint16_t
     {
         const uint8_t *p = points + touch_axis_finger(type.mapping.gamepadAxis) * PS_TOUCH_POINT_LEN;
         if (touch_axis_is_y(type.mapping.gamepadAxis))
-            value = ps_touch_to_axis((p[2] >> 4) | (p[3] << 4), height);
+            value = UINT16_MAX - ps_touch_to_axis((p[2] >> 4) | (p[3] << 4), height);
         else
             value = ps_touch_to_axis(p[1] | ((p[2] & 0x0F) << 8), width);
         return true;
@@ -101,7 +101,7 @@ struct PSTouchEncoder
                 id[i] = next_id++ & 0x7F;
             was_down[i] = touch.down[i];
             uint16_t x = (uint32_t)touch.x[i] * (width - 1) / UINT16_MAX;
-            uint16_t y = (uint32_t)touch.y[i] * (height - 1) / UINT16_MAX;
+            uint16_t y = (uint32_t)(UINT16_MAX - touch.y[i]) * (height - 1) / UINT16_MAX;
             uint8_t *p = points + i * PS_TOUCH_POINT_LEN;
             p[0] = id[i] | (touch.down[i] ? 0 : PS_TOUCH_LIFTED);
             p[1] = x & 0xFF;

@@ -102,7 +102,7 @@ void XboxHidHost::update(bool full_poll, bool send_events)
     }
 
     uint32_t now = millis();
-    if (m_out_pending || (m_ep_out && usbh_edpt_busy(m_dev_addr, m_ep_out)) || !m_rumble.should_send(now))
+    if (m_desc.nano || m_out_pending || (m_ep_out && usbh_edpt_busy(m_dev_addr, m_ep_out)) || !m_rumble.should_send(now))
         return;
     if (!send_rumble())
     {

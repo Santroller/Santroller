@@ -23,7 +23,7 @@ public:
     uint16_t tick_analog(proto_Output &type) override;
 
     void set_rumble(uint8_t left, uint8_t right) override { m_rumble.set(left, right); }
-    bool has_rumble() const override { return true; }
+    bool has_rumble() const override { return !m_desc.nano; }
 
 private:
     XboxHidState m_state = {};
@@ -55,7 +55,7 @@ public:
     uint16_t tick_analog(proto_Output &type) override;
 
     void set_rumble(uint8_t left, uint8_t right) override { m_rumble.set(left, right); }
-    bool has_rumble() const override { return true; }
+    bool has_rumble() const override { return !m_desc.nano; }
 
 private:
     XboxHidState m_state = {};

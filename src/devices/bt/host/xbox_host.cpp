@@ -27,7 +27,7 @@ void BtXboxHost::update(bool full_poll, bool send_events)
 {
     BluetoothHostInterface::update(full_poll, send_events);
     uint32_t now = millis();
-    if (!m_cid || !m_rumble.should_send(now))
+    if (!m_cid || m_desc.nano || !m_rumble.should_send(now))
         return;
     xbox_hid_build_rumble(m_rumble.left, m_rumble.right, m_out_buf);
     uint8_t status;
@@ -63,7 +63,7 @@ void BleXboxHost::update(bool full_poll, bool send_events)
 {
     BluetoothHostInterface::update(full_poll, send_events);
     uint32_t now = millis();
-    if (!m_cid || !m_rumble.should_send(now))
+    if (!m_cid || m_desc.nano || !m_rumble.should_send(now))
         return;
     xbox_hid_build_rumble(m_rumble.left, m_rumble.right, m_out_buf);
     uint8_t status;

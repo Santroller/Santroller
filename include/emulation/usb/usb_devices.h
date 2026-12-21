@@ -107,6 +107,9 @@
 #define XBOX_SERIES_BT_PID 0x0B13
 #define XBOX_ONE_S_BLE_PID 0x0B20
 #define XBOX_ELITE_2_BLE_PID 0x0B22
+// Xbox Nano controller: HID over USB as well as BLE, never GIP
+#define XBOX_NANO_PID 0x0B4E
+#define XBOX_NANO_BLE_PID 0x0B4F
 #define NINDENDO_VID 0x057E
 #define PRO_CONTROLLER_PID 0x2009
 #define GUITAR_PRAISE_VID 0x0314

@@ -19,6 +19,8 @@
 //   [16]     AC Back (View on One S / Elite 2 BLE firmware) or Share (Record) on controllers that have one
 // The original One S firmware (16 byte report) has the buttons packed in order and sends Guide
 // in report 0x02. Newer firmware uses the Android gamepad layout (gaps where C / Z / L2 / R2 would be).
+// The Xbox Nano controller also sends 16 bytes, but in the newer layout, with Guide inline and no byte 16.
+// It has no rumble. It is HID on USB as well, with its own PID for each transport.
 // Layouts match SDL's HIDAPI Xbox One Bluetooth driver and Linux hid-microsoft.
 // ---------------------------------------------------------------------------
 
@@ -41,10 +43,17 @@ static inline bool is_xbox_hid_controller(uint16_t vid, uint16_t pid)
     case XBOX_SERIES_BT_PID:
     case XBOX_ONE_S_BLE_PID:
     case XBOX_ELITE_2_BLE_PID:
+    case XBOX_NANO_PID:
+    case XBOX_NANO_BLE_PID:
         return true;
     default:
         return false;
     }
+}
+
+static inline bool is_xbox_hid_nano(uint16_t pid)
+{
+    return pid == XBOX_NANO_PID || pid == XBOX_NANO_BLE_PID;
 }
 
 struct XboxHidState
@@ -80,6 +89,7 @@ struct XboxHidDescriptor
     bool has_share = false;
     bool share_in_descriptor = false;
     bool has_paddles = false;
+    bool nano = false;
     USB_Host_Data_t data = {};
 
     XboxHidDescriptor() = default;
@@ -109,6 +119,7 @@ struct XboxHidDescriptor
         // Without a descriptor, only the Series controller is known to have a Share button
         has_share = share_in_descriptor || pid == XBOX_SERIES_BT_PID;
         has_paddles = xbox_elite_has_paddles(XBOX_VID, pid);
+        nano = is_xbox_hid_nano(pid);
         printf("Xbox HID controller: pid=0x%04x descriptor=%d share=%d\r\n", pid, info != nullptr, has_share);
         // Parser report items come from a small shared pool, so only hang on to them if they're needed
         if (info && !share_in_descriptor)
@@ -119,7 +130,7 @@ struct XboxHidDescriptor
     }
 };
 
-static inline void xbox_hid_parse_fixed(const uint8_t *buf, uint16_t len, bool has_share, XboxHidState &out)
+static inline void xbox_hid_parse_fixed(const uint8_t *buf, uint16_t len, bool has_share, bool nano, XboxHidState &out)
 {
     if (len < 2)
         return;
@@ -145,7 +156,7 @@ static inline void xbox_hid_parse_fixed(const uint8_t *buf, uint16_t len, bool h
     out.down = hat == 4 || hat == 5 || hat == 6;
     out.left = hat == 6 || hat == 7 || hat == 8;
 
-    if (len == 16)
+    if (len == 16 && !nano)
     {
         // Original One S firmware
         out.a = buf[14] & 0x01;
@@ -175,6 +186,10 @@ static inline void xbox_hid_parse_fixed(const uint8_t *buf, uint16_t len, bool h
     }
     out.ls = buf[15] & 0x20;
     out.rs = buf[15] & 0x40;
+    if (len < 17)
+    {
+        return;
+    }
     bool extra = buf[16] & 0x01;
     if (has_share)
     {
@@ -189,7 +204,7 @@ static inline void xbox_hid_parse_fixed(const uint8_t *buf, uint16_t len, bool h
 
 static inline void xbox_hid_parse_report(const uint8_t *buf, uint16_t len, XboxHidDescriptor &desc, XboxHidState &out)
 {
-    xbox_hid_parse_fixed(buf, len, desc.has_share, out);
+    xbox_hid_parse_fixed(buf, len, desc.has_share, desc.nano, out);
     if (desc.has_paddles && len && buf[0] == XBOX_HID_INPUT_REPORT_ID)
     {
         out.paddles = xbox_elite_hid_paddles(buf, len);

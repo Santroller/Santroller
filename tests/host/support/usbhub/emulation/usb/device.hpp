@@ -3,8 +3,12 @@
 // and calls tinyusb the way the real devices do, so its calls go through usb_port.cpp's wrappers.
 #include <stddef.h>
 #include <stdint.h>
+#include <memory>
+#include <vector>
 #include "tusb.h"
 #include "device/usbd_pvt.h"
+
+class Profile;
 
 class UsbDevice
 {
@@ -17,6 +21,8 @@ public:
         uint8_t strid;
     };
     uint8_t interface_id = 0;
+    // a hub port's product string is its first profile's name
+    std::vector<std::shared_ptr<Profile>> profiles;
     virtual uint8_t interface_count() const { return 1; }
     virtual size_t config_descriptor(uint8_t *desc, size_t remaining) = 0;
     virtual size_t device_name(uint8_t idx, char *desc) = 0;

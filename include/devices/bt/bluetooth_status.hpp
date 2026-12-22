@@ -14,3 +14,5 @@ bool bt_peripheral_connected();
 void bt_peripheral_disconnect();
 // Whether the bluetooth gamepad is advertising, waiting for a host to connect
 bool bt_gamepad_advertising();
+// Forgets the host the bluetooth classic gamepad last connected to, dropping it if connected
+void bt_classic_forget_host();

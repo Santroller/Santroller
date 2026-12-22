@@ -423,10 +423,13 @@ TEST_F(DeviceTriggerTest, BluetoothModeAlwaysMatches)
 {
     BluetoothModeActivationTrigger standard(BTStandard, profile, 1, 0);
     BluetoothModeActivationTrigger wiimote(BTWiimote, profile, 2, 0);
+    BluetoothModeActivationTrigger classic(BTClassic, profile, 3, 0);
     EXPECT_TRUE(standard.validate(false, false, false));
     EXPECT_TRUE(wiimote.validate(true, false, false));
+    EXPECT_TRUE(classic.validate(true, false, false));
     EXPECT_EQ(standard.assignedDevices(), AssignBluetoothGamepad);
     EXPECT_EQ(wiimote.assignedDevices(), AssignBluetoothWiimote);
+    EXPECT_EQ(classic.assignedDevices(), AssignBluetoothClassic);
     standard.validate(false, false, true);
     standard.validate(false, false, true);
     EXPECT_EQ(HIDConfigDevice::sent_events.size(), 1u);

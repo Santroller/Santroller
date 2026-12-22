@@ -145,9 +145,17 @@ void BleSantrollerHost::update(bool full_poll, bool send_events)
     uint8_t status;
     {
         BtStackLock lock;
-        status = hids_host_send_write_report(m_cid, ReportIdGamepad, HID_REPORT_TYPE_OUTPUT, m_out_buf + 1, len - 1);
-        if (status == ERROR_CODE_SUCCESS)
-            m_write_pending = true;
+        if (!is_ble())
+        {
+            // classic sends it straight away, so the buffer is free again
+            status = hid_host_send_report(m_cid, ReportIdGamepad, m_out_buf + 1, len - 1);
+        }
+        else
+        {
+            status = hids_host_send_write_report(m_cid, ReportIdGamepad, HID_REPORT_TYPE_OUTPUT, m_out_buf + 1, len - 1);
+            if (status == ERROR_CODE_SUCCESS)
+                m_write_pending = true;
+        }
     }
     if (status == ERROR_CODE_SUCCESS)
         m_output.commit(m_out_buf[1]);
@@ -168,7 +176,12 @@ void BleSantrollerHost::query_capabilities()
         BtStackLock lock;
         // A read is answered directly. Some hosts' stacks can't read input reports, so every
         // other attempt writes the query instead, which the device answers with a notification.
-        if (m_query_attempts % 2 == 0)
+        // Over classic it's always read.
+        if (!is_ble())
+        {
+            status = hid_host_send_get_report(m_cid, HID_REPORT_TYPE_INPUT, ReportIdSantrollerCapabilities);
+        }
+        else if (m_query_attempts % 2 == 0)
         {
             status = hids_host_send_get_report(m_cid, ReportIdSantrollerCapabilities, HID_REPORT_TYPE_INPUT);
         }

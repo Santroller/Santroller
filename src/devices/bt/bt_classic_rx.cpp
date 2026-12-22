@@ -407,8 +407,8 @@ static void btc_sync_reconnect(void)
         s_classic_reconnect_timer_active = false;
     }
     DeviceFactory::foreach_bluetooth_pairing_state([&](int32_t id, const DeviceFactory::BluetoothPairingStateData &state) {
-        // Skip Wii remote emulation ID (when Pico acts as a Wiimote to a console)
-        if (static_cast<uint32_t>(id) == 0xFFFFFFFEu) return;
+        // Skip the hosts we connect to as a peripheral (Wiimote emulation, the classic gamepad)
+        if (DeviceFactory::is_host_pairing_id(id)) return;
         if (state.ble || btstack_is_null_bd_addr(state.mac)) return;
         if (!state.has_link_key || btstack_is_null(state.link_key, 16)) return;
         link_key_t fetched_key;
@@ -552,19 +552,22 @@ static bool is_host_peer(const uint8_t *addr)
         return true;
     bool stored = false;
     DeviceFactory::foreach_bluetooth_pairing_state([&](int32_t id, const DeviceFactory::BluetoothPairingStateData &state) {
-        // the console the emulator bonded with is kept under its own ID
-        if (static_cast<uint32_t>(id) != 0xFFFFFFFEu && !state.ble && bd_addr_cmp(state.mac, addr) == 0)
+        // the console the emulator bonded with, and the classic gamepad's host, are kept under their own IDs
+        if (!DeviceFactory::is_host_pairing_id(id) && !state.ble && bd_addr_cmp(state.mac, addr) == 0)
             stored = true;
     });
     return stored;
 }
 
-// While emulating a Wiimote its HID device owns the HID PSMs, so a controller reconnecting by itself
-// (Joy-Con, Wii Remote) would open its channels into the emulator, which takes it for the console.
-// Hand those to the HID host instead.
+// Set while a local HID device (the Wiimote emulator, or the classic gamepad) owns the HID PSMs in place of
+// the HID host, see btstack_classic_set_accept_incoming
+static bool s_local_hid_device = false;
+
+// While a local HID device owns the HID PSMs, a controller reconnecting by itself (Joy-Con, Wii Remote)
+// would open its channels into that device, which takes it for its host. Hand those to the HID host instead.
 static btstack_packet_handler_t hid_incoming_handler(const bd_addr_t address, uint16_t psm, btstack_packet_handler_t handler)
 {
-    if ((psm == PSM_HID_CONTROL || psm == PSM_HID_INTERRUPT) && wiimote_emulator_active() && is_host_peer(address))
+    if ((psm == PSM_HID_CONTROL || psm == PSM_HID_INTERRUPT) && s_local_hid_device && is_host_peer(address))
     {
         return hid_host_get_routed_incoming_handler();
     }
@@ -598,13 +601,15 @@ static gap_security_level_t hid_incoming_security_level(const bd_addr_t address,
 // master on those links, and the remote only seems to open its HID channels once it is slave; staying
 // slave (the default below, for the DS3) leaves it re-paging until a role switch happens to go through.
 // BTstack sends the accept with the current policy straight after this filter runs, so set it per link.
+// A host connecting to the classic gamepad gets the same: as slave our reports wait for the host to poll
+// us, up to ~25ms on an idle link.
 static int classic_connection_filter(bd_addr_t addr, hci_link_type_t link_type)
 {
     bool acl = link_type == HCI_LINK_TYPE_ACL;
-    // Outside Wiimote emulation only controllers have anything to connect to here, but hosts bonded with
+    // Without a local HID device only controllers have anything to connect to here, but hosts bonded with
     // the emulator keep paging us (e.g. blueman's auto connect). Turn those away before the link comes up,
     // by the same peripheral class rule the HID host declines them with. Stored controllers always get in.
-    if (acl && !wiimote_emulator_active())
+    if (acl && !s_local_hid_device)
     {
         uint32_t cod = gap_classic_incoming_class_of_device();
         if (!is_peripheral_cod(cod) && DeviceFactory::find_bluetooth_pairing_id_by_mac(addr) < 0)
@@ -614,7 +619,8 @@ static int classic_connection_filter(bd_addr_t addr, hci_link_type_t link_type)
         }
     }
     bool wii = acl && is_wii_device(addr);
-    hci_set_master_slave_policy(wii ? HCI_ROLE_MASTER : HCI_ROLE_SLAVE);
+    bool gamepad_host = acl && s_local_hid_device && !wiimote_emulator_active() && !is_host_peer(addr);
+    hci_set_master_slave_policy(wii || gamepad_host ? HCI_ROLE_MASTER : HCI_ROLE_SLAVE);
     if (wii)
     {
         printf("classic accept wii %s as master\r\n", bd_addr_to_str(addr));
@@ -1674,8 +1680,9 @@ void btstack_classic_set_accept_incoming(bool accept)
 {
     BtStackLock lock;
     hid_host_set_accept_incoming(accept);
-    // only turned off for the Wiimote emulator
+    // only turned off for a local HID device (the Wiimote emulator or the classic gamepad), which has its own
     s_host_did_wanted = accept;
+    s_local_hid_device = !accept;
     apply_host_did_record();
 }
 bool btc_inquiry_active()

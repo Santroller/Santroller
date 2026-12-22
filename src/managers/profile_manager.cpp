@@ -299,6 +299,7 @@ bool ProfileManager::assign_profile_to_devices(
     const int assignment_types[] = {
         ProfileAssignMask_AssignStandbyLighting,
         ProfileAssignMask_AssignBluetoothGamepad,
+        ProfileAssignMask_AssignBluetoothClassic,
         ProfileAssignMask_AssignBluetoothWiimote,
         ProfileAssignMask_AssignPsx,
         ProfileAssignMask_AssignJoybus,
@@ -311,12 +312,15 @@ bool ProfileManager::assign_profile_to_devices(
         // USB is composite (multiple interfaces), so unlike the single-resource
         // assignments below it can be granted to more than one profile per boot.
         bool exclusive = assignment_type != ProfileAssignMask_AssignUsb;
-        if (!(assigned_devices & assignment_type) || (exclusive && config_mgr.has_seen_assignment(assignment_type)))
+        // The classic gamepad is the bluetooth gamepad over another transport, so only one of the two runs
+        int slot = assignment_type == ProfileAssignMask_AssignBluetoothClassic ? ProfileAssignMask_AssignBluetoothGamepad
+                                                                               : assignment_type;
+        if (!(assigned_devices & assignment_type) || (exclusive && config_mgr.has_seen_assignment(slot)))
         {
             continue;
         }
 
-        if ((assignment_type == ProfileAssignMask_AssignBluetoothGamepad ||
+        if ((slot == ProfileAssignMask_AssignBluetoothGamepad ||
              assignment_type == ProfileAssignMask_AssignBluetoothWiimote) &&
             !config_mgr.has_bluetooth())
         {
@@ -329,7 +333,7 @@ bool ProfileManager::assign_profile_to_devices(
             printf("assign p=%u t=%d\r\n", profile->profile_id, assignment_type);
             if (exclusive)
             {
-                config_mgr.mark_seen_assignment(assignment_type);
+                config_mgr.mark_seen_assignment(slot);
             }
             assigned = true;
         }
@@ -461,11 +465,12 @@ void ProfileManager::update_bt_config_instance(bool full_poll, bool send_events)
     m_bt_config_instance->process(full_poll, send_events);
 }
 
-std::shared_ptr<Instance> ProfileManager::reuse_bt_gamepad_instance(const std::shared_ptr<Profile> &profile)
+std::shared_ptr<Instance> ProfileManager::reuse_bt_gamepad_instance(const std::shared_ptr<Profile> &profile, bool classic)
 {
     // When it isn't reused it's destroyed on the way out, before the caller starts a new one
     auto previous = std::move(m_previous_bt_gamepad_instance);
-    if (!previous || previous->subtype != profile->subtype)
+    if (!previous || previous->subtype != profile->subtype ||
+        std::static_pointer_cast<BTGamepadDevice>(previous)->is_classic() != classic)
     {
         return nullptr;
     }

@@ -5,7 +5,7 @@
 #include "protocols/santroller_v2.hpp"
 
 // ---------------------------------------------------------------------------
-// Santroller 1 & 2 BLE Host
+// Santroller 1 & 2 BLE Host, also used for Santroller 2's classic gamepad (set_ble(false))
 // ---------------------------------------------------------------------------
 class BleSantrollerHost : public BluetoothHostInterface
 {
@@ -25,6 +25,10 @@ public:
     void update(bool full_poll, bool send_events) override;
     void update_pending() override { query_capabilities(); }
     void on_report_written() override { m_write_pending = false; }
+    // Classic only: the capabilities come back as a GET_REPORT response
+    void handle_feature_report(const uint8_t *data, uint16_t len) override { handle_report(data, len); }
+    // Asked again until it answers, it isn't ready without them
+    void handle_feature_report_failed() override {}
     void set_rumble(uint8_t left, uint8_t right) override
     {
         sync_output();

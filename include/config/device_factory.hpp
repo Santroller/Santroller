@@ -30,6 +30,11 @@ public:
     static void foreach_toggle_state(std::function<void(int32_t id, bool state)> callback);
 
     // Bluetooth pairing state management (e.g. last-connected host, to reconnect after reboot)
+    // The hosts we connect to as a peripheral are kept under these, and the rest are controllers we host. As an
+    // int32_t they're negative, so find_bluetooth_pairing_id_by_mac() < 0 holds for them too.
+    static constexpr uint32_t kWiimoteHostPairingId = 0xFFFFFFFEu;
+    static constexpr uint32_t kClassicGamepadHostPairingId = 0xFFFFFFFDu;
+    static bool is_host_pairing_id(int32_t id) { return static_cast<uint32_t>(id) >= kClassicGamepadHostPairingId; }
     struct BluetoothPairingStateData
     {
         uint8_t mac[6];

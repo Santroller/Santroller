@@ -406,8 +406,10 @@ bool BluetoothStack::vbus_present(bool &present, uint32_t now)
     {
         return false;
     }
-    // Each read is a transaction with the CYW43, so don't do it every loop
-    if (!m_vbus_read_ms || now - m_vbus_read_ms >= 10)
+    // Each read is a WLAN ioctl, ~1.3ms holding the CYW43 (and our main loop), which delays bluetooth
+    // packets both ways. Every 10ms that was 13% of the time and ~0.2ms of average latency on a bluetooth
+    // link; unplugging only needs noticing within UsbHostPresence::NO_VBUS_MS or so.
+    if (!m_vbus_read_ms || now - m_vbus_read_ms >= 100)
     {
         m_vbus_read_ms = now ? now : 1;
         m_vbus = cyw43_arch_gpio_get(CYW43_WL_GPIO_VBUS_PIN);
@@ -506,5 +508,5 @@ bool bluetooth_host_connected()
         return false;
     }
     BtStackLock lock;
-    return bt_peripheral_connected() || wiimote_emulator_connected();
+    return bt_peripheral_connected() || bt_gamepad_connected() || wiimote_emulator_connected();
 }

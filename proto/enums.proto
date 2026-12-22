@@ -396,11 +396,13 @@ enum ProfileAssignMask {
     AssignJoybus=32; /* Profile is assignable to GameCube / N64 emulation */
     AssignSnes=64; /* Profile is assignable to SNES / NES emulation */
     AssignStandbyLighting=128; /* Profile only runs its LEDs, while no other profile is active */
+    AssignBluetoothClassic=256; /* Profile is assignable to the bluetooth classic gamepad (shares the bluetooth gamepad slot) */
 }
 
 enum BluetoothMode {
     BTStandard=1;
     BTWiimote=2;
+    BTClassic=3; /* Bluetooth classic HID gamepad, for PCs and Santroller receivers. BLE only serves the config service, while no host is connected */
 }
 
 enum Xbox360RfModuleType {

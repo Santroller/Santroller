@@ -31,6 +31,9 @@ static_assert(ATT_CHARACTERISTIC_GAP_DEVICE_NAME_01_VALUE_HANDLE == BT_GAP_DEVIC
 #include "utils.h"
 #include "enums.pb.h"
 #include "devices/usb/host/gh_slider_helpers.h"
+#include "devices/bt/bt_classic_rx.hpp"
+#include "config/device_factory.hpp"
+#include "managers/inactivity_manager.hpp"
 #define SIZE_OF_BD_ADDRESS 18
 // static btstack_timer_source_t heartbeat;
 static btstack_packet_callback_registration_t hci_event_callback_registration;
@@ -103,9 +106,348 @@ static uint16_t att_read_callback(hci_con_handle_t con_handle, uint16_t att_hand
     return 0;
 }
 
+// The PnP ID version for a subtype: 0xSS00. Versions are BCD (0xJJMN), and every subtype is valid BCD as it is
+// (subtype_numbering.hpp), and matches Santroller 1's for the subtypes it had. Unknown isn't, so it sends 0.
+static constexpr uint16_t pnp_version_for(SubType subtype)
+{
+    return subtype_is_bcd(subtype) ? (uint16_t)(subtype << 8) : 0;
+}
+static_assert(pnp_version_for(GuitarHeroGuitar) == 0x0300, "PnP version encoding");
+static_assert(pnp_version_for(ProKeys) == 0x1000, "PnP version encoding");
+static_assert(pnp_version_for(KeyboardMania) == 0x3200, "PnP version encoding");
+static_assert(pnp_version_for(Unknown) == 0, "PnP version encoding");
+
+// ---------------------------------------------------------------------------
+// Bluetooth classic HID (BluetoothMode BTClassic). Same reports as BLE, sent over an L2CAP interrupt channel.
+// A report goes out as soon as the inputs change, latest wins: one still waiting for the radio is replaced
+// by a newer one instead of queueing behind it. We're master on the link (classic_connection_filter, or a role
+// switch once connected) with sniff off, so reports go out on the next slot instead of waiting to be polled.
+// ---------------------------------------------------------------------------
+// config.hpp pulls in TinyUSB's HID, whose names clash with BTstack's
+void update_aux_bluetooth_pairing(uint32_t id, const uint8_t mac[6], const char *name, bool ble, SubType subtype,
+                                  BtControllerType controller_type, uint16_t vid, uint16_t pid, const uint8_t *link_key);
+void remove_aux_bluetooth_pairing(int32_t id);
+
+static bool s_classic = false;
+// The HID connection, from the moment we page the host or it connects, until it closes
+static uint16_t s_classic_cid = 0;
+// The host's channels are open, so it can be sent reports
+static bool s_classic_open = false;
+// Kept until the ACL link is gone, to tell why it went
+static hci_con_handle_t s_classic_handle = HCI_CON_HANDLE_INVALID;
+// Sniff off (and role switch, once we're master) still needs writing for the link
+static bool s_classic_policy_pending = false;
+// A new host should be sent the inputs as they are, not just their next change
+static bool s_classic_fresh = false;
+static bool s_classic_has_host = false;
+static bd_addr_t s_classic_host;
+static uint32_t s_classic_page_ms = 0;
+// DATA | input header, report id, report
+static uint8_t s_classic_report[2 + CFG_TUD_XINPUT_TX_BUFSIZE];
+static uint8_t s_classic_report_len = 0;
+static bool s_classic_pending = false;
+static uint8_t s_classic_sdp_hid[400];
+static uint8_t s_classic_sdp_did[100];
+static uint32_t s_classic_hid_handle = 0;
+static uint32_t s_classic_did_handle = 0;
+static btstack_timer_source_t s_classic_page_timer;
+// Hosts identify us by the Device ID record's version (the subtype), as with the BLE PnP ID. Hosts that
+// couldn't tell otherwise get the class of device of a keyboard or a gamepad
+#define CLASSIC_COD_GAMEPAD 0x002508
+#define CLASSIC_COD_KEYBOARD 0x002540
+
+static void classic_send_now()
+{
+    hid_device_send_interrupt_message(s_classic_cid, s_classic_report, s_classic_report_len);
+}
+
+static uint8_t classic_queue(uint8_t report_id, const uint8_t *data, uint16_t len)
+{
+    if (!s_classic_open)
+    {
+        return ERROR_CODE_UNKNOWN_CONNECTION_IDENTIFIER;
+    }
+    // Only a gamepad report replaces one that's waiting: the keyboard's and mouse's have to go out in order
+    if (s_classic_pending && (report_id != ReportIdGamepad || s_classic_report[1] != report_id))
+    {
+        return BTSTACK_ACL_BUFFERS_FULL;
+    }
+    len = btstack_min(len, sizeof(s_classic_report) - 2);
+    s_classic_report[0] = (HID_MESSAGE_TYPE_DATA << 4) | HID_REPORT_TYPE_INPUT;
+    s_classic_report[1] = report_id;
+    memcpy(s_classic_report + 2, data, len);
+    s_classic_report_len = len + 2;
+    if (s_classic_pending)
+    {
+        return ERROR_CODE_SUCCESS;
+    }
+    // Straight out when the controller has room: waiting for a can send now event added ~0.1ms
+    if (hci_can_send_acl_packet_now(s_classic_handle))
+    {
+        classic_send_now();
+        return ERROR_CODE_SUCCESS;
+    }
+    s_classic_pending = true;
+    hid_device_request_can_send_now_event(s_classic_cid);
+    return ERROR_CODE_SUCCESS;
+}
+
+// Discoverable, and the BLE config service advertised, only while no host is connected
+static void classic_update_visibility()
+{
+    bool idle = s_classic && !s_classic_open;
+    gap_discoverable_control(idle);
+    gap_advertisements_enable(idle);
+}
+
+// Pages the host we last connected to. It holds the radio for up to the page timeout, so only when there's a
+// reason to think the host is there: the stack coming up, the link dropping, or someone using the controller.
+static void classic_connect_host()
+{
+    if (!s_classic || s_classic_cid || !s_classic_has_host || hci_get_state() != HCI_STATE_WORKING)
+    {
+        return;
+    }
+    s_classic_page_ms = millis();
+    printf("bt classic page %s\r\n", bd_addr_to_str(s_classic_host));
+    if (hid_device_connect(s_classic_host, &s_classic_cid) != ERROR_CODE_SUCCESS)
+    {
+        s_classic_cid = 0;
+    }
+}
+
+static void classic_page_timer_handler(btstack_timer_source_t *timer)
+{
+    UNUSED(timer);
+    classic_connect_host();
+}
+
+static void classic_write_link_policy()
+{
+    if (!s_classic_policy_pending || s_classic_handle == HCI_CON_HANDLE_INVALID || !hci_can_send_command_packet_now())
+    {
+        return;
+    }
+    s_classic_policy_pending = false;
+    hci_connection_t *conn = hci_connection_for_handle(s_classic_handle);
+    // No sniff, which hosts put HID links into when idle, delaying the next press. Role switch stays allowed
+    // until we're master.
+    hci_send_cmd(&hci_write_link_policy_settings, s_classic_handle,
+                 conn && conn->role == HCI_ROLE_MASTER ? 0 : LM_LINK_POLICY_ENABLE_ROLE_SWITCH);
+}
+
+static int classic_get_report(uint16_t cid, hid_report_type_t report_type, uint16_t report_id, int *out_report_size, uint8_t *out_report)
+{
+    UNUSED(cid);
+    *out_report_size = 0;
+    if (report_type == HID_REPORT_TYPE_INPUT && report_id == ReportIdSantrollerCapabilities && s_instance)
+    {
+        out_report[0] = s_instance->subtype;
+        out_report[1] = s_instance->capabilities;
+        *out_report_size = 2;
+    }
+    // with no report, the host is told the request isn't supported
+    return 1;
+}
+
+static bool handle_output_report(uint8_t report_id, const uint8_t *report_data, uint16_t report_len);
+
+static void classic_report_data(uint16_t cid, hid_report_type_t report_type, uint16_t report_id, int report_size, uint8_t *report)
+{
+    UNUSED(cid);
+    if (report_type == HID_REPORT_TYPE_OUTPUT && handle_output_report(report_id, report, report_size) && s_instance)
+    {
+        const uint8_t caps[2] = {s_instance->subtype, s_instance->capabilities};
+        classic_queue(ReportIdSantrollerCapabilities, caps, sizeof(caps));
+    }
+}
+
+// SET_REPORT on the control channel, the report id first
+static void classic_set_report(uint16_t cid, hid_report_type_t report_type, int report_size, uint8_t *report)
+{
+    if (report_size > 0)
+    {
+        classic_report_data(cid, report_type, report[0], report_size - 1, report + 1);
+    }
+}
+
+static void classic_packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size)
+{
+    UNUSED(channel);
+    UNUSED(size);
+    if (packet_type != HCI_EVENT_PACKET || hci_event_packet_get_type(packet) != HCI_EVENT_HID_META)
+    {
+        return;
+    }
+    switch (hci_event_hid_meta_get_subevent_code(packet))
+    {
+    case HID_SUBEVENT_CONNECTION_OPENED: {
+        uint8_t status = hid_subevent_connection_opened_get_status(packet);
+        if (status != ERROR_CODE_SUCCESS)
+        {
+            printf("bt classic conn fail st=%02x\r\n", status);
+            s_classic_cid = 0;
+            break;
+        }
+        bd_addr_t addr;
+        hid_subevent_connection_opened_get_bd_addr(packet, addr);
+        s_classic_cid = hid_subevent_connection_opened_get_hid_cid(packet);
+        s_classic_handle = hid_subevent_connection_opened_get_con_handle(packet);
+        s_classic_open = true;
+        s_classic_fresh = true;
+        s_classic_pending = false;
+        hci_connection_t *conn = hci_connection_for_handle(s_classic_handle);
+        bool slave = conn && conn->role == HCI_ROLE_SLAVE;
+        printf("bt classic conn %s %s\r\n", bd_addr_to_str(addr), slave ? "slave" : "master");
+        if (slave)
+        {
+            gap_request_role(addr, HCI_ROLE_MASTER);
+        }
+        s_classic_policy_pending = true;
+        classic_write_link_policy();
+        if (!s_classic_has_host || bd_addr_cmp(addr, s_classic_host) != 0)
+        {
+            memcpy(s_classic_host, addr, sizeof(bd_addr_t));
+            s_classic_has_host = true;
+            update_aux_bluetooth_pairing(DeviceFactory::kClassicGamepadHostPairingId, addr, "", false, SubType_Gamepad,
+                                         BtControllerType_BtControllerTypeGeneric, 0, 0, nullptr);
+        }
+        classic_update_visibility();
+        break;
+    }
+    case HID_SUBEVENT_CONNECTION_CLOSED:
+        printf("bt classic disc\r\n");
+        s_classic_cid = 0;
+        s_classic_open = false;
+        s_classic_pending = false;
+        classic_update_visibility();
+        break;
+    case HID_SUBEVENT_CAN_SEND_NOW:
+        if (s_classic_pending && s_classic_open)
+        {
+            s_classic_pending = false;
+            classic_send_now();
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+static void classic_start(BTGamepadDevice *device)
+{
+    s_classic = true;
+    // The HID PSMs are ours now, the HID host only gets the controllers it knows (hid_incoming_handler)
+    btstack_classic_set_accept_incoming(false);
+    const uint8_t *descriptor = device->subtype == SubType_KeyboardMouse ? desc_hid_report_keyboard
+                                : device->subtype == SubType_Dancepad    ? desc_hid_report_buttons
+                                                                         : desc_hid_report_hat;
+    uint16_t descriptor_len = device->subtype == SubType_KeyboardMouse ? desc_hid_report_keyboard_len
+                              : device->subtype == SubType_Dancepad    ? sizeof(desc_hid_report_buttons)
+                                                                       : sizeof(desc_hid_report_hat);
+    bool keyboard = device->subtype == SubType_KeyboardMouse;
+    hid_device_init(false, descriptor_len, descriptor);
+    // Santroller commands are shorter than the output report
+    hid_device_accept_truncated_hid_reports(true);
+    hid_device_register_packet_handler(classic_packet_handler);
+    hid_device_register_report_request_callback(classic_get_report);
+    hid_device_register_report_data_callback(classic_report_data);
+    hid_device_register_set_report_callback(classic_set_report);
+
+    // virtual cable, remote wake, reconnect initiate and normally connectable, like a Sixaxis or Xbox pad
+    hid_sdp_record_t record = {(uint16_t)(keyboard ? 0x40 : 0x08), 0, 1, 1, 1, true, false, 0xFFFF, 0xFFFF, 0x0C80,
+                               descriptor, descriptor_len, s_name};
+    s_classic_hid_handle = sdp_create_service_record_handle();
+    hid_create_sdp_record(s_classic_sdp_hid, s_classic_hid_handle, &record);
+    btstack_assert(de_get_len(s_classic_sdp_hid) <= sizeof(s_classic_sdp_hid));
+    sdp_register_service(s_classic_sdp_hid);
+    s_classic_did_handle = sdp_create_service_record_handle();
+    device_id_create_sdp_record(s_classic_sdp_did, s_classic_did_handle, DEVICE_ID_VENDOR_ID_SOURCE_USB,
+                                0x1209, 0x2883, pnp_version_for(device->subtype));
+    btstack_assert(de_get_len(s_classic_sdp_did) <= sizeof(s_classic_sdp_did));
+    sdp_register_service(s_classic_sdp_did);
+
+    gap_set_local_name(s_name);
+    gap_set_class_of_device(keyboard ? CLASSIC_COD_KEYBOARD : CLASSIC_COD_GAMEPAD);
+    // Pairs without asking to compare numbers, as there's nothing to show them on. Shared with the HID host,
+    // so it is put back when we're done
+    gap_ssp_set_io_capability(SSP_IO_CAPABILITY_NO_INPUT_NO_OUTPUT);
+    gap_set_bondable_mode(1);
+
+    DeviceFactory::BluetoothPairingStateData host;
+    s_classic_has_host = DeviceFactory::get_bluetooth_pairing_state(DeviceFactory::kClassicGamepadHostPairingId, host) &&
+                         !host.ble;
+    if (s_classic_has_host)
+    {
+        memcpy(s_classic_host, host.mac, sizeof(bd_addr_t));
+    }
+    btstack_run_loop_set_timer_handler(&s_classic_page_timer, classic_page_timer_handler);
+    classic_update_visibility();
+    // otherwise done once the stack is up
+    classic_connect_host();
+}
+
+static void classic_stop()
+{
+    if (!s_classic)
+    {
+        return;
+    }
+    s_classic = false;
+    btstack_run_loop_remove_timer(&s_classic_page_timer);
+    if (s_classic_cid)
+    {
+        hid_device_disconnect(s_classic_cid);
+    }
+    // Closing the HID channels leaves the ACL link up, and the host keeps it
+    if (s_classic_handle != HCI_CON_HANDLE_INVALID)
+    {
+        gap_disconnect(s_classic_handle);
+    }
+    s_classic_cid = 0;
+    s_classic_open = false;
+    s_classic_pending = false;
+    s_classic_handle = HCI_CON_HANDLE_INVALID;
+    s_classic_policy_pending = false;
+    gap_discoverable_control(0);
+    gap_ssp_set_io_capability(SSP_IO_CAPABILITY_DISPLAY_YES_NO);
+    gap_set_local_name("BTstack 00:00:00:00:00:00");
+    gap_set_class_of_device(0x007a020c);
+    hid_device_register_report_request_callback(nullptr);
+    hid_device_register_report_data_callback(nullptr);
+    hid_device_register_set_report_callback(nullptr);
+    hid_device_register_packet_handler(nullptr);
+    sdp_unregister_service(s_classic_hid_handle);
+    sdp_unregister_service(s_classic_did_handle);
+    s_classic_hid_handle = 0;
+    s_classic_did_handle = 0;
+    hid_device_deinit();
+    btstack_classic_set_accept_incoming(true);
+}
+
+void bt_classic_forget_host()
+{
+    DeviceFactory::BluetoothPairingStateData host;
+    if (!DeviceFactory::get_bluetooth_pairing_state(DeviceFactory::kClassicGamepadHostPairingId, host))
+    {
+        return;
+    }
+    if (BluetoothStack::instance().initialized())
+    {
+        BtStackLock lock;
+        if (s_classic_handle != HCI_CON_HANDLE_INVALID)
+        {
+            gap_disconnect(s_classic_handle);
+        }
+        gap_drop_link_key_for_bd_addr(host.mac);
+    }
+    s_classic_has_host = false;
+    remove_aux_bluetooth_pairing(DeviceFactory::kClassicGamepadHostPairingId);
+}
+
 bool check_bluetooth_ready()
 {
-    return con_handle != HCI_CON_HANDLE_INVALID;
+    return con_handle != HCI_CON_HANDLE_INVALID || s_classic_open;
 }
 int get_bt_address(uint8_t *addr)
 {
@@ -115,10 +457,20 @@ int get_bt_address(uint8_t *addr)
     memcpy(addr, bd_addr_to_str(local_addr), SIZE_OF_BD_ADDRESS);
     return SIZE_OF_BD_ADDRESS;
 }
+// One of the keyboard / mouse / media key reports, over whichever transport is in use
+static uint8_t send_input(uint8_t report_id, const uint8_t *data, uint16_t len)
+{
+    return s_classic ? classic_queue(report_id, data, len) : hids_device_send_input_report_for_id(con_handle, report_id, data, len);
+}
+
 // Returns the HCI status, so a report that couldn't go out (e.g. no ACL buffers free) can be retried
 static uint8_t send_report(uint8_t size, uint8_t *report)
 {
     BtStackLock lock;
+    if (s_classic)
+    {
+        return size ? classic_queue(report[0], report + 1, size - 1) : ERROR_CODE_SUCCESS;
+    }
     if (con_handle == HCI_CON_HANDLE_INVALID)
     {
         return ERROR_CODE_UNKNOWN_CONNECTION_IDENTIFIER;
@@ -155,16 +507,6 @@ static void get_report_callback(hci_con_handle_t con_hdl, hid_report_type_t repo
         }
     }
 }
-// The PnP ID version for a subtype: 0xSS00. Versions are BCD (0xJJMN), and every subtype is valid BCD as it is
-// (subtype_numbering.hpp), and matches Santroller 1's for the subtypes it had. Unknown isn't, so it sends 0.
-static constexpr uint16_t pnp_version_for(SubType subtype)
-{
-    return subtype_is_bcd(subtype) ? (uint16_t)(subtype << 8) : 0;
-}
-static_assert(pnp_version_for(GuitarHeroGuitar) == 0x0300, "PnP version encoding");
-static_assert(pnp_version_for(ProKeys) == 0x1000, "PnP version encoding");
-static_assert(pnp_version_for(KeyboardMania) == 0x3200, "PnP version encoding");
-static_assert(pnp_version_for(Unknown) == 0, "PnP version encoding");
 
 void set_battery_state(uint8_t state)
 {
@@ -172,7 +514,7 @@ void set_battery_state(uint8_t state)
     battery = state;
     battery_service_server_set_battery_value(state);
 }
-BTGamepadDevice::BTGamepadDevice(bool config_only) : m_config_only(config_only)
+BTGamepadDevice::BTGamepadDevice(bool config_only, bool classic) : m_config_only(config_only), m_classic(classic && !config_only)
 {
 }
 BTGamepadDevice::~BTGamepadDevice()
@@ -198,6 +540,7 @@ void BTGamepadDevice::deinitialize()
     }
     con_handle = HCI_CON_HANDLE_INVALID;
     peripheral_handle = HCI_CON_HANDLE_INVALID;
+    classic_stop();
     s_instance = nullptr;
     hids_device_register_get_report_callback(nullptr);
     hids_device_register_packet_handler(nullptr);
@@ -258,6 +601,11 @@ void BTGamepadDevice::apply_name()
     // The GAP name is read from s_name, so only the advertisement needs redoing. A connected host keeps the name it
     // has until it reads it again.
     set_advertisement(s_appearance);
+    if (m_classic)
+    {
+        // btstack keeps the pointer, but only sends the name when it is set
+        gap_set_local_name(s_name);
+    }
     printf("bt adv as %s\r\n", s_name);
 }
 
@@ -275,7 +623,7 @@ void BTGamepadDevice::initialize()
         printf("bt pad off, bt disabled in cfg\r\n");
         return;
     }
-    printf("bt pad init%s\r\n", m_config_only ? " (config only)" : "");
+    printf("bt pad init%s\r\n", m_config_only ? " (config only)" : m_classic ? " (classic)" : "");
     if (!BluetoothStack::instance().begin())
     {
         printf("bt pad off, stack start fail\r\n");
@@ -296,7 +644,9 @@ void BTGamepadDevice::initialize()
     uint16_t config_start = ATT_SERVICE_ORG_BLUETOOTH_SERVICE_HUMAN_INTERFACE_DEVICE_02_START_HANDLE;
     uint16_t config_end = ATT_SERVICE_ORG_BLUETOOTH_SERVICE_HUMAN_INTERFACE_DEVICE_02_END_HANDLE;
     const uint8_t *db = profile_data;
-    if (m_config_only)
+    // In classic mode BLE is only there for the configurator
+    bool ble_config_only = m_config_only || m_classic;
+    if (ble_config_only)
     {
         db = bt_config_only_profile(&config_start, &config_end);
     }
@@ -308,7 +658,7 @@ void BTGamepadDevice::initialize()
     // Each database / report map, and each subtype (the PnP ID version), is advertised from its own address, as
     // hosts don't reliably notice any of them changing under the same one (bt_identity.h). Before the ATT server,
     // as it changes which hosts are bonded.
-    bt_identity_set(subtype, m_config_only);
+    bt_identity_set(subtype, ble_config_only);
     att_server_init(db, att_read_callback, NULL);
     att_server_register_packet_handler(packet_handler);
     bt_gatt_changes_init();
@@ -322,7 +672,7 @@ void BTGamepadDevice::initialize()
     // the version. Only the subtype, as hosts only read it when they pair, and each subtype has its own identity
     // (bt_identity.h)
     device_information_service_server_set_pnp_id(DEVICE_ID_VENDOR_ID_SOURCE_USB, 0x1209, 0x2883,
-                                                 m_config_only ? 0 : pnp_version_for(subtype));
+                                                 ble_config_only ? 0 : pnp_version_for(subtype));
     // btstack keeps the pointer, so this has to outlive init
     static char id[PICO_UNIQUE_BOARD_ID_SIZE_BYTES * 2 + 1];
     pico_get_unique_board_id_string(id, sizeof(id));
@@ -330,7 +680,7 @@ void BTGamepadDevice::initialize()
     memset(report_storage, 0, sizeof(report_storage));
     uint16_t num_reports = sizeof(report_storage) / sizeof(report_storage[0]);
     // the config only database has no gamepad HID service
-    switch (m_config_only ? SubType_Unknown : subtype)
+    switch (ble_config_only ? SubType_Unknown : subtype)
     {
     case SubType_Unknown:
         break;
@@ -344,7 +694,7 @@ void BTGamepadDevice::initialize()
         hids_device_init_with_storage(0, desc_hid_report_hat, sizeof(desc_hid_report_hat), num_reports, report_storage);
         break;
     }
-    if (!m_config_only)
+    if (!ble_config_only)
     {
         hids_device_register_get_report_callback(get_report_callback);
     }
@@ -353,14 +703,14 @@ void BTGamepadDevice::initialize()
     bt_config_service_init(config_start, config_end);
 
     // setup advertisements, every 30ms, or about once a second when only the configurator needs to find us
-    uint16_t adv_int_min = m_config_only ? 0x0664 : 0x0030;
+    uint16_t adv_int_min = ble_config_only ? 0x0664 : 0x0030;
     uint16_t adv_int_max = adv_int_min;
     uint8_t adv_type = 0;
     bd_addr_t null_addr;
     memset(null_addr, 0, 6);
     gap_advertisements_set_params(adv_int_min, adv_int_max, adv_type, 0, null_addr, 0x07, 0x00);
 
-    switch (m_config_only ? SubType_Unknown : subtype)
+    switch (ble_config_only ? SubType_Unknown : subtype)
     {
     case SubType_Unknown:
         // While only the configurator can connect, show up as a generic HID device rather than a gamepad
@@ -378,7 +728,11 @@ void BTGamepadDevice::initialize()
         bd_addr_t local_addr;
         uint8_t local_addr_type;
         gap_le_get_own_advertisements_address(&local_addr_type, local_addr);
-        printf("bt adv %s from %s, %s %d\r\n", s_name, bd_addr_to_str(local_addr), m_config_only ? "cfg only, st" : "st", subtype);
+        printf("bt adv %s from %s, %s %d\r\n", s_name, bd_addr_to_str(local_addr), ble_config_only ? "cfg only, st" : "st", subtype);
+    }
+    if (m_classic)
+    {
+        classic_start(this);
     }
 
     // register for HCI events
@@ -390,7 +744,7 @@ void BTGamepadDevice::initialize()
     sm_add_event_handler(&sm_event_callback_registration);
 
     // register for HIDS
-    if (!m_config_only)
+    if (!ble_config_only)
     {
         hids_device_register_packet_handler(packet_handler);
     }
@@ -464,7 +818,7 @@ void BTGamepadDevice::process_keyboard_mouse(bool full_poll, bool send_events)
     }
     m_reports.collect(profiles);
     BtStackLock lock;
-    if (con_handle == HCI_CON_HANDLE_INVALID)
+    if (!bt_gamepad_connected())
     {
         return;
     }
@@ -472,9 +826,8 @@ void BTGamepadDevice::process_keyboard_mouse(bool full_poll, bool send_events)
     KeyboardReport keyboard;
     if (m_reports.keyboard_pending(keyboard))
     {
-        uint8_t status = protocol_mode
-                             ? hids_device_send_input_report_for_id(con_handle, KEYBOARD_REPORT_ID, (const uint8_t *)&keyboard, sizeof(keyboard))
-                             : hids_device_send_boot_keyboard_input_report(con_handle, (const uint8_t *)&keyboard, KEYBOARD_BOOT_REPORT_SIZE);
+        uint8_t status = !protocol_mode ? hids_device_send_boot_keyboard_input_report(con_handle, (const uint8_t *)&keyboard, KEYBOARD_BOOT_REPORT_SIZE)
+                                        : send_input(KEYBOARD_REPORT_ID, (const uint8_t *)&keyboard, sizeof(keyboard));
         if (status == ERROR_CODE_SUCCESS)
         {
             m_reports.keyboard_sent(keyboard);
@@ -485,14 +838,14 @@ void BTGamepadDevice::process_keyboard_mouse(bool full_poll, bool send_events)
     ConsumerReport consumer;
     // one report per pass, but a media key report that can't go out doesn't hold the mouse back
     if (protocol_mode && m_reports.consumer_pending(consumer) &&
-        hids_device_send_input_report_for_id(con_handle, CONSUMER_REPORT_ID, (const uint8_t *)&consumer, sizeof(consumer)) == ERROR_CODE_SUCCESS)
+        send_input(CONSUMER_REPORT_ID, (const uint8_t *)&consumer, sizeof(consumer)) == ERROR_CODE_SUCCESS)
     {
         m_reports.consumer_sent(consumer);
         return;
     }
     MouseReport mouse;
     if (protocol_mode && m_reports.mouse_pending(mouse) &&
-        hids_device_send_input_report_for_id(con_handle, MOUSE_REPORT_ID, (const uint8_t *)&mouse, sizeof(mouse)) == ERROR_CODE_SUCCESS)
+        send_input(MOUSE_REPORT_ID, (const uint8_t *)&mouse, sizeof(mouse)) == ERROR_CODE_SUCCESS)
     {
         m_reports.mouse_sent(mouse);
     }
@@ -500,7 +853,7 @@ void BTGamepadDevice::process_keyboard_mouse(bool full_poll, bool send_events)
 
 bool bt_gamepad_connected()
 {
-    return con_handle != HCI_CON_HANDLE_INVALID;
+    return con_handle != HCI_CON_HANDLE_INVALID || s_classic_open;
 }
 
 bool bt_peripheral_connected()
@@ -519,9 +872,10 @@ void bt_peripheral_disconnect()
 
 bool bt_gamepad_advertising()
 {
-    // BTstack advertises while it has room for another peripheral connection, which is only ever one here
-    return s_instance && peripheral_handle == HCI_CON_HANDLE_INVALID && BluetoothStack::instance().is_powered() &&
-           hci_get_state() == HCI_STATE_WORKING;
+    // BTstack advertises while it has room for another peripheral connection, which is only ever one here.
+    // The classic gamepad is discoverable instead, until its host connects.
+    return s_instance && peripheral_handle == HCI_CON_HANDLE_INVALID && !s_classic_open &&
+           BluetoothStack::instance().is_powered() && hci_get_state() == HCI_STATE_WORKING;
 }
 
 void BTGamepadDevice::process(bool full_poll, bool send_events)
@@ -540,7 +894,23 @@ void BTGamepadDevice::process(bool full_poll, bool send_events)
     {
         return;
     }
-    if (con_handle == HCI_CON_HANDLE_INVALID)
+    if (m_classic)
+    {
+        BtStackLock lock;
+        // Someone picking up the controller is the time to look for its host, like a real one does
+        if (!s_classic_cid && s_classic_has_host && millis() - s_classic_page_ms > 5000 &&
+            InactivityManager::instance().idle_ms(millis()) < 100)
+        {
+            classic_connect_host();
+        }
+        if (s_classic_fresh)
+        {
+            s_classic_fresh = false;
+            memset(m_last_report, 0, sizeof(m_last_report));
+        }
+        classic_write_link_policy();
+    }
+    if (!bt_gamepad_connected())
     {
         // Nothing to send to, but the inputs still need reading so presses count as activity,
         // which is what turns bluetooth back on after it times out
@@ -559,13 +929,9 @@ void BTGamepadDevice::process(bool full_poll, bool send_events)
     }
     if (subtype == SubType_KeyboardMouse)
     {
-        if (con_handle != HCI_CON_HANDLE_INVALID)
-        {
-            process_keyboard_mouse(full_poll, send_events);
-        }
+        process_keyboard_mouse(full_poll, send_events);
         return;
     }
-    if (con_handle != HCI_CON_HANDLE_INVALID)
     {
         update_stagekit();
         PCGamepadDpad_Data_t *report = (PCGamepadDpad_Data_t *)m_epin_buffer;
@@ -610,6 +976,43 @@ void BTGamepadDevice::process(bool full_poll, bool send_events)
     }
 }
 
+// An output report from the host, BLE or classic, without its report id. Returns whether it asks for the
+// capabilities report.
+static bool handle_output_report(uint8_t report_id, const uint8_t *report_data, uint16_t report_len)
+{
+    if (!s_instance)
+    {
+        return false;
+    }
+    if (s_instance->subtype == SubType_KeyboardMouse)
+    {
+        // the lock lights, with or without the report id in front
+        if (report_len >= 2 && report_data[0] == KEYBOARD_REPORT_ID)
+            s_instance->set_keyboard_leds(report_data[1]);
+        else if (report_len >= 1)
+            s_instance->set_keyboard_leds(report_data[0]);
+        return false;
+    }
+    if (report_id == ReportIdGamepad && santroller_handle_output_command(*s_instance, report_data, report_len))
+    {
+        // rumble / player LED / RGB / stage kit command
+    }
+    else if (report_id == ReportIdGamepad)
+    {
+        if (report_len >= 5)
+        {
+            uint8_t left = report_data[4] ? report_data[4] : report_data[1];
+            uint8_t right = report_data[2];
+            s_instance->set_rumble(left, right);
+        }
+        else if (report_len >= 3)
+        {
+            s_instance->set_rumble(report_data[1], report_data[2]);
+        }
+    }
+    return report_id == ReportIdSantrollerCapabilities || (report_len > 0 && report_data[0] == ReportIdSantrollerCapabilities);
+}
+
 static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size)
 {
     UNUSED(channel);
@@ -617,6 +1020,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
 
     if (packet_type != HCI_EVENT_PACKET)
         return;
+    classic_write_link_policy();
     switch (hci_event_packet_get_type(packet))
     {
     case BTSTACK_EVENT_STATE:
@@ -625,8 +1029,29 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             bd_addr_t local_addr;
             gap_local_bd_addr(local_addr);
             printf("bt stack up, addr %s\r\n", bd_addr_to_str(local_addr));
+            classic_connect_host();
+        }
+        else
+        {
+            // Powering the radio off drops everything without telling the HID device
+            s_classic_cid = 0;
+            s_classic_open = false;
+            s_classic_pending = false;
+            s_classic_handle = HCI_CON_HANDLE_INVALID;
         }
         break;
+    case HCI_EVENT_ROLE_CHANGE: {
+        bd_addr_t addr;
+        hci_event_role_change_get_bd_addr(packet, addr);
+        if (s_classic_open && bd_addr_cmp(addr, s_classic_host) == 0)
+        {
+            printf("bt classic role st=%02x %s\r\n", hci_event_role_change_get_status(packet),
+                   hci_event_role_change_get_role(packet) == HCI_ROLE_MASTER ? "master" : "slave");
+            // now without role switch, if we're master
+            s_classic_policy_pending = true;
+        }
+        break;
+    }
     case HCI_EVENT_META_GAP:
         if (hci_event_gap_meta_get_subevent_code(packet) == GAP_SUBEVENT_LE_CONNECTION_COMPLETE &&
             gap_subevent_le_connection_complete_get_status(packet) == ERROR_CODE_SUCCESS &&
@@ -639,6 +1064,20 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
         hci_con_handle_t handle = hci_event_disconnection_complete_get_connection_handle(packet);
         // 0x05 auth failure, 0x08 supervision timeout, 0x13 remote closed, 0x16 we closed, 0x3d MIC failure (bad keys)
         printf("bt disc h=%04x reason=%02x\r\n", handle, hci_event_disconnection_complete_get_reason(packet));
+        if (handle == s_classic_handle)
+        {
+            s_classic_handle = HCI_CON_HANDLE_INVALID;
+            s_classic_policy_pending = false;
+            // Out of range or the host went to sleep: look for it again, as a real controller does. A host
+            // that disconnected us on purpose (0x13) is left alone.
+            if (s_classic && hci_event_disconnection_complete_get_reason(packet) == ERROR_CODE_CONNECTION_TIMEOUT)
+            {
+                btstack_run_loop_remove_timer(&s_classic_page_timer);
+                btstack_run_loop_set_timer(&s_classic_page_timer, 1000);
+                btstack_run_loop_add_timer(&s_classic_page_timer);
+            }
+            break;
+        }
         // Every connection's disconnects come through here, including classic ones (e.g. a host reconnecting to a
         // bonded Wii Remote at the public address), which mustn't drop the host we're sending reports to
         if (handle != peripheral_handle && handle != con_handle)
@@ -804,45 +1243,12 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             uint8_t report_len = hids_subevent_set_report_get_report_length(packet);
             const uint8_t *report_data = hids_subevent_set_report_get_report_data(packet);
 
-            if (report_type == HID_REPORT_TYPE_OUTPUT)
+            // We are inside the ATT write callback, and the outgoing buffer is held for the write response, so a
+            // capabilities notification sent now is dropped. Answer once btstack can send again.
+            if (report_type == HID_REPORT_TYPE_OUTPUT && handle_output_report(report_id, report_data, report_len) && s_instance)
             {
-                if (s_instance && s_instance->subtype == SubType_KeyboardMouse)
-                {
-                    // the lock lights, with or without the report id in front
-                    if (report_len >= 2 && report_data[0] == KEYBOARD_REPORT_ID)
-                        s_instance->set_keyboard_leds(report_data[1]);
-                    else if (report_len >= 1)
-                        s_instance->set_keyboard_leds(report_data[0]);
-                    break;
-                }
-                if (report_id == ReportIdGamepad && s_instance &&
-                    santroller_handle_output_command(*s_instance, report_data, report_len))
-                {
-                    // rumble / player LED / RGB / stage kit command
-                }
-                else if (report_id == ReportIdGamepad && s_instance)
-                {
-                    if (report_len >= 5)
-                    {
-                        uint8_t left = report_data[4] ? report_data[4] : report_data[1];
-                        uint8_t right = report_data[2];
-                        s_instance->set_rumble(left, right);
-                    }
-                    else if (report_len >= 3)
-                    {
-                        s_instance->set_rumble(report_data[1], report_data[2]);
-                    }
-                }
-                if (report_id == ReportIdSantrollerCapabilities || (report_len > 0 && report_data[0] == ReportIdSantrollerCapabilities))
-                {
-                    // We are inside the ATT write callback, and the outgoing buffer is held for the write
-                    // response, so a notification sent now is dropped. Answer once btstack can send again.
-                    if (s_instance)
-                    {
-                        s_capabilities_pending = true;
-                        hids_device_request_can_send_now_event(hids_subevent_set_report_get_con_handle(packet));
-                    }
-                }
+                s_capabilities_pending = true;
+                hids_device_request_can_send_now_event(hids_subevent_set_report_get_con_handle(packet));
             }
             break;
         }

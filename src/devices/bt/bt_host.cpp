@@ -221,6 +221,7 @@ void bt_host_power_off(uint32_t source_id)
 void bt_forget_hosts()
 {
     printf("bt forget hosts\r\n");
+    bt_classic_forget_host();
     // Bonds for controllers we paired with as a receiver are left for bt_forget_pairing
     auto is_host = [](const uint8_t *mac) { return DeviceFactory::find_bluetooth_pairing_id_by_mac(mac) < 0; };
     BtStackLock lock;

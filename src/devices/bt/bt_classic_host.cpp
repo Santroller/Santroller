@@ -2,6 +2,8 @@
 #include "hidparser.h"
 #include "btstack.h"
 #include "emulation/usb/usb_devices.h"
+#include "devices/bt/host/santroller_host.hpp"
+#include "subtype_numbering.hpp"
 
 #include <memory>
 
@@ -20,8 +22,19 @@ std::shared_ptr<BluetoothHostInterface> bt_classic_create_host(uint16_t vid, uin
 {
     std::shared_ptr<BluetoothHostInterface> host = nullptr;
 
+    // Santroller 2 in its classic gamepad mode. The Device ID version carries the subtype (pnp_version_for), the
+    // capabilities report confirms it
+    if (vid == SANTROLLER_VID && pid == SANTROLLER_PID)
+    {
+        if (info)
+            USB_FreeReportInfo(info);
+        SubType sub = known_subtype != SubType_Unknown ? known_subtype : subtype_from_stored(version >> 8);
+        auto santroller = std::make_shared<BleSantrollerHost>(device_id, true, version, sub);
+        santroller->set_ble(false);
+        host = santroller;
+    }
     // DS3 / DualShock 3 & Navigation Controller
-    if (vid == SONY_VID && (pid == SONY_DS3_PID || pid == SONY_PS3_NAV_PID))
+    else if (vid == SONY_VID && (pid == SONY_DS3_PID || pid == SONY_PS3_NAV_PID))
     {
         if (info)
             USB_FreeReportInfo(info);

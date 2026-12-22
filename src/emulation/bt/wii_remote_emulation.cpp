@@ -11,7 +11,7 @@
 // fixed id is fine for persisting the last-bonded console across reboots.
 namespace
 {
-constexpr uint32_t kWiiBluetoothPairingId = 0xFFFFFFFEu;
+constexpr uint32_t kWiiBluetoothPairingId = DeviceFactory::kWiimoteHostPairingId;
 
 void on_wiimote_connected(const uint8_t *mac)
 {

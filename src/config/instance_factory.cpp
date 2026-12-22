@@ -70,18 +70,19 @@ std::shared_ptr<Instance> InstanceFactory::create_instance(
 {
     std::shared_ptr<Instance> instance;
 
-    if (assignment_mask & ProfileAssignMask_AssignBluetoothGamepad)
+    if (assignment_mask & (ProfileAssignMask_AssignBluetoothGamepad | ProfileAssignMask_AssignBluetoothClassic))
     {
         if (!config_mgr.has_bluetooth())
         {
             return nullptr;
         }
+        bool classic = assignment_mask & ProfileAssignMask_AssignBluetoothClassic;
         profile_mgr.stop_bt_config_instance();
         profile_mgr.release_previous_wiimote_instance();
-        instance = profile_mgr.reuse_bt_gamepad_instance(profile);
+        instance = profile_mgr.reuse_bt_gamepad_instance(profile, classic);
         if (!instance)
         {
-            instance = std::make_shared<BTGamepadDevice>();
+            instance = std::make_shared<BTGamepadDevice>(false, classic);
         }
         profile_mgr.set_bt_gamepad_instance(instance);
     }

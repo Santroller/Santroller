@@ -801,6 +801,24 @@ bool ProfileManager::rpcs3_takes_all_pads() const
 
 const char *ProfileManager::single_usb_profile_name() const
 {
+    // A 360 receiver (XUSB20 slots) or Xbox One legacy adapter is what enumerates, with players coming
+    // and going behind it, so it keeps the device name even with one
+    if (m_xinput_receiver)
+    {
+        for (const auto &identity : m_usb_reload_identities)
+        {
+            if (identity.valid && !identity.auxiliary && identity.mode == ModeXbox360)
+            {
+                return nullptr;
+            }
+        }
+    }
+    auto xbox_one = m_emulated_devices.find(ModeXboxOne);
+    if (xbox_one != m_emulated_devices.end() && xbox_one->second &&
+        static_cast<const XboxOneGamepadDevice &>(*xbox_one->second).is_legacy_adapter())
+    {
+        return nullptr;
+    }
     const char *name = nullptr;
     size_t controllers = 0;
     for_each_usb_instance([&](const auto &instance) {

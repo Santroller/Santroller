@@ -174,6 +174,7 @@ void PioUsbHub::stop()
     {
         auto &p = port(number);
         p.device.unbind();
+        p.has_key = false;
         p.status = p.change = 0;
         p.powered = p.resetting = p.connect_pending = false;
     }
@@ -212,7 +213,6 @@ bool PioUsbHub::port_suspended(uint8_t number) const
 
 void PioUsbHub::begin_rebuild()
 {
-    m_next_port = 1;
     if (!has_ports())
     {
         return;
@@ -220,16 +220,49 @@ void PioUsbHub::begin_rebuild()
     for (auto &p : m_ports)
     {
         p->bound_this_rebuild = false;
+        p->claimed_this_rebuild = false;
     }
 }
 
-uint8_t PioUsbHub::claim_port()
+uint8_t PioUsbHub::claim_port(uint64_t key)
 {
-    if (!m_running || m_next_port > HUB_PORTS)
+    if (!m_running || !has_ports())
     {
         return 0;
     }
-    return m_next_port++;
+    uint8_t found = 0;
+    // The port it had, then an empty one, then one whose controller hasn't come back (yet)
+    for (uint8_t number = 1; number <= HUB_PORTS && !found; number++)
+    {
+        const auto &p = port(number);
+        if (!p.claimed_this_rebuild && p.has_key && p.key == key)
+        {
+            found = number;
+        }
+    }
+    for (uint8_t number = 1; number <= HUB_PORTS && !found; number++)
+    {
+        const auto &p = port(number);
+        if (!p.claimed_this_rebuild && !p.device.instance())
+        {
+            found = number;
+        }
+    }
+    for (uint8_t number = 1; number <= HUB_PORTS && !found; number++)
+    {
+        if (!port(number).claimed_this_rebuild)
+        {
+            found = number;
+        }
+    }
+    if (found)
+    {
+        auto &p = port(found);
+        p.claimed_this_rebuild = true;
+        p.key = key;
+        p.has_key = true;
+    }
+    return found;
 }
 
 void PioUsbHub::bind(uint8_t number, std::shared_ptr<UsbDevice> instance)

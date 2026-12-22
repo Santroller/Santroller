@@ -155,14 +155,29 @@ protected:
 
     static PioUsbHub &hub() { return PioUsbHub::instance(); }
 
-    // Loads "profiles": each device on the next port, as InstanceFactory does
+    // Loads "profiles", each device claiming a port with its key as InstanceFactory does
+    std::vector<uint8_t> load_keyed(std::initializer_list<std::pair<uint64_t, std::shared_ptr<TestDevice>>> devices)
+    {
+        std::vector<uint8_t> ports;
+        hub().begin_rebuild();
+        for (const auto &[key, device] : devices)
+        {
+            uint8_t port = hub().claim_port(key);
+            hub().bind(port, device);
+            ports.push_back(port);
+        }
+        hub().end_rebuild();
+        return ports;
+    }
+    // Keyed by position, so the same list loaded again keeps its ports
     std::vector<uint8_t> load(std::initializer_list<std::shared_ptr<TestDevice>> devices)
     {
         std::vector<uint8_t> ports;
         hub().begin_rebuild();
+        uint64_t key = 0;
         for (const auto &device : devices)
         {
-            uint8_t port = hub().claim_port();
+            uint8_t port = hub().claim_port(key++);
             hub().bind(port, device);
             ports.push_back(port);
         }
@@ -444,6 +459,37 @@ TEST_F(PioUsbHubTest, PortsNoProfileClaimsAreEmptied)
     auto [status, change] = console.port_status(HUB_ADDR, 2);
     EXPECT_EQ(status & PORT_STAT_CONNECTION, 0);
     EXPECT_EQ(change, C_PORT_CONNECTION);
+}
+
+TEST_F(PioUsbHubTest, TheOthersStayPutWhenOneGoes)
+{
+    auto first = std::make_shared<TestDevice>(0x0200);
+    auto second = std::make_shared<TestDevice>(0x0210);
+    auto third = std::make_shared<TestDevice>(0x0220);
+    EXPECT_EQ(load_keyed({{10, first}, {20, second}, {30, third}}), (std::vector<uint8_t>{1, 2, 3}));
+    console.enumerate_hub(HUB_ADDR);
+    ASSERT_TRUE(console.enumerate_port(HUB_ADDR, 2, 3));
+    ASSERT_TRUE(console.enumerate_port(HUB_ADDR, 3, 4));
+    console.clear_port_feature(HUB_ADDR, 2, 16);
+    console.clear_port_feature(HUB_ADDR, 3, 16);
+
+    // The first goes, and a reload rebuilds the others the same
+    auto second_again = std::make_shared<TestDevice>(0x0210);
+    auto third_again = std::make_shared<TestDevice>(0x0220);
+    EXPECT_EQ(load_keyed({{20, second_again}, {30, third_again}}), (std::vector<uint8_t>{2, 3}));
+    for (uint8_t port : {2, 3})
+    {
+        auto [status, change] = console.port_status(HUB_ADDR, port);
+        EXPECT_TRUE(status & PORT_STAT_ENABLE);
+        EXPECT_EQ(change, 0);
+    }
+    EXPECT_EQ(fake_mdev::slot_for_address(3), 2);
+    EXPECT_EQ(fake_mdev::slot_for_address(4), 3);
+    EXPECT_EQ(hub().port_of(first.get()), usb_port::NATIVE);
+
+    // A new one takes an empty port rather than one in use
+    auto fourth = std::make_shared<TestDevice>(0x0230);
+    EXPECT_EQ(load_keyed({{40, fourth}, {20, second_again}, {30, third_again}}), (std::vector<uint8_t>{1, 2, 3}));
 }
 
 TEST_F(PioUsbHubTest, ABusResetStartsTheHubOver)

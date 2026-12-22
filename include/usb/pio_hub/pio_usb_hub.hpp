@@ -40,8 +40,9 @@ public:
     // While profiles are being loaded: each instance claims the next port and
     // is bound to it, and ports nothing was bound to are emptied at the end
     void begin_rebuild();
-    // The next free port, 0 if they're all taken
-    uint8_t claim_port();
+    // A port for the controller key names, 0 if they're all taken. A key gets the port it had last time,
+    // so the others stay put when one goes away; a new one takes an empty port first
+    uint8_t claim_port(uint64_t key);
     void bind(uint8_t port, std::shared_ptr<UsbDevice> instance);
     void end_rebuild();
 
@@ -63,6 +64,10 @@ private:
         uint16_t change = 0;
         bool powered = false;
         bool bound_this_rebuild = false;
+        bool claimed_this_rebuild = false;
+        // The controller it was last claimed for, see claim_port
+        uint64_t key = 0;
+        bool has_key = false;
         bool resetting = false;
         uint32_t reset_at = 0;
         // Connects at this time, after a disconnect long enough for the host to notice
@@ -91,7 +96,6 @@ private:
     bool m_running = false;
     int8_t m_pullup_pin = -1;
     std::unique_ptr<Port> m_ports[4];
-    uint8_t m_next_port = 1;
     ControlPipe m_pipe;
     uint8_t m_cfg_num = 0;
     bool m_remote_wakeup_en = false;

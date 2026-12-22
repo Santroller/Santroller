@@ -393,13 +393,22 @@ std::shared_ptr<Instance> InstanceFactory::create_hub_usb_instance(
     std::shared_ptr<Profile> profile)
 {
     auto &hub = PioUsbHub::instance();
-    const uint8_t port = hub.claim_port();
+    // Each controller keeps its port across reloads, so the others stay put when one goes. A profile is
+    // loaded once for each set of devices it matches, so it's told apart by the first device it claimed.
+    // A device keeps its id when it's plugged back into the same place
+    uint32_t device_id = 0;
+    if (!profile->claimed_devices.empty() && profile->claimed_devices.begin()->second)
+    {
+        device_id = profile->claimed_devices.begin()->second->m_id;
+    }
+    const uint64_t key = (static_cast<uint64_t>(profile->profile_id) << 32) | device_id;
+    const uint8_t port = hub.claim_port(key);
     if (!port)
     {
         printf("hub out max %u ports\r\n", usb_port::HUB_PORTS);
         return nullptr;
     }
-    printf("usbd hub port=%u mode=%d sub=%d\r\n", port, usb_mode, profile->subtype);
+    printf("usbd hub port=%u mode=%d sub=%d p=%u dev=%u\r\n", port, usb_mode, profile->subtype, profile->profile_id, device_id);
     std::shared_ptr<UsbDevice> instance;
     {
         // Its own device, so it numbers its interfaces, endpoints and strings from the start, and it isn't

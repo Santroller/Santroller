@@ -627,6 +627,49 @@ static int classic_connection_filter(bd_addr_t addr, hci_link_type_t link_type)
 static bd_addr_t s_wii_role_pending_addr;
 static bool s_wii_role_pending = false;
 
+// Controllers reconnecting by themselves (a Wii Remote after a button press) only page for a short burst,
+// which the standard page scan (11.25ms every 1.28s) mostly misses, so with nothing connected we scan like
+// BlueZ's fast connectable mode: interlaced, every 160ms. That costs any connected link 22.5ms of radio
+// time every 160ms (a DualSense's reports stop for ~23ms six times a second), so once a classic link is up
+// the standard scan is used instead: others can still reconnect, a bit less reliably.
+static hci_con_handle_t s_classic_links[MAX_NR_HCI_CONNECTIONS];
+static uint8_t s_classic_link_count = 0;
+static bool s_page_scan_fast = false;
+
+static void update_page_scan()
+{
+    bool fast = s_classic_link_count == 0;
+    if (fast == s_page_scan_fast)
+    {
+        return;
+    }
+    s_page_scan_fast = fast;
+    printf("classic page scan %s\r\n", fast ? "fast" : "standard");
+    gap_set_page_scan_type(fast ? PAGE_SCAN_MODE_INTERLACED : PAGE_SCAN_MODE_STANDARD);
+    gap_set_page_scan_activity(fast ? 0x0100 : 0x0800, 0x0012);
+}
+
+static void track_classic_link(hci_con_handle_t handle, bool up)
+{
+    for (uint8_t i = 0; i < s_classic_link_count; i++)
+    {
+        if (s_classic_links[i] == handle)
+        {
+            if (!up)
+            {
+                s_classic_links[i] = s_classic_links[--s_classic_link_count];
+                update_page_scan();
+            }
+            return;
+        }
+    }
+    if (up && s_classic_link_count < MAX_NR_HCI_CONNECTIONS)
+    {
+        s_classic_links[s_classic_link_count++] = handle;
+        update_page_scan();
+    }
+}
+
 // A DualSense reconnecting by itself opens SDP before anything else, and hangs up (0x13) when the PSM is
 // refused, as it was outside Wiimote emulation (the only thing that ran an SDP server). So keep one up
 // for the HID host, with a Device ID record like BlueZ has. That record is taken down while the Wiimote
@@ -931,12 +974,10 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             printf("classic state %d (working=%d)\r\n", st, HCI_STATE_WORKING);
             if (st == HCI_STATE_WORKING)
             {
-                // Controllers reconnecting by themselves (a Wii Remote after a button press) only page for a
-                // short burst. The default (standard scan, 11.25ms every 1.28s) misses most of them, so scan like
-                // BlueZ's fast connectable mode: interlaced, every 160ms. Set here rather than at setup: the
-                // HCI reset on every power on clears pending page scan writes.
-                gap_set_page_scan_type(PAGE_SCAN_MODE_INTERLACED);
-                gap_set_page_scan_activity(0x0100, 0x0012);
+                // Set here rather than at setup: the HCI reset on every power on clears pending page scan writes
+                s_classic_link_count = 0;
+                s_page_scan_fast = false;
+                update_page_scan();
                 gap_connectable_control(1);
                 btc_sync_reconnect();
             }
@@ -1074,6 +1115,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             {
                 hci_con_handle_t handle = hci_event_connection_complete_get_connection_handle(packet);
                 printf("classic acl conn %s h=%04x\r\n", bd_addr_to_str(event_addr), handle);
+                track_classic_link(handle, true);
                 // Incoming connections (a DS3 connects to us) otherwise keep the controller's
                 // default packet types, which can force the remote into single-slot packets
                 // and several polls per input report.
@@ -1147,6 +1189,8 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                 // HID_SUBEVENT_CONNECTION_CLOSED doesn't always follow (e.g. a connection that failed after it
                 // opened), which would leave the slot taken for good
                 hci_con_handle_t handle = hci_event_disconnection_complete_get_connection_handle(packet);
+                if (hci_event_disconnection_complete_get_status(packet) == ERROR_CODE_SUCCESS)
+                    track_classic_link(handle, false);
                 for (auto &s : s_bt_slots)
                 {
                     if (!s.in_use || s.con_handle != handle || s.action == PendingAction::Disconnected)

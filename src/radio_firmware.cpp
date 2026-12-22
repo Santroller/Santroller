@@ -444,12 +444,37 @@ bool radio_fw_cyw43_expected(void)
     return RADIO_FW_LEGACY_CYW43_WIFI_LEN != 0;
 }
 
+namespace
+{
+// The bluetooth firmware starts with a length-prefixed version string ("CYW4343A2_001.003.016...")
+bool cyw43_bt_valid(const RadioFirmwareBlob &bt)
+{
+    return bt.compression == RADIO_FW_COMPRESSION_NONE && bt.stored_len == bt.raw_len && bt.raw_len > 8 &&
+           bt.data[0] < bt.raw_len && memcmp(bt.data + 1, "CYW43", 5) == 0;
+}
+} // namespace
+
 bool radio_fw_cyw43_present(void)
 {
     RadioFirmwareBlob wifi;
     RadioFirmwareBlob clm;
+    RadioFirmwareBlob bt;
     return radio_fw_find(RADIO_FW_CYW43_WIFI, &wifi) && radio_fw_find(RADIO_FW_CYW43_CLM, &clm) &&
-           cyw43_wifi_valid(wifi) && radio_fw_cyw43_clm_len();
+           radio_fw_find(RADIO_FW_CYW43_BT, &bt) && cyw43_wifi_valid(wifi) && cyw43_bt_valid(bt) &&
+           radio_fw_cyw43_clm_len();
+}
+
+// Only reached once radio_fw_cyw43_present() said it's there
+uintptr_t radio_fw_cyw43_bt_address(void)
+{
+    RadioFirmwareBlob blob;
+    return radio_fw_find(RADIO_FW_CYW43_BT, &blob) ? reinterpret_cast<uintptr_t>(blob.data) : 0;
+}
+
+uint32_t radio_fw_cyw43_bt_len(void)
+{
+    RadioFirmwareBlob blob;
+    return radio_fw_find(RADIO_FW_CYW43_BT, &blob) ? blob.raw_len : 0;
 }
 
 uintptr_t radio_fw_cyw43_address(void)

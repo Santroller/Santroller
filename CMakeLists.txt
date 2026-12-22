@@ -555,6 +555,11 @@ target_include_directories(${TARGET} PRIVATE
     ${SANTROLLER_GENERATED_DIR}
 )
 target_link_libraries(${TARGET} uzlib)
+if(ENABLE_WIFI)
+  # Ahead of the SDK's own firmware directory, so cybt_shared_bus.c (compiled as part of this target) gets
+  # the generated cyw43_btfw_43439.h and downloads the bluetooth firmware from the radio area
+  target_include_directories(${TARGET} BEFORE PRIVATE ${SANTROLLER_GENERATED_DIR}/cyw43_bt)
+endif()
 
 if((ENABLE_WIFI OR ENABLE_XBOX_WIRELESS) AND NOT DEFINED SANTROLLER_SHARED_GENERATED_DIR)
   include(cmake/ConvertFirmware.cmake)

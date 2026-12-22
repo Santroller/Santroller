@@ -26,6 +26,8 @@ enum RadioFirmwareType
     RADIO_FW_XBOX_02FE = 2,
     RADIO_FW_CYW43_WIFI = 3,
     RADIO_FW_CYW43_CLM = 4,
+    // Content version 2 onwards. Only in the table of contents, the older layout never had it
+    RADIO_FW_CYW43_BT = 5,
 };
 
 enum RadioFirmwareCompression
@@ -60,7 +62,8 @@ bool radio_fw_writing(void);
 
 // Whether there's CYW43 firmware to start it with: found, and passing the driver's own check. Without it
 // (nothing in the table of contents, a write that didn't finish, or an older layout area that never got it)
-// the driver would be handed whatever is where the older layout kept it.
+// the driver would be handed whatever is where the older layout kept it. Includes the bluetooth firmware,
+// which areas before content version 2 don't have.
 bool radio_fw_cyw43_present(void);
 // Whether this build's area is meant to hold CYW43 firmware
 bool radio_fw_cyw43_expected(void);
@@ -68,6 +71,9 @@ bool radio_fw_cyw43_expected(void);
 uintptr_t radio_fw_cyw43_address(void);
 uint32_t radio_fw_cyw43_wifi_len(void);
 uint32_t radio_fw_cyw43_clm_len(void);
+// For cybt_shared_bus.c, through the generated cyw43_btfw_43439.h
+uintptr_t radio_fw_cyw43_bt_address(void);
+uint32_t radio_fw_cyw43_bt_len(void);
 
 #ifdef __cplusplus
 }

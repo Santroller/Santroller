@@ -23,6 +23,7 @@ set(PACKAGE_ARGS
 if(ENABLE_WIFI)
     list(APPEND PACKAGE_ARGS
         --cyw43-header "${PICO_SDK_PATH}/lib/cyw43-driver/firmware/wb43439A0_7_95_49_00_combined.h"
+        --cyw43-bt-header "${PICO_SDK_PATH}/lib/cyw43-driver/firmware/cyw43_btfw_43439.h"
     )
 endif()
 

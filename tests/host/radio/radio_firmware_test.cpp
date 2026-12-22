@@ -94,6 +94,15 @@ std::vector<uint8_t> cyw43_wifi_blob(size_t len)
     return out;
 }
 
+// Starts with a length-prefixed version string, like cyw43_btfw_43439
+std::vector<uint8_t> cyw43_bt_blob(size_t len)
+{
+    std::vector<uint8_t> out = blob(len, 5);
+    const char text[] = "CYW4343A2_001.003.016.0065.0000_Generic_SDIO_37MHz_wlbga_BU_RPI_dl_signed";
+    out[0] = sizeof(text) - 1;
+    memcpy(out.data() + 1, text, sizeof(text) - 1);
+    return out;
+}
 std::vector<Entry> default_entries()
 {
     uint32_t wifi_len = 0x2345;
@@ -103,6 +112,8 @@ std::vector<Entry> default_entries()
         {RADIO_FW_XBOX_02FE, RADIO_FW_COMPRESSION_GZIP, 0x1840, blob(0x1900, 2), 0x3100},
         {RADIO_FW_CYW43_WIFI, RADIO_FW_COMPRESSION_NONE, 0x4000, cyw43_wifi_blob(wifi_len), wifi_len},
         {RADIO_FW_CYW43_CLM, RADIO_FW_COMPRESSION_NONE, clm_offset, blob(0x100, 4), 0x100},
+        // in the Xbox area's slack, as the packager puts it
+        {RADIO_FW_CYW43_BT, RADIO_FW_COMPRESSION_NONE, 0x3140, cyw43_bt_blob(0x200), 0x200},
     };
 }
 
@@ -360,21 +371,33 @@ TEST_F(RadioFirmware, Cyw43PresentOnlyWithItsFirmware)
     EXPECT_TRUE(radio_fw_cyw43_expected());
     EXPECT_FALSE(radio_fw_cyw43_present());
 
-    // and with the firmware where the build put it
+    // and with the wifi firmware where the build put it: still missing the bluetooth firmware, which only
+    // has a table of contents entry, so the configurator offers to rewrite the area
     auto legacy = cyw43_wifi_blob(RADIO_FW_LEGACY_CYW43_WIFI_LEN);
     memcpy(area() + RADIO_FW_LEGACY_CYW43_OFFSET, legacy.data(), legacy.size());
     reload();
-    EXPECT_TRUE(radio_fw_cyw43_present());
-
-    // Something else there fails the driver's check
-    memset(area() + RADIO_FW_LEGACY_CYW43_OFFSET + RADIO_FW_LEGACY_CYW43_WIFI_LEN - 800, 0x5A, 800);
-    reload();
+    EXPECT_EQ(radio_fw_cyw43_wifi_len(), RADIO_FW_LEGACY_CYW43_WIFI_LEN);
     EXPECT_FALSE(radio_fw_cyw43_present());
     memset(area(), 0xFF, RADIO_FW_SIZE);
     reload();
 
     ASSERT_TRUE(write_image(make_image(default_entries(), 1)));
     EXPECT_TRUE(radio_fw_cyw43_present());
+    EXPECT_EQ(radio_fw_cyw43_bt_len(), 0x200u);
+    EXPECT_EQ(radio_fw_cyw43_bt_address(), reinterpret_cast<uintptr_t>(area() + 0x3140));
+
+    // an image from before the bluetooth firmware moved out of the app
+    auto no_bt = default_entries();
+    no_bt.pop_back();
+    ASSERT_TRUE(write_image(make_image(no_bt, 2)));
+    EXPECT_FALSE(radio_fw_cyw43_present());
+    EXPECT_EQ(radio_fw_cyw43_bt_len(), 0u);
+
+    // something other than the bluetooth firmware in its entry
+    auto bad_bt = default_entries();
+    bad_bt.back().data = blob(0x200, 6);
+    ASSERT_TRUE(write_image(make_image(bad_bt, 3)));
+    EXPECT_FALSE(radio_fw_cyw43_present());
 
     auto no_cyw43 = default_entries();
     no_cyw43.resize(2);

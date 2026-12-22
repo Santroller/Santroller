@@ -48,6 +48,56 @@ void disable_classic_secure_connections()
 void wiimote_led_off()
 {
 }
+
+// The CYW43's bluetooth firmware runs an AFH channel assessment every 4s (more often as master): an RSSI
+// scan of all 79 channels that takes the radio off its links for ~25ms each time, so classic links stall
+// periodically. It rejects the HCI commands to turn assessment off, so its interval (a u16 in 125ms ticks,
+// at BT RAM 0x2025CF) is stretched over the WLAN backplane instead, where BT RAM sits at 0x19000000.
+// The channel map still follows the peer's channel classification reports.
+// The offsets are for CYW4343A2 001.003.016.0065 (the SDK's cyw43_btfw_43439.h): the surrounding config
+// is checked first, so any other firmware is left alone. 0x7FFF (~68 min) is the largest value that
+// works: 0xFFFF hangs the controller. BT RAM is reloaded with the firmware, so it's redone each power on.
+constexpr uint32_t AFH_CONFIG_ADDR = 0x19000000 + 0x2025CC;
+constexpr uint16_t AFH_ASSESSMENT_TICKS = 0x7FFF;
+const uint8_t s_afh_config_expected[8] = {0x10, 0x20, 0x01, 0x20, 0x00, 0x0f, 0x14, 0x1a};
+btstack_packet_callback_registration_t s_afh_hci_registration;
+
+void stretch_afh_assessment()
+{
+    uint8_t cfg[8];
+    int err = cyw43_ll_read_backplane_mem(&cyw43_state.cyw43_ll, AFH_CONFIG_ADDR, sizeof(cfg), cfg);
+    if (err)
+    {
+        printf("bt afh read fail %d\r\n", err);
+        return;
+    }
+    // bytes 3-4 are the interval, already stretched if the controller wasn't reset since
+    bool interval_ok = (cfg[3] == 0x20 && cfg[4] == 0x00) ||
+                       (cfg[3] == (AFH_ASSESSMENT_TICKS & 0xff) && cfg[4] == (AFH_ASSESSMENT_TICKS >> 8));
+    if (!interval_ok || memcmp(cfg, s_afh_config_expected, 3) != 0 ||
+        memcmp(cfg + 5, s_afh_config_expected + 5, 3) != 0)
+    {
+        printf("bt afh unknown fw %02x%02x%02x%02x%02x%02x%02x%02x\r\n", cfg[0], cfg[1], cfg[2], cfg[3], cfg[4],
+               cfg[5], cfg[6], cfg[7]);
+        return;
+    }
+    cfg[3] = AFH_ASSESSMENT_TICKS & 0xff;
+    cfg[4] = AFH_ASSESSMENT_TICKS >> 8;
+    err = cyw43_ll_write_backplane_mem(&cyw43_state.cyw43_ll, AFH_CONFIG_ADDR, sizeof(cfg), cfg);
+    printf("bt afh assessment stretched %d\r\n", err);
+}
+
+// runs on the CYW43's async context, which BTstack uses, so the bus is already ours
+void afh_hci_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size)
+{
+    (void)channel;
+    (void)size;
+    if (packet_type == HCI_EVENT_PACKET && hci_event_packet_get_type(packet) == BTSTACK_EVENT_STATE &&
+        btstack_event_state_get_state(packet) == HCI_STATE_WORKING)
+    {
+        stretch_afh_assessment();
+    }
+}
 }
 
 // The context BTstack runs on: the CYW43's, or our own when using a USB bluetooth adapter
@@ -181,6 +231,8 @@ bool BluetoothStack::begin()
         {
             BtStackLock lock;
             disable_classic_secure_connections();
+            s_afh_hci_registration.callback = afh_hci_handler;
+            hci_add_event_handler(&s_afh_hci_registration);
             cyw43_err = hci_power_control(HCI_POWER_ON);
         }
         if (cyw43_err == 0)
@@ -191,6 +243,10 @@ bool BluetoothStack::begin()
         else
         {
             printf("bt cyw43 hci open fail %d, use usb dongle\r\n", cyw43_err);
+            {
+                BtStackLock lock;
+                hci_remove_event_handler(&s_afh_hci_registration);
+            }
             cyw43_arch_deinit();
             s_context = nullptr;
         }

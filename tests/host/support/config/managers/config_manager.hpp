@@ -47,6 +47,7 @@ public:
     bool save_auth_trace() const { return fake_loader::state.save_auth_trace; }
     void set_save_auth_trace(bool save) { fake_loader::state.save_auth_trace = save; }
     bool has_loaded_any() const { return fake_loader::state.loaded_any; }
+    void set_product_name(const char *) {}
     bool is_rpcs3_detected() const { return false; }
     void clear_rpcs3_detected() {}
     void sync_requested_mode_to_current() { fake_loader::state.calls.push_back("sync_requested_mode_to_current"); }

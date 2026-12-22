@@ -799,6 +799,21 @@ bool ProfileManager::rpcs3_takes_all_pads() const
     return usb_gamepad_count() <= 1 || UsbHubOutputDevice::configured();
 }
 
+const char *ProfileManager::single_usb_profile_name() const
+{
+    const char *name = nullptr;
+    size_t controllers = 0;
+    for_each_usb_instance([&](const auto &instance) {
+        if (instance->profiles.empty() || instance->subtype == SubType_Microphone)
+        {
+            return;
+        }
+        controllers += instance->profiles.size();
+        name = instance->profiles.front()->name;
+    });
+    return controllers == 1 && name[0] ? name : nullptr;
+}
+
 bool ProfileManager::ps3_on_rpcs3() const
 {
     if (!rpcs3_takes_all_pads())

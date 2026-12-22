@@ -68,6 +68,14 @@ public:
     void set_loaded_any(bool loaded) { m_loaded_any = loaded; }
     // What the whole device is called (Config.deviceName), or nullptr when it isn't named
     const char *get_device_name() const { return m_device_name[0] ? m_device_name : nullptr; }
+    // The native port's product string: the profile's name when the port carries a single controller,
+    // as each one on the hub output is named, otherwise the device name
+    const char *get_product_name() const { return m_product_name[0] ? m_product_name : get_device_name(); }
+    void set_product_name(const char *name)
+    {
+        strncpy(m_product_name, name ? name : "", sizeof(m_product_name) - 1);
+        m_product_name[sizeof(m_product_name) - 1] = '\0';
+    }
     void set_device_name(const char *name)
     {
         strncpy(m_device_name, name ? name : "", sizeof(m_device_name) - 1);
@@ -192,6 +200,7 @@ private:
     }
 
     char m_device_name[sizeof(proto_Config::deviceName)] = {};
+    char m_product_name[sizeof(proto_Config::deviceName)] = {};
     char m_manufacturer_name[sizeof(proto_Config::manufacturerName)] = {};
     bool m_xbox_one_legacy_adapter = false;
     bool m_xbox_one_legacy_adapter_gamepad = false;

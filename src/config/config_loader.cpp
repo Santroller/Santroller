@@ -286,6 +286,11 @@ bool ConfigLoader::apply(const ConfigImage &image, ConsoleMode current_mode)
     device_mgr.remove_disconnected_root_devices();
     profile_mgr.update_xinput_receiver();
     profile_mgr.update_xbox_one_identity();
+    // A single controller on the native port is named after its profile, as it is on the hub output, so
+    // it keeps the name (which SDL maps by) whichever way it's plugged in. A host only reads it when
+    // enumerating, but changing it doesn't make it enumerate again: profiles switched by a shortcut (as
+    // layers) would drop the controller every time
+    config_mgr.set_product_name(profile_mgr.single_usb_profile_name());
     // the HID descriptor gains or loses its battery report, so the host has to see it again
     if (BatteryManager::instance().present_changed())
     {

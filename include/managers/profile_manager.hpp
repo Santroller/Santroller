@@ -137,6 +137,8 @@ public:
     // Whether RPCS3's passthrough can take every gamepad: it only takes one per USB device, but with a
     // hub output each one is its own device on a hub port
     bool rpcs3_takes_all_pads() const;
+    // The name of the profile on the native port when it carries a single controller, otherwise null
+    const char *single_usb_profile_name() const;
     // Windows with several XInput gamepads gets them as the slots of a 360 wireless receiver, as Steam's xbox
     // driver only takes one wired controller per USB device. Decided once a config has loaded, so the
     // descriptors can't change partway through an enumeration

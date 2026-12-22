@@ -65,14 +65,14 @@ size_t VirtualUsbDevice::config_descriptor(UsbDevice &instance, uint8_t *out, si
 
 bool VirtualUsbDevice::bind(std::shared_ptr<UsbDevice> instance)
 {
-    // Kept here, as a reload frees the old instance's profiles before it is replaced
-    char product[sizeof(m_product)];
-    product_name(instance.get(), product);
+    // Kept here, as a reload frees the old instance's profiles before it is replaced. A host only reads it
+    // when enumerating, but a new name alone doesn't make it enumerate again: profiles switched by a
+    // shortcut (as layers) would drop the controller every time
+    product_name(instance.get(), m_product);
     if (!m_instance || !instance)
     {
         unbind();
         m_instance = instance;
-        memcpy(m_product, product, sizeof(m_product));
         return true;
     }
     if (instance == m_instance)
@@ -88,14 +88,11 @@ bool VirtualUsbDevice::bind(std::shared_ptr<UsbDevice> instance)
         new_len = device_descriptor(*instance, m_desc);
         new_len += config_descriptor(*instance, m_desc + new_len, sizeof(m_desc) - new_len);
     }
-    // The host keeps the product string it read, so a renamed profile has to enumerate again too
-    const bool same = old_len == new_len && memcmp(s_scratch, m_desc, new_len) == 0 &&
-                      strcmp(m_product, product) == 0;
+    const bool same = old_len == new_len && memcmp(s_scratch, m_desc, new_len) == 0;
     if (!same)
     {
         unbind();
         m_instance = instance;
-        memcpy(m_product, product, sizeof(m_product));
         return true;
     }
     const bool configured = m_cfg_num != 0;

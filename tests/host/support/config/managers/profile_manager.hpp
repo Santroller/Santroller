@@ -65,4 +65,5 @@ public:
     void update_xbox_one_identity() {}
     size_t usb_gamepad_count() const { return 0; }
     bool rpcs3_takes_all_pads() const { return true; }
+    const char *single_usb_profile_name() const { return nullptr; }
 };

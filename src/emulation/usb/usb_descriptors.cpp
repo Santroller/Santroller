@@ -234,9 +234,9 @@ uint16_t const *tud_descriptor_string_cb(uint8_t index, uint16_t langid)
         {
             str = ConfigManager::instance().get_manufacturer_name();
         }
-        else if (index == STRID_PRODUCT && ConfigManager::instance().get_device_name())
+        else if (index == STRID_PRODUCT && ConfigManager::instance().get_product_name())
         {
-            str = ConfigManager::instance().get_device_name();
+            str = ConfigManager::instance().get_product_name();
         }
         else if ((index < sizeof(string_desc_arr) / sizeof(string_desc_arr[0])))
         {

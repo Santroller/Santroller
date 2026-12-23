@@ -285,6 +285,11 @@ void PS3GamepadDevice::initialize()
         }
         else
         {
+            // a wired DS3: plugged in, charged, and 0x10 = wired with rumble (0x12, which the Taiko
+            // drum sends, is wired without). The PS3 only vibrates a pad that says it has rumble
+            report->charge = 0x02;
+            report->battery_status = 0xEF;
+            report->connection = 0x10;
             report->accelX = __builtin_bswap16(PS3_ACCEL_CENTER);
             report->accelY = __builtin_bswap16(PS3_ACCEL_CENTER);
             report->accelZ = __builtin_bswap16(PS3_ACCEL_CENTER);
@@ -433,11 +438,8 @@ void PS3GamepadDevice::process(bool full_poll, bool send_events)
 
     if (uses_ps3_gamepad_report(subtype))
     {
-        if (subtype == Taiko)
-        {
-            // the Taiko drum reports like a DualShock 3, which only says charging or charged on USB
-            ((PS3Gamepad_Data_t *)epin_buf)->battery_status = BatteryManager::instance().ps3_status();
-        }
+        // a DualShock 3 only says charging or charged on USB
+        ((PS3Gamepad_Data_t *)epin_buf)->battery_status = BatteryManager::instance().ps3_status();
         send_report_if_changed(sizeof(PS3Gamepad_Data_t), epin_buf);
     }
     else

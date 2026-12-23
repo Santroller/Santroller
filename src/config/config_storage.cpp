@@ -64,20 +64,26 @@ bool ConfigStorage::read_flash(ConfigImage &image, bool cached) const
     return read_image(start + EEPROM_SIZE_BYTES, image);
 }
 
+// The tool checks the CRC of the whole stream itself, so only the footer is checked here. Running
+// the CRC over the whole config for every 63 byte chunk took ~5ms a chunk on a 14KB config
 uint32_t ConfigStorage::read_chunk(uint8_t *buffer, uint32_t start, uint32_t max_size, bool cached) const
 {
-    ConfigImage image;
-    if (!read_flash(image, cached))
+    const uint8_t *area = cached
+                              ? reinterpret_cast<const uint8_t *>(EEPROM.writeCache)
+                              : reinterpret_cast<const uint8_t *>(EEPROM_ADDRESS_START);
+    const uint8_t *end = area + EEPROM_SIZE_BYTES;
+    const ConfigFooter *footer = footer_at(end);
+    if (footer->magic != FOOTER_MAGIC || !sizes_fit(footer->dataSize, footer->mainSize, footer->auxSize))
     {
         return 0;
     }
-    if (start >= image.data_size)
+    if (start >= footer->dataSize)
     {
         return 0;
     }
-    const uint32_t remaining = image.data_size - start;
+    const uint32_t remaining = footer->dataSize - start;
     const uint32_t size = remaining > max_size ? max_size : remaining;
-    memcpy(buffer, image.data + start, size);
+    memcpy(buffer, end - sizeof(ConfigFooter) - footer->dataSize + start, size);
     return size;
 }
 

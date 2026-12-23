@@ -2,6 +2,7 @@ proto.ProfileOpts.name max_size:32
 proto.ProfileOpts.setUp type:FT_IGNORE
 proto.Config.deviceName max_size:32
 proto.Config.manufacturerName max_size:32
+proto.Config.brandingSummary type:FT_IGNORE
 proto.Profile.opts type:FT_CALLBACK
 proto.RGBLedDevice.activeLed max_count:255 int_size:IS_8
 proto.STP16CPCLedDevice.activeLed max_count:255 int_size:IS_8

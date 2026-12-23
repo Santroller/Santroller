@@ -90,6 +90,12 @@ message ScanPinPairsCommand {
   optional uint32 pins = 2;
   optional uint32 pinsHigh = 3;
 }
+// Move the config read stream (ReportIdConfig) to this byte of the data, like it was read up to there.
+// Reading ConfigInfo still starts it again from 0. Lets the tool leave out the seller branding
+// (Config.brandingSummary) and fetch it later
+message SeekConfigCommand {
+  required uint32 offset = 1;
+}
 message Command {
     oneof command {
         SetProfileCommand setProfile = 1;
@@ -107,5 +113,6 @@ message Command {
         TurnOffControllerCommand turnOffController = 13;
         Rpcs3ModeCommand rpcs3Mode = 14;
         ScanPinPairsCommand scanPinPairs = 15;
+        SeekConfigCommand seekConfig = 16;
     }
 }

@@ -554,6 +554,10 @@ void HIDConfigDevice::handle_command(proto_Command command)
         reset_keepalive();
         return;
     }
+    case proto_Command_seekConfig_tag: {
+        start = command.command.seekConfig.offset;
+        return;
+    }
     case proto_Command_unpairBluetooth_tag: {
         bt_forget_pairing(command.command.unpairBluetooth.id);
         return;

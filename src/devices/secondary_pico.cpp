@@ -611,7 +611,10 @@ void SecondaryPicoDevice::decode_events()
 {
     pb_istream_t stream = pb_istream_from_buffer(rx_buf, sizeof(rx_buf));
     proto_Event event = proto_Event_init_default;
-    while (stream.bytes_left > 0 && pb_decode_delimited(&stream, proto_Event_fields, &event))
+    // The secondary only fills what its events take, and the rest of the buffer is zeros. An event is
+    // never empty, so a zero length is the end: decoding each zero as an empty event took ~7ms
+    while (stream.bytes_left > 0 && rx_buf[sizeof(rx_buf) - stream.bytes_left] != 0 &&
+           pb_decode_delimited(&stream, proto_Event_fields, &event))
     {
         uint32_t device_id = 0;
         bool keep = false;

@@ -418,6 +418,16 @@ message SellerConfig {
   required string name = 2;
   optional bytes favicon = 3;
 }
+// Written by the tool as the first field of a config with seller branding, whose GuiConfig entry it
+// puts last in the main config. A tool can then read the rest first, skipping the branding with
+// SeekConfigCommand, and fetch the logo afterwards. The firmware doesn't use it
+message BrandingSummary {
+  required string name = 1;
+  // The seller's whole Config.guiConfig entry (tag and length included), the last bytes of the main config
+  required uint32 size = 2;
+  // CRC32 of those bytes, so the rest of the data can be checked against ConfigInfo.dataCrc without them
+  required uint32 crc = 3;
+}
 message GuiConfig {
   required int32 deviceid = 1;
   oneof config {
@@ -480,6 +490,7 @@ message Config {
   // Save what a console did while authenticating (AuxConfigBlock.authTrace) so it can be read here afterwards.
   // Off by default, as it writes to flash
   optional bool saveAuthTrace = 13;
+  optional BrandingSummary brandingSummary = 14;
 }
 
 message ConfigInfo {

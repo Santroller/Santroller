@@ -860,6 +860,13 @@ void SecondaryPicoDevice::update(bool full_poll, bool send_events)
             send_leds();
         return;
     }
+    // A poll reads the whole events buffer, which takes longer than the gap above, so polls run back to
+    // back and LEDs that keep changing (a blink) would never get one. They're sent every so often anyway
+    if (m_version_checked && m_leds_dirty && now - m_leds_sent_at >= 8)
+    {
+        send_leds();
+        return;
+    }
     m_last_poll = now;
 
     if (!m_version_checked)
@@ -1255,6 +1262,7 @@ void SecondaryPicoDevice::send_leds()
 {
     // Cleared before it is sent so a change during the transfer sends them again
     m_leds_dirty = false;
+    m_leds_sent_at = millis();
     m_led_tx[0] = SLAVE_CMD_LED_OUTPUT;
     m_led_tx[1] = m_led_pins.size();
     uint8_t *out = m_led_tx + 2;

@@ -83,7 +83,10 @@ protected:
 class GpioGroupLedDevice : public LedMappingDevice
 {
 public:
-    GpioGroupLedDevice(proto_GpioGroupLedDevice device, std::shared_ptr<GpioLedGroupDevice> group);
+    // peripheral is the secondary Pico the group's pins are on, null for this one's
+    GpioGroupLedDevice(proto_GpioGroupLedDevice device, std::shared_ptr<GpioLedGroupDevice> group,
+                       std::shared_ptr<SecondaryPicoDevice> peripheral);
+    ~GpioGroupLedDevice();
     void off();
     void write_val(uint16_t val);
     void write_val_raw(uint8_t index, uint8_t r, uint8_t g, uint8_t b, uint8_t brightness);
@@ -97,6 +100,10 @@ protected:
     // The pins of the LEDs this drives, in the order listed (any past the end of the group are left out)
     std::vector<proto_GpioLedDevice> m_pins;
     std::shared_ptr<GpioLedGroupDevice> m_group;
+    std::shared_ptr<SecondaryPicoDevice> m_peripheral;
+    // Its pins on the secondary Pico are held, which is only done once
+    bool m_used = false;
+    void write_pin(const proto_GpioLedDevice &led, uint16_t val);
 };
 
 class VTechGuitarIoExpanderLedDevice : public LedMappingDevice

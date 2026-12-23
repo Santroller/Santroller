@@ -368,6 +368,7 @@ private:
     };
     std::vector<LedPin> m_led_pins;
     bool m_leds_dirty = false;
+    uint32_t m_leds_sent_at = 0;
     uint8_t m_led_tx[2 + SECONDARY_PICO_LED_MAX * SECONDARY_PICO_LED_ENTRY];
     void send_leds();
 };

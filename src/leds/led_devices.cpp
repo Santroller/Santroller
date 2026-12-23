@@ -364,8 +364,9 @@ void GpioLedDevice::off()
     write_pin(m_device, 0);
 }
 
-GpioGroupLedDevice::GpioGroupLedDevice(proto_GpioGroupLedDevice device, std::shared_ptr<GpioLedGroupDevice> group)
-    : LedMappingDevice(), m_group(std::move(group))
+GpioGroupLedDevice::GpioGroupLedDevice(proto_GpioGroupLedDevice device, std::shared_ptr<GpioLedGroupDevice> group,
+                                       std::shared_ptr<SecondaryPicoDevice> peripheral)
+    : LedMappingDevice(), m_group(std::move(group)), m_peripheral(std::move(peripheral))
 {
     for (pb_size_t i = 0; i < device.activeLed_count; i++)
     {
@@ -376,26 +377,66 @@ GpioGroupLedDevice::GpioGroupLedDevice(proto_GpioGroupLedDevice device, std::sha
     }
     setup();
 }
+GpioGroupLedDevice::~GpioGroupLedDevice()
+{
+    if (m_used)
+    {
+        for (auto &pin : m_pins)
+        {
+            if (pin.pin >= 0)
+                m_peripheral->release_led_output(pin.pin);
+        }
+    }
+}
 void GpioGroupLedDevice::setup()
 {
+    if (!m_peripheral)
+    {
+        for (auto &pin : m_pins)
+        {
+            GpioLedDevice::setup_pin(pin);
+        }
+        return;
+    }
+    // The secondary Pico sets them up, as it does a single LED on it
+    if (m_used)
+        return;
+    m_used = true;
     for (auto &pin : m_pins)
     {
-        GpioLedDevice::setup_pin(pin);
+        if (pin.pin >= 0)
+            m_peripheral->use_led_output(pin.pin, pin.analog, pin.has_inverted && pin.inverted ? UINT16_MAX : 0);
     }
+}
+void GpioGroupLedDevice::write_pin(const proto_GpioLedDevice &led, uint16_t val)
+{
+    if (!m_peripheral)
+    {
+        GpioLedDevice::write_pin(led, val);
+        return;
+    }
+    if (!m_used || led.pin < 0)
+        return;
+    uint16_t level = led.analog ? val : (val ? UINT16_MAX : 0);
+    if (led.has_inverted && led.inverted)
+        level = UINT16_MAX - level;
+    m_peripheral->set_led_output(led.pin, level);
 }
 void GpioGroupLedDevice::write_val(uint16_t val)
 {
     for (auto &pin : m_pins)
     {
-        GpioLedDevice::write_pin(pin, val);
+        write_pin(pin, val);
     }
 }
 void GpioGroupLedDevice::write_val_raw(uint8_t i, uint8_t r, uint8_t g, uint8_t b, uint8_t brightness)
 {
-    if (i < m_pins.size())
+    if (i >= m_pins.size())
     {
-        GpioLedDevice::write_pin_raw(m_pins[i], r, g, b);
+        return;
     }
+    // Dimmed by red alone, as GpioLedDevice::write_pin_raw does
+    write_pin(m_pins[i], m_pins[i].analog ? ((uint16_t)r << 8) | r : ((r || g || b) ? UINT16_MAX : 0));
 }
 void GpioGroupLedDevice::write_val_at(uint8_t i, uint16_t val)
 {
@@ -408,7 +449,7 @@ void GpioGroupLedDevice::write_val_at(uint8_t i, uint16_t val)
     {
         val = val > UINT16_MAX / 2 ? UINT16_MAX : 0;
     }
-    GpioLedDevice::write_pin(m_pins[i], val);
+    write_pin(m_pins[i], val);
 }
 uint8_t GpioGroupLedDevice::led_count()
 {
@@ -416,6 +457,9 @@ uint8_t GpioGroupLedDevice::led_count()
 }
 LedId GpioGroupLedDevice::led_id(uint8_t i)
 {
+    // The same as a single LED on that pin, so they're known to share it
+    if (m_peripheral)
+        return {m_peripheral.get(), (uint32_t)m_pins[i].pin};
     return GpioLedDevice::pin_id(m_pins[i].pin);
 }
 bool GpioGroupLedDevice::supports_brightness()
@@ -424,10 +468,7 @@ bool GpioGroupLedDevice::supports_brightness()
 }
 void GpioGroupLedDevice::off()
 {
-    for (auto &pin : m_pins)
-    {
-        GpioLedDevice::write_pin(pin, 0);
-    }
+    write_val(0);
 }
 void InputLedMapping::reload()
 {

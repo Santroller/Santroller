@@ -32,9 +32,22 @@ std::unique_ptr<LedMappingDevice> LedFactory::create_led_device(
         {
             return nullptr;
         }
-        return std::make_unique<GpioGroupLedDevice>(
-            proto_led_device.device.gpioGroup,
-            std::static_pointer_cast<GpioLedGroupDevice>(profile->devices[proto_led_device.device.gpioGroup.deviceId]));
+    {
+        auto group = std::static_pointer_cast<GpioLedGroupDevice>(profile->devices[proto_led_device.device.gpioGroup.deviceId]);
+        std::shared_ptr<SecondaryPicoDevice> peripheral;
+        if (group->peripheral_id() >= 0)
+        {
+            auto it = profile->devices.find(group->peripheral_id());
+            // Its secondary Pico is missing, which only loses this LED
+            if (it == profile->devices.end())
+            {
+                return nullptr;
+            }
+            peripheral = std::static_pointer_cast<SecondaryPicoDevice>(it->second);
+        }
+        return std::make_unique<GpioGroupLedDevice>(proto_led_device.device.gpioGroup, std::move(group),
+                                                    std::move(peripheral));
+    }
 
     case proto_LedDevice_dmx_tag:
         if (profile->devices.find(proto_led_device.device.dmx.deviceId) == profile->devices.end())

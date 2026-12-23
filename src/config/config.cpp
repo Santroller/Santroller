@@ -182,6 +182,8 @@ bool load_cycle_state(pb_istream_t *stream, const pb_field_t *field,
 // The devices a secondary pico runs, collected while its config is decoded.
 // Never re-entered, as sub-devices can't be secondary picos themselves
 static SecondaryPicoSubDevices peripheral_sub_devices;
+// Its LED groups, which LED mappings here drive
+static std::vector<std::pair<uint16_t, proto_GpioLedGroupDevice>> peripheral_led_groups;
 static bool load_peripheral_sub_device(pb_istream_t *stream,
                                        const pb_field_t *field, void **arg)
 {
@@ -202,6 +204,10 @@ static bool load_peripheral_sub_device(pb_istream_t *stream,
                             prefix + prefix_stream.bytes_written);
     devices->encoded.insert(devices->encoded.end(), start, start + len);
     devices->ids.push_back(sub_device.deviceid);
+    if (sub_device.which_device == proto_Device_gpioLedGroup_tag)
+    {
+        peripheral_led_groups.emplace_back(sub_device.deviceid, sub_device.device.gpioLedGroup);
+    }
     return pb_read(stream, nullptr, len);
 }
 // A drum kit's pads, collected while its config is decoded and then given to it. Never re-entered, as pads
@@ -266,6 +272,7 @@ bool load_device(pb_istream_t *stream, const pb_field_t *field, void **arg)
     proto_device = proto_Device_init_default;
     peripheral_sub_devices.encoded.clear();
     peripheral_sub_devices.ids.clear();
+    peripheral_led_groups.clear();
     drum_kit_pads.clear();
     has_single_input = false;
     proto_device.cb_device.funcs.decode = load_device_dev;
@@ -287,6 +294,13 @@ bool load_device(pb_istream_t *stream, const pb_field_t *field, void **arg)
             device_mgr.remove_root_device(device_id);
         }
         return true;
+    }
+
+    // A secondary Pico's LED groups only tell LED mappings here which of its pins to drive, so they're
+    // made again every time
+    for (const auto &[id, group] : peripheral_led_groups)
+    {
+        device_mgr.add_active_device(std::make_shared<GpioLedGroupDevice>(group, id, device_id));
     }
 
     // Console links must survive even full reloads when their wiring is

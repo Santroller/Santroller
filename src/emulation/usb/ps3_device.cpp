@@ -806,12 +806,31 @@ void PS3GamepadDevice::set_report(uint8_t report_id, hid_report_type_t report_ty
     case HID_REPORT_TYPE_OUTPUT: {
         // rumble / led packets will be here
 
-        // The PS3 sends a DS3 its led / rumble report over the interrupt endpoint with report id 1 in front,
-        // and as a set report without it. Drop the id so both read as the same report
-        if (uses_ps3_gamepad_report(subtype) && bufsize > 10 && buffer[0] == PS3_RUMBLE_ID)
+        if (uses_ps3_gamepad_report(subtype))
         {
-            buffer++;
-            bufsize--;
+            if (bufsize >= 4 && buffer[0] == PS3_RUMBLE_ID && buffer[1] == SANTROLLER_LED_ID)
+            {
+                process_stagekit_command(buffer[3], buffer[2]);
+                break;
+            }
+            // A DS3 output report: <id 1> pad, right duration, right on, left duration, left force,
+            // 4 x pad, led mask. The PS3 sends it as a set report without the id and over the
+            // interrupt endpoint with it; Linux sends it with the id both ways. The pad byte is not
+            // fixed (the PS3 sends 0, hid-sony 1), so it can't be used to tell reports apart.
+            if (buffer[0] == PS3_RUMBLE_ID)
+            {
+                buffer++;
+                bufsize--;
+            }
+            if (bufsize >= 5)
+            {
+                set_rumble(buffer[0x04], buffer[0x02] ? 0xff : 0);
+            }
+            if (bufsize >= 10)
+            {
+                set_player_led(handle_player_leds_ds3(buffer[9]));
+            }
+            break;
         }
         uint8_t id = buffer[0];
         if (id == PS3_LED_ID)

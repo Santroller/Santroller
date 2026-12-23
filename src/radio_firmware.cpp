@@ -203,6 +203,9 @@ bool find_legacy(RadioFirmwareType type, RadioFirmwareBlob *out)
         out->compression = RADIO_FW_COMPRESSION_NONE;
         return true;
     }
+    case RADIO_FW_CYW43_BT:
+        // Only in the content version 2 table of contents; the legacy layout never stored it
+        return false;
     }
     return false;
 }

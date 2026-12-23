@@ -81,11 +81,8 @@ typedef struct
             uint8_t psDpadRight : 1;
             uint8_t : 4;
         };
-        struct
-        {
-            uint8_t dpad : 4; // rightStickX
-            uint8_t : 4;
-        };
+        // rightStickX: the psDpad bits above are converted into a full analog value here
+        uint8_t dpad;
     };
     uint8_t : 8; // rightStickY
 

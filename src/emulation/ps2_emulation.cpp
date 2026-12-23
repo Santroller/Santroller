@@ -122,7 +122,7 @@ void Ps2EmulationDeviceInstance::process(bool full_poll, bool send_events)
     if (subtype == GuitarHeroGuitar)
     {
         PS2GuitarHeroGuitar_Data_t *report = (PS2GuitarHeroGuitar_Data_t *)m_buffer;
-        report->dpad = guitar_dpad_bindings[report->dpad];
+        report->dpad = guitar_dpad_bindings[report->dpad & 0x0F];
     }
     // The device can be rewired or removed while this instance still exists
     auto psx_dev = m_psx_dev.lock();

@@ -629,38 +629,70 @@ TEST_F(GamepadButton, OGXboxAnalogButtonKeepsTheHighest)
     EXPECT_EQ(report->y, 0xF0);
 }
 
-TEST_F(GamepadButton, SelectIsBackOnAGamepad)
-{
-    profile->select_to_dpad_left = true;
-    Report<PS4Gamepad_Data_t> report;
-    pressed(Gamepad_Back)->update_ps4(report.buf());
-    EXPECT_TRUE(report->back);
-    EXPECT_FALSE(report->dpadLeft);
-}
-
-TEST_F(GamepadButton, SelectCanBeDpadLeftOnGuitars)
+TEST_F(GamepadButton, SelectIsAlwaysSelect)
 {
     profile->subtype = GuitarHeroGuitar;
-    profile->select_to_dpad_left = true;
     Report<PS4Gamepad_Data_t> ps4;
     pressed(Gamepad_Back)->update_ps4(ps4.buf());
+    EXPECT_TRUE(ps4->back);
+    EXPECT_FALSE(ps4->dpadLeft);
+
+    Report<PS5Gamepad_Data_t> ps5;
+    pressed(Gamepad_Back)->update_ps5(ps5.buf());
+    EXPECT_TRUE(ps5->back);
+    EXPECT_FALSE(ps5->dpadLeft);
+
+    Report<XboxOneGamepad_Data_t> xb1;
+    pressed(Gamepad_Back)->update_xboxone(xb1.buf());
+    EXPECT_TRUE(xb1->back);
+    EXPECT_FALSE(xb1->dpadLeft);
+
+    Report<SwitchInputReport> nx;
+    pressed(Gamepad_Back)->update_switch(nx.buf());
+    EXPECT_TRUE(nx->back);
+    EXPECT_FALSE(nx->dpadLeft);
+}
+
+TEST_F(GamepadButton, StarPowerIsDpadLeftOnNewerConsoles)
+{
+    profile->subtype = GuitarHeroGuitar;
+    Report<PS4Gamepad_Data_t> ps4;
+    pressed(Gamepad_StarPower)->update_ps4(ps4.buf());
     EXPECT_FALSE(ps4->back);
     EXPECT_TRUE(ps4->dpadLeft);
 
     Report<PS5Gamepad_Data_t> ps5;
-    pressed(Gamepad_Back)->update_ps5(ps5.buf());
+    pressed(Gamepad_StarPower)->update_ps5(ps5.buf());
     EXPECT_FALSE(ps5->back);
     EXPECT_TRUE(ps5->dpadLeft);
 
     Report<XboxOneGamepad_Data_t> xb1;
-    pressed(Gamepad_Back)->update_xboxone(xb1.buf());
+    pressed(Gamepad_StarPower)->update_xboxone(xb1.buf());
     EXPECT_FALSE(xb1->back);
     EXPECT_TRUE(xb1->dpadLeft);
 
     Report<SwitchInputReport> nx;
-    pressed(Gamepad_Back)->update_switch(nx.buf());
+    pressed(Gamepad_StarPower)->update_switch(nx.buf());
     EXPECT_FALSE(nx->back);
     EXPECT_TRUE(nx->dpadLeft);
+}
+
+TEST_F(GamepadButton, StarPowerIsSelectOnOtherConsoles)
+{
+    profile->subtype = GuitarHeroGuitar;
+    Report<XInputGamepad_Data_t> x360;
+    pressed(Gamepad_StarPower)->update_xinput(x360.buf());
+    EXPECT_TRUE(x360->back);
+    EXPECT_FALSE(x360->dpadLeft);
+
+    Report<PS3ThirdPartyGamepad_Data_t> ps3;
+    pressed(Gamepad_StarPower)->update_ps3(ps3.buf());
+    EXPECT_TRUE(ps3->back);
+    EXPECT_FALSE(ps3->dpadLeft);
+
+    Report<PS2GuitarHeroGuitar_Data_t> ps2;
+    pressed<GuitarHeroGuitarGamepadButtonMapping>(Gamepad_StarPower)->update_ps2(ps2.buf());
+    EXPECT_TRUE(ps2->back);
 }
 
 TEST_F(GamepadButton, PS5CaptureIsTheTouchpad)

@@ -117,6 +117,8 @@ public:
 protected:
     GamepadButtonType nintendo_button() const;
     GamepadButtonType gamecube_button() const;
+    // Mapped to Gamepad_StarPower, which m_mapping holds as Gamepad_Back
+    bool m_star_power = false;
 };
 
 class PS3GamepadButtonMapping : public GamepadButtonMapping

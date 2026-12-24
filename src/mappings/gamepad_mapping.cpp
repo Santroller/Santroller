@@ -835,6 +835,13 @@ const uint8_t GamepadButtonMapping::dpad_bindings[16] = {
 };
 GamepadButtonMapping::GamepadButtonMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile) : ButtonMapping(mapping, std::move(input), id, profile)
 {
+    // Star power is select everywhere that doesn't check m_star_power
+    if (m_mapping.mapping.which_mapping == proto_Output_gamepadButton_tag &&
+        m_mapping.mapping.mapping.gamepadButton == Gamepad_StarPower)
+    {
+        m_star_power = true;
+        m_mapping.mapping.mapping.gamepadButton = Gamepad_Back;
+    }
 }
 
 // The legend to press on a Nintendo pad. In legend based mode that is the mapped legend, while in
@@ -1070,7 +1077,7 @@ void GamepadButtonMapping::update_switch(uint8_t *buf)
         report->start |= m_last_value;
         break;
     case Gamepad_Back:
-        if (m_profile->select_as_dpad_left())
+        if (m_star_power)
         {
             report->dpadLeft |= m_last_value;
             break;
@@ -1414,7 +1421,7 @@ void GamepadButtonMapping::update_ps4(uint8_t *buf)
         report->start |= m_last_value;
         break;
     case Gamepad_Back:
-        if (m_profile->select_as_dpad_left())
+        if (m_star_power)
         {
             report->dpadLeft |= m_last_value;
             break;
@@ -1482,7 +1489,7 @@ void GamepadButtonMapping::update_ps5(uint8_t *buf)
         report->start |= m_last_value;
         break;
     case Gamepad_Back:
-        if (m_profile->select_as_dpad_left())
+        if (m_star_power)
         {
             report->dpadLeft |= m_last_value;
             break;
@@ -1662,7 +1669,7 @@ void GamepadButtonMapping::update_xboxone(uint8_t *buf)
         report->start |= m_last_value;
         break;
     case Gamepad_Back:
-        if (m_profile->select_as_dpad_left())
+        if (m_star_power)
         {
             report->dpadLeft |= m_last_value;
             break;

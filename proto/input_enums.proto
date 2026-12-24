@@ -37,6 +37,9 @@ enum GamepadButtonType {
   // right pad finger 2.
   Gamepad_Touch1 = 24;
   Gamepad_Touch2 = 25;
+  // Output only, for 5-fret guitars: D-pad Left on Xbox One / Series, PS4 / 5 and Switch, where games use it
+  // to activate star power, and the same as Gamepad_Back everywhere else
+  Gamepad_StarPower = 26;
 }
 enum GamepadAxisType {
   Gamepad_LeftStickX = 1;

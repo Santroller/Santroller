@@ -66,7 +66,8 @@ public:
     bool ps3_on_rpcs3 = true;
     bool gamecube_adapter_winusb = false;
     bool disconnect_bluetooth_on_suspend = false;
-    bool select_to_dpad_left = false;
+    // Legacy: Gamepad_Back mappings load as Gamepad_StarPower, see ProfileOpts.selectToDpadLeft
+    bool select_is_star_power = false;
     // The least time between reports sent over USB, 0 for no limit, see minReportIntervalMs
     uint32_t min_report_interval_us = 0;
     uint8_t socd_held = 0;
@@ -74,10 +75,6 @@ public:
     uint8_t socd_newest[2] = {0, 0};
     // Gamepad face buttons are mapped by position instead of by legend, see protocols/face_buttons.hpp
     bool position_based_face_buttons = false;
-    bool select_as_dpad_left() const
-    {
-        return select_to_dpad_left && (subtype == GuitarHeroGuitar || subtype == RockBandGuitar);
-    }
     bool per_kind_slot_ids = false;
     uint32_t profile_id;
     // Inactive profiles only load their opts and triggers; the config tool loads the rest on demand

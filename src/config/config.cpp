@@ -457,6 +457,13 @@ bool load_mapping(pb_istream_t *stream, const pb_field_t *field, void **arg)
         proto_mapping.rapidTrigger.actuationValue = proto_mapping.triggerValue;
     }
 
+    if (profile->select_is_star_power &&
+        proto_mapping.mapping.which_mapping == proto_Output_gamepadButton_tag &&
+        proto_mapping.mapping.mapping.gamepadButton == Gamepad_Back)
+    {
+        proto_mapping.mapping.mapping.gamepadButton = Gamepad_StarPower;
+    }
+
     std::unique_ptr<Input> input =
         make_input(proto_mapping.input, *context, stream);
     size_t mapping_id = profile->mappings.size();
@@ -928,8 +935,9 @@ bool load_opts(pb_istream_t *stream, const pb_field_t *field, void **arg)
     profile->ps3_on_rpcs3 = rpcs3_passthrough_supported(opts.deviceToEmulate) &&
                             (!opts.has_ps3OnRpcs3 || opts.ps3OnRpcs3);
     profile->gamecube_adapter_winusb = opts.has_gameCubeAdapterWinUsb && opts.gameCubeAdapterWinUsb;
-    profile->select_to_dpad_left =
-        opts.has_selectToDpadLeft && opts.selectToDpadLeft;
+    profile->select_is_star_power =
+        opts.has_selectToDpadLeft && opts.selectToDpadLeft &&
+        (opts.deviceToEmulate == GuitarHeroGuitar || opts.deviceToEmulate == RockBandGuitar);
     profile->socd_mode = opts.has_socdMode ? opts.socdMode : SocdOff;
     profile->min_report_interval_us =
         opts.has_minReportIntervalMs ? opts.minReportIntervalMs * 1000 : 0;

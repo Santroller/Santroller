@@ -28,6 +28,8 @@ endif()
 set(SANTROLLER_BOARD_VARIANTS pico_w_compat pico2_w_compat CACHE STRING "Board variants to build")
 option(SANTROLLER_VARIANT_DRIVER "Configure this build tree as a board variant driver" OFF)
 option(SANTROLLER_VARIANT_BUILD "Internal flag for single-board variant builds" OFF)
+# The debug info only ends up in the elf, so builds that don't keep the elf (CI) can compile faster without it
+option(SANTROLLER_DEBUG_INFO "Compile with debug info" ON)
 option(ENABLE_WIFI "Enable WiFi support (CYW43 driver)" ON)
 set(ENABLE_XBOX_WIRELESS ON CACHE BOOL "Enable Xbox Wireless Adapter support")
 
@@ -84,6 +86,10 @@ if(SANTROLLER_VARIANT_DRIVER AND NOT SANTROLLER_VARIANT_BUILD)
 
   project(santroller_variants NONE)
 
+  # Has to be a number: without one, make starts every compile at once and runs out of memory
+  cmake_host_system_information(RESULT SANTROLLER_HOST_CORES QUERY NUMBER_OF_LOGICAL_CORES)
+  set(SANTROLLER_BUILD_JOBS ${SANTROLLER_HOST_CORES} CACHE STRING "Compile jobs for each board variant")
+
   add_custom_target(prepare_board_variants
     COMMAND ${CMAKE_COMMAND} -E rm -f "${CMAKE_BINARY_DIR}/santroller.uf2" "${CMAKE_BINARY_DIR}/santroller_fota.uf2" "${CMAKE_BINARY_DIR}/santroller_fota_image.bin"
   )
@@ -108,14 +114,20 @@ if(SANTROLLER_VARIANT_DRIVER AND NOT SANTROLLER_VARIANT_BUILD)
         -DSANTROLLER_GIT_REPO_VERSION=${SANTROLLER_GIT_REPO_VERSION}
         -DSANTROLLER_GIT_REPO_BUILD_ID=${SANTROLLER_GIT_REPO_BUILD_ID}
         -DSANTROLLER_SHARED_GENERATED_DIR=${CMAKE_BINARY_DIR}/generated
+        -DSANTROLLER_DEBUG_INFO=${SANTROLLER_DEBUG_INFO}
         -DSANTROLLER_VARIANT_BUILD=ON
-      COMMAND ${CMAKE_COMMAND} --build "${SANTROLLER_VARIANT_BINARY_DIR}" --parallel 2
+      COMMAND ${CMAKE_COMMAND} --build "${SANTROLLER_VARIANT_BINARY_DIR}" --parallel ${SANTROLLER_BUILD_JOBS}
       COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SANTROLLER_VARIANT_BINARY_DIR}/santroller.uf2" "${CMAKE_BINARY_DIR}/santroller_${SANTROLLER_VARIANT}.uf2"
       COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SANTROLLER_VARIANT_BINARY_DIR}/santroller_fota.uf2" "${CMAKE_BINARY_DIR}/santroller_${SANTROLLER_VARIANT}_fota.uf2"
       COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SANTROLLER_VARIANT_BINARY_DIR}/santroller_fota_image.bin" "${CMAKE_BINARY_DIR}/santroller_${SANTROLLER_VARIANT}.bin"
       COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SANTROLLER_VARIANT_BINARY_DIR}/santroller_layout.json" "${CMAKE_BINARY_DIR}/santroller_${SANTROLLER_VARIANT}_layout.json"
     )
     add_dependencies(build_${SANTROLLER_VARIANT} prepare_board_variants)
+    # One after the other, as each already uses every core
+    if(SANTROLLER_PREVIOUS_VARIANT)
+      add_dependencies(build_${SANTROLLER_VARIANT} build_${SANTROLLER_PREVIOUS_VARIANT})
+    endif()
+    set(SANTROLLER_PREVIOUS_VARIANT ${SANTROLLER_VARIANT})
   endforeach()
 
   return()
@@ -156,6 +168,10 @@ add_compile_options(-Wall
   -Wno-unused-function # we have some for the docs that aren't called
   -Werror=return-type
 )
+if(NOT SANTROLLER_DEBUG_INFO)
+  # Comes after the build type's -g, so it wins
+  add_compile_options(-g0)
+endif()
 
 include(compile_proto.cmake)
 compile_proto()

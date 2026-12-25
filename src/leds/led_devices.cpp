@@ -180,6 +180,10 @@ bool Xbox360RfLedDevice::supports_brightness()
 {
     return false;
 }
+Xbox360RfLedDevice::~Xbox360RfLedDevice()
+{
+    Xbox360RfLedDevice::off();
+}
 void Xbox360RfLedDevice::setup()
 {
 }
@@ -335,6 +339,10 @@ LedId GpioLedDevice::pin_id(int32_t pin)
     return {&pico_pins, (uint32_t)pin};
 }
 
+GpioLedDevice::~GpioLedDevice()
+{
+    write_pin(m_device, 0);
+}
 void GpioLedDevice::setup()
 {
     setup_pin(m_device);
@@ -379,7 +387,14 @@ GpioGroupLedDevice::GpioGroupLedDevice(proto_GpioGroupLedDevice device, std::sha
 }
 GpioGroupLedDevice::~GpioGroupLedDevice()
 {
-    if (m_used)
+    if (!m_peripheral)
+    {
+        for (auto &pin : m_pins)
+        {
+            GpioLedDevice::write_pin(pin, 0);
+        }
+    }
+    else if (m_used)
     {
         for (auto &pin : m_pins)
         {

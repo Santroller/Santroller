@@ -59,6 +59,8 @@ public:
     {
         setup();
     }
+    // Nothing else turns the pin off once its profile is no longer active
+    ~GpioLedDevice();
     void off();
     void write_val(uint16_t val);
     void write_val_raw(uint8_t index, uint8_t r, uint8_t g, uint8_t b, uint8_t brightness);
@@ -157,6 +159,8 @@ public:
     {
         setup();
     }
+    // The module is kept when the config reloads, so it'd keep showing them
+    ~Xbox360RfLedDevice();
     void off();
     void write_val(uint16_t val);
     void write_val_raw(uint8_t index, uint8_t r, uint8_t g, uint8_t b, uint8_t brightness);

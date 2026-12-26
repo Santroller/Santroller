@@ -49,6 +49,7 @@ extern "C"
     bool __real_usbd_edpt_open(uint8_t rhport, tusb_desc_endpoint_t const *desc_ep);
     void __real_usbd_edpt_stall(uint8_t rhport, uint8_t ep_addr);
     bool __real_usbd_edpt_stalled(uint8_t rhport, uint8_t ep_addr);
+    void __real_usbd_edpt_abort(uint8_t rhport, uint8_t ep_addr);
     bool __real_tud_mounted(void);
     bool __real_tud_suspended(void);
     bool __real_tud_remote_wakeup(void);
@@ -172,6 +173,20 @@ extern "C"
             return __real_usbd_edpt_stalled(rhport, ep_addr);
         }
         return backend && backend->edpt_stalled(ep_addr);
+    }
+
+    void __wrap_usbd_edpt_abort(uint8_t rhport, uint8_t ep_addr)
+    {
+        UsbPortBackend *backend;
+        if (!on_hub(backend))
+        {
+            __real_usbd_edpt_abort(rhport, ep_addr);
+            return;
+        }
+        if (backend)
+        {
+            backend->edpt_abort(ep_addr);
+        }
     }
 
     bool __wrap_tud_mounted(void)

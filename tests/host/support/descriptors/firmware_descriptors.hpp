@@ -33,10 +33,10 @@ inline constexpr uint8_t kHidGamepadButtonsBattery[] = {
 inline constexpr uint8_t kHidGamepadHatBattery[] = {
     TUD_HID_REPORT_DESC_GAME_CONTROLLER(HID_REPORT_ID(ReportIdGamepad), TUD_HID_REPORT_DESC_GAME_CONTROLLER_HAT_SWITCH, TUD_HID_REPORT_DESC_BATTERY())};
 
-// src/emulation/usb/hid_keyboard_device.cpp:18-20
-inline constexpr uint8_t kHidKeyboard[] = {TUD_HID_REPORT_DESC_KEYBOARD_10KRO(HID_REPORT_ID(KEYBOARD_REPORT_ID)),
-                                           TUD_HID_REPORT_DESC_MOUSE(HID_REPORT_ID(MOUSE_REPORT_ID)),
-                                           TUD_HID_REPORT_DESC_CONSUMER_MULTI(HID_REPORT_ID(CONSUMER_REPORT_ID))};
+// src/emulation/usb/hid_keyboard_device.cpp
+inline constexpr uint8_t kHidKeyboard[] = {TUD_HID_REPORT_DESC_KEYBOARD_10KRO()};
+inline constexpr uint8_t kHidMouse[] = {TUD_HID_REPORT_DESC_MOUSE(HID_REPORT_ID(MOUSE_REPORT_ID)),
+                                        TUD_HID_REPORT_DESC_CONSUMER_MULTI(HID_REPORT_ID(CONSUMER_REPORT_ID))};
 
 // src/emulation/usb/ps3_device.cpp:167-172
 inline constexpr uint8_t kPs3ThirdParty[] = {TUD_HID_REPORT_DESC_PS3_THIRDPARTY_GAMEPAD()};
@@ -113,7 +113,9 @@ inline std::vector<NamedDescriptor> all_descriptors()
         {"HidGamepadHatBattery", bytes_of(kHidGamepadHatBattery), Transport::Usb, "src/emulation/usb/hid_gamepad_device.cpp",
          "desc_hid_report_hat_battery[]={TUD_HID_REPORT_DESC_GAME_CONTROLLER(HID_REPORT_ID(ReportIdGamepad),TUD_HID_REPORT_DESC_GAME_CONTROLLER_HAT_SWITCH,TUD_HID_REPORT_DESC_BATTERY())};"},
         {"HidKeyboard", bytes_of(kHidKeyboard), Transport::Usb, "src/emulation/usb/hid_keyboard_device.cpp",
-         "desc_hid_keyboard_report[]={TUD_HID_REPORT_DESC_KEYBOARD_10KRO(HID_REPORT_ID(KEYBOARD_REPORT_ID)),TUD_HID_REPORT_DESC_MOUSE(HID_REPORT_ID(MOUSE_REPORT_ID)),TUD_HID_REPORT_DESC_CONSUMER_MULTI(HID_REPORT_ID(CONSUMER_REPORT_ID))};"},
+         "desc_hid_keyboard_report[]={TUD_HID_REPORT_DESC_KEYBOARD_10KRO()};"},
+        {"HidMouse", bytes_of(kHidMouse), Transport::Usb, "src/emulation/usb/hid_keyboard_device.cpp",
+         "desc_hid_mouse_report[]={TUD_HID_REPORT_DESC_MOUSE(HID_REPORT_ID(MOUSE_REPORT_ID)),TUD_HID_REPORT_DESC_CONSUMER_MULTI(HID_REPORT_ID(CONSUMER_REPORT_ID))};"},
         {"Ps3ThirdParty", bytes_of(kPs3ThirdParty), Transport::Usb, "src/emulation/usb/ps3_device.cpp",
          "desc_hid_report_ps3_thirdparty[]={TUD_HID_REPORT_DESC_PS3_THIRDPARTY_GAMEPAD()};"},
         {"Ps3FirstParty", bytes_of(kPs3FirstParty), Transport::Usb, "src/emulation/usb/ps3_device.cpp",

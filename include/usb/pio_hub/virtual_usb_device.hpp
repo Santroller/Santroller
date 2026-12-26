@@ -43,6 +43,7 @@ public:
     bool edpt_release(uint8_t ep_addr) override;
     void edpt_stall(uint8_t ep_addr) override;
     bool edpt_stalled(uint8_t ep_addr) override;
+    void edpt_abort(uint8_t ep_addr) override;
     bool mounted() override { return m_cfg_num != 0; }
     bool suspended() override { return m_suspended; }
     bool remote_wakeup() override { return false; }

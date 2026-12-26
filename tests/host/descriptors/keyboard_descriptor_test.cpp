@@ -7,9 +7,9 @@
 // src/emulation/usb/hid_keyboard_device.cpp), and its bluetooth twin (bt_descriptors.cpp, sent from
 // BTGamepadDevice::process in bt_gamepad.cpp).
 //
-// Pairing, from the code that sends the reports: send_report(sizeof(keyboard), KEYBOARD_REPORT_ID,
-// &keyboard) and the same for ConsumerReport / MouseReport, so the structs don't include the report id.
-// set_report reads the lock lights from buffer[1] after the report id.
+// Over USB the keyboard is a boot keyboard on its own interface, so it has no report id, and the mouse and
+// media keys share a second interface with ids. Bluetooth has them all on one service, with ids for each.
+// The structs don't include the report id.
 
 using namespace hid_desc;
 
@@ -21,29 +21,36 @@ Descriptor keyboard()
     EXPECT_TRUE(d.ok) << d.error;
     return d;
 }
+Descriptor mouse()
+{
+    auto d = parse(kHidMouse);
+    EXPECT_TRUE(d.ok) << d.error;
+    return d;
+}
+constexpr uint8_t kNoId = 0;
 } // namespace
 
 TEST(KeyboardDescriptor, ReportSizesMatchTheStructs)
 {
     auto d = keyboard();
-    EXPECT_EQ(d.report_bytes(ReportType::Input, KEYBOARD_REPORT_ID), sizeof(KeyboardReport));
-    EXPECT_EQ(d.report_bytes(ReportType::Input, MOUSE_REPORT_ID), sizeof(MouseReport));
-    EXPECT_EQ(d.report_bytes(ReportType::Input, CONSUMER_REPORT_ID), sizeof(ConsumerReport));
-    // the lock lights: one byte after the id
-    EXPECT_EQ(d.report_bytes(ReportType::Output, KEYBOARD_REPORT_ID), 1u);
-    EXPECT_EQ(d.reports().size(), 4u);
+    EXPECT_EQ(d.report_bytes(ReportType::Input, kNoId), sizeof(KeyboardReport));
+    // the lock lights
+    EXPECT_EQ(d.report_bytes(ReportType::Output, kNoId), 1u);
+    EXPECT_EQ(d.reports().size(), 2u);
+
+    auto m = mouse();
+    EXPECT_EQ(m.report_bytes(ReportType::Input, MOUSE_REPORT_ID), sizeof(MouseReport));
+    EXPECT_EQ(m.report_bytes(ReportType::Input, CONSUMER_REPORT_ID), sizeof(ConsumerReport));
+    EXPECT_EQ(m.reports().size(), 2u);
 }
 
-TEST(KeyboardDescriptor, EndpointHoldsTheLargestReport)
+TEST(KeyboardDescriptor, EndpointsHoldTheLargestReport)
 {
-    // config_descriptor() sizes the endpoint as sizeof(KeyboardReport) + 1
-    auto d = keyboard();
-    for (const auto &[report, bits] : d.report_bits)
-    {
-        if (report.first != ReportType::Input)
-            continue;
-        EXPECT_LE(d.wire_bytes(report.first, report.second), sizeof(KeyboardReport) + 1) << int(report.second);
-    }
+    // config_descriptor() sizes the endpoints as sizeof(KeyboardReport) and sizeof(ConsumerReport) + 1
+    EXPECT_EQ(keyboard().wire_bytes(ReportType::Input, kNoId), sizeof(KeyboardReport));
+    auto m = mouse();
+    for (const auto &[report, bits] : m.report_bits)
+        EXPECT_LE(m.wire_bytes(report.first, report.second), sizeof(ConsumerReport) + 1) << int(report.second);
 }
 
 TEST(KeyboardDescriptor, KeyboardFields)
@@ -53,14 +60,14 @@ TEST(KeyboardDescriptor, KeyboardFields)
     const FieldBits modifier = FIELD(KeyboardReport, modifier);
     for (uint16_t key = 0xE0; key <= 0xE7; key++)
     {
-        const Element *e = d.find(ReportType::Input, KEYBOARD_REPORT_ID, usage(kPageKeyboard, key));
+        const Element *e = d.find(ReportType::Input, kNoId, usage(kPageKeyboard, key));
         ASSERT_NE(e, nullptr) << std::hex << key;
         EXPECT_EQ(e->bit_size, 1u);
         EXPECT_EQ(e->bit_offset, modifier.bit + (key - 0xE0));
     }
     // then the reserved byte
     const FieldBits reserved = FIELD(KeyboardReport, reserved);
-    const Element *pad = d.element_at(ReportType::Input, KEYBOARD_REPORT_ID, reserved.bit);
+    const Element *pad = d.element_at(ReportType::Input, kNoId, reserved.bit);
     ASSERT_NE(pad, nullptr);
     EXPECT_TRUE(pad->constant());
     EXPECT_EQ(pad->bit_size, 8u);
@@ -69,7 +76,7 @@ TEST(KeyboardDescriptor, KeyboardFields)
     const FieldBits keys = ARRAY_FIELD(KeyboardReport, keycode);
     const MainItem *array = nullptr;
     for (const auto &item : d.items)
-        if (item.type == ReportType::Input && item.report_id == KEYBOARD_REPORT_ID && !(item.flags & kVariable))
+        if (item.type == ReportType::Input && item.report_id == kNoId && !(item.flags & kVariable))
             array = &item;
     ASSERT_NE(array, nullptr);
     EXPECT_EQ(array->bit_offset, keys.bit);
@@ -97,10 +104,10 @@ TEST(KeyboardDescriptor, BootLayoutPrefix)
 TEST(KeyboardDescriptor, LockLights)
 {
     auto d = keyboard();
-    // Num Lock, Caps Lock, Scroll Lock, Compose, Kana in bits 0 - 4 of the byte after the id
+    // Num Lock, Caps Lock, Scroll Lock, Compose, Kana in bits 0 - 4 of the only byte
     for (uint16_t led = 1; led <= 5; led++)
     {
-        const Element *e = d.find(ReportType::Output, KEYBOARD_REPORT_ID, usage(kPageLed, led));
+        const Element *e = d.find(ReportType::Output, kNoId, usage(kPageLed, led));
         ASSERT_NE(e, nullptr) << led;
         EXPECT_EQ(e->bit_offset, led - 1u);
     }
@@ -108,7 +115,7 @@ TEST(KeyboardDescriptor, LockLights)
 
 TEST(KeyboardDescriptor, MouseFields)
 {
-    auto d = keyboard();
+    auto d = mouse();
     // buttons 1 - 5 in the low bits of the buttons byte
     const FieldBits buttons = FIELD(MouseReport, buttons);
     for (uint16_t n = 1; n <= 5; n++)
@@ -128,7 +135,7 @@ TEST(KeyboardDescriptor, MouseFields)
 
 TEST(KeyboardDescriptor, ConsumerFields)
 {
-    auto d = keyboard();
+    auto d = mouse();
     // CONSUMER_REPORT_KEYS 16 bit consumer usages, as an array
     const FieldBits usages = ARRAY_FIELD(ConsumerReport, usage);
     std::vector<const MainItem *> items;
@@ -147,8 +154,20 @@ TEST(KeyboardDescriptor, ConsumerFields)
     EXPECT_EQ(array.logical_max, 0x3FF);
 }
 
-TEST(BtKeyboardDescriptor, SameLayoutAsUsb)
+TEST(BtKeyboardDescriptor, SameReportsAsUsb)
 {
-    EXPECT_EQ(std::vector<uint8_t>(desc_hid_report_keyboard, desc_hid_report_keyboard + desc_hid_report_keyboard_len),
-              bytes_of(kHidKeyboard));
+    auto bt = parse(std::vector<uint8_t>(desc_hid_report_keyboard, desc_hid_report_keyboard + desc_hid_report_keyboard_len));
+    ASSERT_TRUE(bt.ok) << bt.error;
+    auto k = keyboard();
+    auto m = mouse();
+    EXPECT_EQ(bt.report_bits.at({ReportType::Input, KEYBOARD_REPORT_ID}), k.report_bits.at({ReportType::Input, kNoId}));
+    EXPECT_EQ(bt.report_bits.at({ReportType::Output, KEYBOARD_REPORT_ID}), k.report_bits.at({ReportType::Output, kNoId}));
+    for (const auto &[report, bits] : m.report_bits)
+        EXPECT_EQ(bt.report_bits.at(report), bits) << int(report.second);
+    EXPECT_EQ(bt.reports().size(), 4u);
+
+    // and the same bytes, apart from the keyboard's report id
+    std::vector<uint8_t> expected = {TUD_HID_REPORT_DESC_KEYBOARD_10KRO(HID_REPORT_ID(KEYBOARD_REPORT_ID))};
+    expected.insert(expected.end(), std::begin(kHidMouse), std::end(kHidMouse));
+    EXPECT_EQ(std::vector<uint8_t>(desc_hid_report_keyboard, desc_hid_report_keyboard + desc_hid_report_keyboard_len), expected);
 }

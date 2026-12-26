@@ -81,6 +81,7 @@ extern "C"
     bool usbd_edpt_open(uint8_t, tusb_desc_endpoint_t const *) { return true; }
     void usbd_edpt_stall(uint8_t, uint8_t) {}
     bool usbd_edpt_stalled(uint8_t, uint8_t) { return false; }
+    void usbd_edpt_abort(uint8_t, uint8_t) {}
     bool tud_mounted(void) { return fake_native::mounted; }
     bool tud_suspended(void) { return false; }
     bool tud_remote_wakeup(void) { return false; }

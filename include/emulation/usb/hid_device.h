@@ -69,6 +69,8 @@ public:
     }
     // The reply to a deferred GET_REPORT, once its request finished. Returns its length
     virtual uint16_t deferred_report_done(uint8_t report_id, const AuthRequest &request, uint8_t *buffer, uint16_t reqlen);
+    // The host picked the other of the boot and report protocols
+    virtual void protocol_changed() {}
     // Sends the reply to a deferred GET_REPORT if its request finished. From process(), so it goes to
     // the port the device is on
     void service_deferred_report();
@@ -260,12 +262,36 @@ private:
     int constant_force;
     int vibration_on;
 };
+// The mouse and media keys' interface, which HIDKeyboardDevice owns and sends the reports for
+class HIDMouseInterface : public HIDDevice
+{
+public:
+    void initialize();
+    void process(bool full_poll, bool send_events) {}
+    size_t compatible_section_descriptor(uint8_t *desc, size_t remaining) { return 0; }
+    size_t config_descriptor(uint8_t *desc, size_t remaining);
+    size_t device_name(uint8_t idx, char *desc) { return 0; }
+    void device_descriptor(tusb_desc_device_t *desc) {}
+    const uint8_t *report_descriptor();
+    uint16_t report_desc_len();
+    uint16_t get_report(uint8_t report_id, hid_report_type_t report_type, uint8_t *buffer, uint16_t reqlen) { return 0; }
+    void set_report(uint8_t report_id, hid_report_type_t report_type, uint8_t const *buffer, uint16_t bufsize) {}
+    bool owns_endpoint(uint8_t ep_addr) const { return ep_addr == m_epin; }
+};
+
+// A boot keyboard, then the mouse and media keys on an interface of their own. Some hosts (eg the Switch 2)
+// only take boot keyboards, and those can't have report ids, which sharing an interface would need
 class HIDKeyboardDevice : public HIDDevice
 {
 public:
     HIDKeyboardDevice();
     void initialize();
     void process(bool full_poll, bool send_events);
+    uint8_t interface_count() const override { return 2; }
+    void protocol_changed() override;
+    bool interrupt_xfer(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_bytes) override;
+    bool control_transfer(uint8_t stage, tusb_control_request_t const *request) override;
+    uint16_t open(tusb_desc_interface_t const *itf_desc, uint16_t max_len) override;
     size_t compatible_section_descriptor(uint8_t *desc, size_t remaining);
     size_t config_descriptor(uint8_t *desc, size_t remaining);
     size_t device_name(uint8_t idx, char *desc);
@@ -276,5 +302,8 @@ public:
     void set_report(uint8_t report_id, hid_report_type_t report_type, uint8_t const *buffer, uint16_t bufsize);
 
 private:
+    // The keyboard report's length in the protocol the host picked
+    uint8_t keyboard_report_len() const;
     KeyboardMouseReports m_reports;
+    HIDMouseInterface m_mouse;
 };

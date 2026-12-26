@@ -524,3 +524,11 @@ bool VirtualUsbDevice::edpt_stalled(uint8_t ep_addr)
 {
     return pio_usb_mdev_stalled(m_port, ep_addr);
 }
+
+void VirtualUsbDevice::edpt_abort(uint8_t ep_addr)
+{
+    // The stall drops the transfer and the clear leaves the endpoint idle. This resets the data toggle too
+    pio_usb_mdev_stall(m_port, ep_addr);
+    pio_usb_mdev_clear_stall(m_port, ep_addr);
+    ep_state(ep_addr) = {};
+}

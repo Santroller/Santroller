@@ -4,7 +4,8 @@
 #include <vector>
 #include "profiles/profile.hpp"
 
-// The keyboard and mouse share one HID interface (USB) / service (BLE), told apart by report id
+// Over BLE the keyboard, mouse and media keys share one HID service, told apart by report id. Over USB the
+// keyboard has an interface of its own without an id, and the other two share one
 #define KEYBOARD_REPORT_ID 1
 #define MOUSE_REPORT_ID 2
 #define CONSUMER_REPORT_ID 3
@@ -48,6 +49,8 @@ public:
     // The keyboard report, if it changed since it was last sent
     bool keyboard_pending(KeyboardReport &report) const;
     void keyboard_sent(const KeyboardReport &report);
+    // Sends the keyboard report again even if it hasn't changed, for when the last one may not have arrived
+    void resend_keyboard() { m_sent_keyboard = false; }
     // The media key report, if it changed since it was last sent
     bool consumer_pending(ConsumerReport &report) const;
     void consumer_sent(const ConsumerReport &report);

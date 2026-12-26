@@ -19,7 +19,7 @@ target_include_directories(usbhub_tests PRIVATE
 target_compile_options(usbhub_tests PRIVATE -Wall -Wextra -Wno-volatile -Wno-missing-field-initializers -Wno-unused-parameter)
 # The same wrapping as the firmware (see CMakeLists.txt), so the test device's tinyusb calls take the same route
 foreach(fn tud_control_xfer tud_control_status usbd_edpt_xfer usbd_edpt_busy usbd_edpt_claim usbd_edpt_release
-        usbd_open_edpt_pair usbd_edpt_open usbd_edpt_stall usbd_edpt_stalled tud_mounted tud_suspended tud_remote_wakeup)
+        usbd_open_edpt_pair usbd_edpt_open usbd_edpt_stall usbd_edpt_stalled usbd_edpt_abort tud_mounted tud_suspended tud_remote_wakeup)
   target_link_options(usbhub_tests PRIVATE -Wl,--wrap=${fn})
 endforeach()
 target_link_libraries(usbhub_tests PRIVATE santroller_headers GTest::gtest_main)

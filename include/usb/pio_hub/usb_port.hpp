@@ -53,6 +53,7 @@ public:
     virtual bool edpt_release(uint8_t ep_addr) = 0;
     virtual void edpt_stall(uint8_t ep_addr) = 0;
     virtual bool edpt_stalled(uint8_t ep_addr) = 0;
+    virtual void edpt_abort(uint8_t ep_addr) = 0;
     virtual bool mounted() = 0;
     virtual bool suspended() = 0;
     virtual bool remote_wakeup() = 0;

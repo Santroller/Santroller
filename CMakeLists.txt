@@ -608,7 +608,7 @@ set_source_files_properties(
 # The tinyusb calls the emulated devices make, sent to the USB hub output's devices while one of its ports is
 # current (see usb/pio_hub/usb_port.hpp)
 foreach(fn tud_control_xfer tud_control_status usbd_edpt_xfer usbd_edpt_busy usbd_edpt_claim usbd_edpt_release
-        usbd_open_edpt_pair usbd_edpt_open usbd_edpt_stall usbd_edpt_stalled tud_mounted tud_suspended tud_remote_wakeup)
+        usbd_open_edpt_pair usbd_edpt_open usbd_edpt_stall usbd_edpt_stalled usbd_edpt_abort tud_mounted tud_suspended tud_remote_wakeup)
   target_link_options(${TARGET} PRIVATE -Wl,--wrap=${fn})
 endforeach()
 target_compile_definitions(${TARGET} PRIVATE PFB_RESERVED_FILESYSTEM_SIZE_KB=${PFB_RESERVED_FILESYSTEM_SIZE_KB})

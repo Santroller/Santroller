@@ -37,11 +37,11 @@ uint16_t HIDDevice::open(tusb_desc_interface_t const *desc_itf, uint16_t max_len
 
     TU_VERIFY(usbd_open_edpt_pair(TUD_OPT_RHPORT, p_desc, desc_itf->bNumEndpoints, TUSB_XFER_INTERRUPT, &m_epout, &m_epin), 0);
 
+    // Boot devices start in report protocol too, until the host picks boot protocol
     protocol_mode = HID_PROTOCOL_REPORT;
     if (desc_itf->bInterfaceSubClass == HID_SUBCLASS_BOOT)
     {
         itf_protocol = desc_itf->bInterfaceProtocol;
-        protocol_mode = HID_PROTOCOL_BOOT;
     }
 
     if (m_epout)
@@ -295,12 +295,15 @@ bool HIDDevice::control_transfer(uint8_t stage, tusb_control_request_t const *re
         case HID_REQ_CONTROL_SET_PROTOCOL:
             if (stage == CONTROL_STAGE_SETUP)
             {
-                tud_control_status(TUD_OPT_RHPORT, request);
-            }
-            else if (stage == CONTROL_STAGE_ACK)
-            {
-                protocol_mode = (uint8_t)request->wValue;
+                // Before the reply, as the host can ask for a report in the new protocol right after it
+                const uint8_t protocol = (uint8_t)request->wValue;
+                if (protocol != protocol_mode)
+                {
+                    protocol_mode = protocol;
+                    protocol_changed();
+                }
                 printf("protocol mode %d\r\n", protocol_mode);
+                tud_control_status(TUD_OPT_RHPORT, request);
             }
             break;
 

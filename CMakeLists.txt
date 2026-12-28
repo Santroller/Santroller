@@ -187,6 +187,9 @@ endif()
 
 add_compile_options(-fdata-sections -ffunction-sections)
 add_link_options(-Wl,--gc-sections)
+# Store identical constants once, even from different files (~3.4KB of flash). Two constants with the same contents
+# can then share an address, so don't tell constants apart by address.
+add_compile_options(-fmerge-all-constants)
 # Use relative paths for __FILE__ (asserts and logs) rather than baking absolute paths into flash.
 # Only affects macros, the debug info keeps full paths so debuggers still find the sources.
 add_compile_options(
@@ -421,6 +424,7 @@ add_executable(
   src/devices/bt/bt_classic_rx.cpp
   src/devices/bt/bluetooth_stack.cpp
   src/devices/bt/btstack_ram_flash_bank.cpp
+  src/devices/bt/btstack_aes.c
   src/devices/bt/usb_dongle_transport.cpp
   src/devices/usb/host/bt_dongle_host.cpp
   src/devices/bt/bt_host.cpp

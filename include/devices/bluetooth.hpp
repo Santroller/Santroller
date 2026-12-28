@@ -56,5 +56,7 @@ private:
 };
 
 void bt_discovery_stop();
+// Whether a reboot to recover bluetooth would lose nothing: the tool may have edits that aren't saved
+bool bt_reboot_allowed();
 void bt_discovery_on_device_found();
 void bt_classic_on_inquiry_complete_empty();

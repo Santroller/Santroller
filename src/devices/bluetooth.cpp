@@ -258,7 +258,6 @@ void BluetoothDevice::update_timeout()
     }
     printf("bt timeout, pwr off\r\n");
     m_timed_out = true;
-    bt_discovery_stop();
     stack.power_off();
 }
 
@@ -296,6 +295,12 @@ void bt_discovery_stop()
     s_scan_phase = SCAN_PHASE_IDLE;
     ble_stop_scan();
     btc_stop_scan();
+}
+
+bool bt_reboot_allowed()
+{
+    const auto &config = ConfigManager::instance();
+    return !config.is_working() && !config.is_updating_firmware() && !HIDConfigDevice::tool_may_be_open();
 }
 
 void bt_discovery_on_device_found()

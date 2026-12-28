@@ -1,8 +1,10 @@
 #include "devices/bt/bluetooth_stack.hpp"
 #include "devices/bt/bluetooth_status.hpp"
+#include "devices/bluetooth.hpp"
 
 #include <pico/cyw43_arch.h>
 #include "hardware/gpio.h"
+#include "hardware/watchdog.h"
 #include "devices/pins.hpp"
 #include "pico/cyw43_driver.h"
 #include "hardware/structs/pads_bank0.h"
@@ -331,6 +333,9 @@ void BluetoothStack::power_off()
     if (m_initialized && m_powered)
     {
         printf("bt pwr off\r\n");
+        // HCI is reset with no event for a scan it cuts off
+        bt_discovery_stop();
+        m_watchdog.reset();
         hci_power_control(HCI_POWER_OFF);
         m_powered = false;
     }
@@ -432,6 +437,73 @@ bool BluetoothStack::local_address(uint8_t addr[6]) const
     memcpy(addr, local, sizeof(local));
     return true;
 }
+
+// Restarts HCI: power off (which gives up on a controller that isn't answering after a second), then once it is
+// off, power on again. Without a USB adapter that then waits for one to reset
+void BluetoothStack::continue_restart()
+{
+    BtStackLock lock;
+    if (!m_restarting || !m_powered)
+    {
+        return;
+    }
+    if (hci_get_state() == HCI_STATE_OFF)
+    {
+        int err = hci_power_control(HCI_POWER_ON);
+        printf("bt restart %d\r\n", err);
+        m_restarting = false;
+        m_led_known = false;
+    }
+    else if (hci_get_state() != HCI_STATE_HALTING)
+    {
+        bt_discovery_stop();
+        hci_power_control(HCI_POWER_OFF);
+    }
+}
+
+void BluetoothStack::update_watchdog()
+{
+    if (!m_powered)
+    {
+        return;
+    }
+    BtStackLock lock;
+    uint16_t opcode = 0;
+    uint8_t inquiry_state = 0;
+    const bool pending = hci_command_pending(&opcode, &inquiry_state);
+    switch (m_watchdog.update(hci_get_state() == HCI_STATE_WORKING, pending, to_ms_since_boot(get_absolute_time())))
+    {
+    case HciWatchdog::Action::Restart:
+        printf("bt hung: cmd %04x inq %02x, restart\r\n", opcode, inquiry_state);
+        m_restarting = true;
+        m_reboot_logged = false;
+        break;
+    case HciWatchdog::Action::Reboot: {
+        // An adapter may just be unplugged, and a reboot wouldn't power cycle it anyway
+        if (m_usb_dongle)
+        {
+            break;
+        }
+        const bool hold = !bt_reboot_allowed();
+        if (!m_reboot_logged)
+        {
+            printf("bt still hung: cmd %04x state %d, reboot%s\r\n", opcode, hci_get_state(),
+                   hold ? " once tool closes" : "");
+            m_reboot_logged = true;
+        }
+        // Each call would start the delay over
+        if (!hold && !m_rebooting)
+        {
+            m_rebooting = true;
+            watchdog_reboot(0, 0, 200);
+        }
+        break;
+    }
+    case HciWatchdog::Action::None:
+        break;
+    }
+}
+
 void BluetoothStack::tick()
 {
     if (m_initialized)
@@ -444,22 +516,9 @@ void BluetoothStack::tick()
             {
                 m_restarting = true;
             }
-            // Restart HCI: power off (which gives up on an unplugged adapter after a second), then once
-            // it is off, power on again so it waits for an adapter to reset
-            if (m_restarting && m_powered)
-            {
-                if (hci_get_state() == HCI_STATE_OFF)
-                {
-                    printf("bt dongle restart\r\n");
-                    hci_power_control(HCI_POWER_ON);
-                    m_restarting = false;
-                }
-                else if (hci_get_state() != HCI_STATE_HALTING)
-                {
-                    hci_power_control(HCI_POWER_OFF);
-                }
-            }
         }
+        update_watchdog();
+        continue_restart();
         // log HCI state changes from here, so they show up even if nothing was registered for the event yet
         static HCI_STATE last_state = HCI_STATE_OFF;
         static bool logged = false;

@@ -98,7 +98,13 @@
 // Some USB dongles take longer to respond to HCI reset (e.g. BCM20702A).
 #define HCI_RESET_RESEND_TIMEOUT_MS 1000
 
+// mbedTLS is already linked in for the Xbox wireless adapter, so BTstack shares its AES (btstack_aes.c) rather than
+// bringing in its own, which costs ~7.7KB of flash
+#ifdef HAVE_MBEDTLS
+#define HAVE_AES128
+#else
 #define ENABLE_SOFTWARE_AES128
+#endif
 #define ENABLE_MICRO_ECC_FOR_LE_SECURE_CONNECTIONS
 
 // #define HAVE_BTSTACK_STDIN

@@ -3,7 +3,9 @@
 #include <pb_encode.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <map>
+#include <memory>
 #include "main.hpp"
 #include "config/config.hpp"
 #include "managers/config_manager.hpp"
@@ -115,6 +117,36 @@ extern "C" void __aeabi_unwind_cpp_pr1()
 extern "C" void __aeabi_unwind_cpp_pr2()
 {
     panic("terminate");
+}
+
+// std::make_shared only falls back to this when the tag's address doesn't match, which it always does without
+// RTTI. libstdc++'s version links in the type_info classes
+bool std::_Sp_make_shared_tag::_S_eq(const std::type_info &) noexcept
+{
+    return false;
+}
+
+// newlib's goes through raise, which links in its signal handling
+extern "C" __attribute__((used, noreturn)) void abort(void)
+{
+    panic("abort");
+}
+
+// newlib's is over 1KB, for searching long strings quickly. We only look for names in names
+extern "C" __attribute__((used)) char *strstr(const char *haystack, const char *needle)
+{
+    const size_t len = strlen(needle);
+    for (;; haystack++)
+    {
+        if (!strncmp(haystack, needle, len))
+        {
+            return const_cast<char *>(haystack);
+        }
+        if (!*haystack)
+        {
+            return nullptr;
+        }
+    }
 }
 class HidConsoleBridge
 {

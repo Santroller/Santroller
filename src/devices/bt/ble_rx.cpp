@@ -56,12 +56,14 @@ static const uint8_t steam_ble_char_uuid[16] = {
 #ifndef MAX_BLE_RECONNECT_CANDIDATES
 #define MAX_BLE_RECONNECT_CANDIDATES 8 // match/exceed NVM_NUM_DEVICE_DB_ENTRIES
 #endif
+// Everything defaults to zero, as anything else would store the whole pool (3KB) in flash. ble_context_alloc sets
+// the real starting values.
 struct BleConnectionContext
 {
     bool in_use = false;
     bool pending_destroy = false;
 
-    hci_con_handle_t con_handle = HCI_CON_HANDLE_INVALID;
+    hci_con_handle_t con_handle = 0;
     uint16_t hids_cid = 0;
     bd_addr_t addr = {};
     bd_addr_type_t addr_type = BD_ADDR_TYPE_LE_PUBLIC;
@@ -80,7 +82,7 @@ struct BleConnectionContext
     uint8_t triton_report_id = 0;
     bool is_midi = false;
     bool found_midi_char = false;
-    SubType known_subtype = SubType_Unknown;
+    SubType known_subtype = {};
     char paired_name[32] = {};
     gatt_client_characteristic_t ghl_characteristic = {};
     gatt_client_notification_t ghl_notification = {};

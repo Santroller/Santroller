@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include "pico.h"
+#include "devices/bt/hci_watchdog.hpp"
 
 // BTstack runs from the CYW43 background IRQ (threadsafe_background), so any BTstack
 // call made from the main loop must hold the async context lock. Recursive, so it is
@@ -106,5 +107,10 @@ private:
     uint32_t m_vbus_read_ms = 0;
     Cyw43Pins m_pins = {CYW43_DEFAULT_PIN_WL_REG_ON, CYW43_DEFAULT_PIN_WL_DATA_OUT, CYW43_DEFAULT_PIN_WL_CS,
                         CYW43_DEFAULT_PIN_WL_CLOCK};
+    HciWatchdog m_watchdog;
+    bool m_reboot_logged = false;
+    bool m_rebooting = false;
     void release_cyw43_pins();
+    void update_watchdog();
+    void continue_restart();
 };

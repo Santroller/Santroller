@@ -743,8 +743,6 @@ static void hid_host_setup(void)
 
     hci_event_callback_registration.callback = &packet_handler;
     hci_add_event_handler(&hci_event_callback_registration);
-
-    setvbuf(stdin, NULL, _IONBF, 0);
 }
 
 void btc_start_scan(uint32_t lap)
@@ -758,7 +756,11 @@ void btc_start_scan(uint32_t lap)
     }
     deviceCount = 0;
     gap_inquiry_set_lap(lap);
-    gap_inquiry_start(INQUIRY_INTERVAL);
+    int err = gap_inquiry_start(INQUIRY_INTERVAL);
+    if (err)
+    {
+        printf("inquiry refused %02x\r\n", err);
+    }
     s_inquiry_active = true;
 }
 

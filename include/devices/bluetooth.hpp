@@ -3,6 +3,7 @@
 #include "device.pb.h"
 #include "sync_button.hpp"
 #include "devices/bt/bluetooth_stack.hpp"
+#include "devices/bt/host_awake_gate.hpp"
 class BluetoothDevice : public Device
 {
 public:
@@ -19,6 +20,7 @@ public:
                config.device.bt.has_timeoutSec == m_device.has_timeoutSec &&
                (!m_device.has_timeoutSec || config.device.bt.timeoutSec == m_device.timeoutSec) &&
                config.device.bt.disableConfigOnly == m_device.disableConfigOnly &&
+               config.device.bt.onlyWhileHostAwake == m_device.onlyWhileHostAwake &&
                wireless_pins(config.device.bt) == wireless_pins(m_device);
     }
     // The CYW43 pins the config picks
@@ -37,10 +39,18 @@ public:
 private:
     void start_discovery();
     void update_timeout();
+    void update_host_awake_gate();
+    void set_controllers_allowed(bool allowed);
     void set_up_cyw43_pin_users_again();
     proto_BluetoothDevice m_device;
     SyncButton m_sync;
     bool m_timed_out = false;
+    // For onlyWhileHostAwake
+    HostAwakeGate m_host_awake_gate;
+    bool m_controllers_allowed = true;
+    uint32_t m_last_drop = 0;
+    bool m_hub_active = false;
+    uint32_t m_hub_starts = 0;
     // the host connection state last sent to the tool, -1 when it still needs sending
     int8_t m_sent_host_connected = -1;
 };

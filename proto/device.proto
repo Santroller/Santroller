@@ -146,6 +146,9 @@ message BluetoothDevice {
   optional int32 wlDataPin = 6;
   optional int32 wlCsPin = 7;
   optional int32 wlClockPin = 8;
+  // Only let controllers connect while the USB host (console or PC) is on, dropping them once it's off or
+  // asleep. They can't wake it then, and never connect without a USB host. Pairing still works.
+  optional bool onlyWhileHostAwake = 9;
 }
 message MultiplexerDevice {
   required int32 inputPin = 1;

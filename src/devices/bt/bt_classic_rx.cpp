@@ -562,6 +562,7 @@ static bool is_host_peer(const uint8_t *addr)
 // Set while a local HID device (the Wiimote emulator, or the classic gamepad) owns the HID PSMs in place of
 // the HID host, see btstack_classic_set_accept_incoming
 static bool s_local_hid_device = false;
+static bool s_reconnect_allowed = true;
 
 // While a local HID device owns the HID PSMs, a controller reconnecting by itself (Joy-Con, Wii Remote)
 // would open its channels into that device, which takes it for its host. Hand those to the HID host instead.
@@ -617,6 +618,12 @@ static int classic_connection_filter(bd_addr_t addr, hci_link_type_t link_type)
             printf("classic refuse %s cod=%06lx\r\n", bd_addr_to_str(addr), (unsigned long)cod);
             return 0;
         }
+    }
+    // Hosts connecting to a local HID device aren't controllers, so they still get in
+    if (acl && !s_reconnect_allowed && (!s_local_hid_device || is_host_peer(addr)))
+    {
+        printf("classic refuse %s usb host off\r\n", bd_addr_to_str(addr));
+        return 0;
     }
     bool wii = acl && is_wii_device(addr);
     bool gamepad_host = acl && s_local_hid_device && !wiimote_emulator_active() && !is_host_peer(addr);
@@ -1685,6 +1692,18 @@ void btstack_classic_set_accept_incoming(bool accept)
     s_local_hid_device = !accept;
     apply_host_did_record();
 }
+
+void btc_set_reconnect_allowed(bool allowed)
+{
+    BtStackLock lock;
+    s_reconnect_allowed = allowed;
+    if (!allowed)
+    {
+        // it only gets paged as it had just tried to connect
+        s_switch_wake_pending = false;
+    }
+}
+
 bool btc_inquiry_active()
 {
     return s_inquiry_active;

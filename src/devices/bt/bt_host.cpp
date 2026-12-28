@@ -218,6 +218,17 @@ void bt_host_power_off(uint32_t source_id)
     }
 }
 
+void bt_host_disconnect_all()
+{
+    for (const auto *list : {&bt_assignable_interfaces, &bt_pending_interfaces})
+    {
+        for (const auto &device : *list)
+        {
+            device->disconnect();
+        }
+    }
+}
+
 void bt_forget_hosts()
 {
     printf("bt forget hosts\r\n");

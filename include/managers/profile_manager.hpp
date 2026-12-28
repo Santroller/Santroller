@@ -45,6 +45,10 @@ public:
     bool has_active_instances() const;
     // Any active instance besides the standby lighting one, which outputs nothing
     bool has_output_instances() const;
+    // Every USB pad's host is in standby without suspending the bus (see Instance::host_in_standby)
+    bool host_in_standby() const;
+    // A 360 has a player LED on, which it doesn't in standby
+    bool host_lit_player_led() const;
     template <typename Func>
     void for_each_active_profile(Func func) const
     {
@@ -190,8 +194,6 @@ private:
     void update_bt_config_instance(bool full_poll, bool send_events);
     // host_asleep: the host is suspended, or in standby without suspending the bus (see host_in_standby)
     void update_suspended_standby(bool host_asleep, bool full_poll, bool send_events);
-    // Every USB pad's host is in standby without suspending the bus (see Instance::host_in_standby)
-    bool host_in_standby() const;
 
     ProfileManager() = default;
     ~ProfileManager() = default;

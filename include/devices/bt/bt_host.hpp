@@ -28,6 +28,8 @@ void bt_forget_pairing(int32_t id);
 // Turns off the controller with this hotplug event sourceId. Dropping the connection is what turns
 // bluetooth controllers off, and BLE ones are held off from reconnecting for a while so they don't come back
 void bt_host_power_off(uint32_t source_id);
+// Disconnects every controller, turning them off
+void bt_host_disconnect_all();
 // Forgets the hosts we paired with as a controller: drops a connected host and deletes their bonds
 void bt_forget_hosts();
 // Fills in the CRC32 at the end of a DS4 (0x11) / DS5 (0x31) bluetooth output report. The report starts at

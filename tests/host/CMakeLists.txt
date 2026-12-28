@@ -69,6 +69,7 @@ add_executable(santroller_tests
   unit/midi_output_test.cpp
   unit/xbox360_chatpad_test.cpp
   unit/device_gate_test.cpp
+  unit/host_awake_gate_test.cpp
   unit/mono_framebuffer_test.cpp
   unit/player_leds_test.cpp
   ${SANTROLLER_ROOT}/lib/display/mono_framebuffer.cpp

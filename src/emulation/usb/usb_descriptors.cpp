@@ -335,14 +335,24 @@ uint16_t tud_open(uint8_t rhport, tusb_desc_interface_t const *itf_desc,
 // The pad the last GET_REPORT went to, which vibration caps reads at wIndex 0 follow
 static uint8_t s_last_xinput_itf = 0;
 
+// When the device stack last started, which has the host reset the bus and enumerate us
+static uint32_t s_attached_at = 0;
+// A reset any later than this after attaching is the host's own doing
+static constexpr uint32_t ATTACH_RESET_MS = 3000;
+
 void tud_init(void)
 {
     UsbDevice::mounted_since_init = false;
+    s_attached_at = millis();
     tud_reset(TUD_OPT_RHPORT);
 }
 void tud_reset(uint8_t rhport)
 {
     // printf("reset\r\n");
+    if (millis() - s_attached_at > ATTACH_RESET_MS)
+    {
+        UsbDevice::host_resets++;
+    }
     UsbDevice::reset_ep();
     XInputGamepadDevice::reset();
     s_last_xinput_itf = 0;
@@ -613,6 +623,7 @@ void tud_suspend_cb(bool remote_wakeup_en)
 }
 
 bool UsbDevice::mounted_since_init = false;
+uint32_t UsbDevice::host_resets = 0;
 bool UsbDevice::s_host_suspended = false;
 bool UsbDevice::s_bus_idle = false;
 static uint16_t s_last_sof = 0;
@@ -638,8 +649,10 @@ bool UsbDevice::update_host_suspended()
     // A 360 going into standby resets the bus before idling it, which leaves tinyusb unconnected and
     // never reporting the suspend, so look at the bus itself. The bus also idles between attaching
     // and the host's first reset (eg after switching into 360 mode on Windows), so only trust this
-    // once the host has configured us.
-    bool bus_suspended = ConfigManager::instance().get_current_mode() == ModeXbox360 && mounted_since_init && s_bus_idle;
+    // once the host has configured us. It's idle while we're detached to enumerate again too (eg as a
+    // controller connects), and mounted_since_init is only cleared once the stack is back up.
+    bool bus_suspended = ConfigManager::instance().get_current_mode() == ModeXbox360 && tud_inited() &&
+                         mounted_since_init && s_bus_idle;
     // tud_suspend_cb never runs for this, so count it as a new suspend here
     if (bus_suspended && !tud_suspended() && !s_host_suspended)
     {

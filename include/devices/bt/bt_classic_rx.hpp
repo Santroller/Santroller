@@ -10,3 +10,5 @@ bool btc_has_connected_device();
 // Searching for classic controllers to pair
 bool btc_inquiry_active();
 void btc_disconnect(uint16_t hid_cid);
+// Whether controllers may connect to us by themselves
+void btc_set_reconnect_allowed(bool allowed);

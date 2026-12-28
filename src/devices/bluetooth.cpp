@@ -13,6 +13,9 @@
 #include "devices/bt/bluetooth_stack.hpp"
 #include "devices/bt/bt_host.hpp"
 #include "devices/bt/bluetooth_status.hpp"
+#include "emulation/usb/device.hpp"
+#include "usb/pio_hub/pio_usb_hub.hpp"
+#include "tusb.h"
 BluetoothDevice::BluetoothDevice(proto_BluetoothDevice device, uint16_t id) : Device(id), m_device(device), m_sync(device.has_syncPin ? device.syncPin : -1)
 {
 }
@@ -120,6 +123,8 @@ void BluetoothDevice::rescan(bool first)
 void BluetoothDevice::end(bool full)
 {
     m_sync.end();
+    // Whatever replaces this device decides whether they're kept out
+    set_controllers_allowed(true);
     // Whatever replaces this device decides whether the pins still need a restart
     BluetoothStack::instance().clear_cyw43_pins_pending();
     if (m_timed_out)
@@ -174,6 +179,48 @@ void BluetoothDevice::update(bool full_poll, bool send_events)
     if (m_device.has_timeoutSec && m_device.timeoutSec)
     {
         update_timeout();
+    }
+    if (m_device.onlyWhileHostAwake)
+    {
+        update_host_awake_gate();
+    }
+}
+
+void BluetoothDevice::set_controllers_allowed(bool allowed)
+{
+    if (m_controllers_allowed == allowed)
+    {
+        return;
+    }
+    m_controllers_allowed = allowed;
+    printf("bt ctrls %s\r\n", allowed ? "allowed" : "kept out, usb host off");
+    ble_set_reconnect_allowed(allowed);
+    btc_set_reconnect_allowed(allowed);
+}
+
+void BluetoothDevice::update_host_awake_gate()
+{
+    // One already connecting as the gate closed can still turn up, so keep dropping them, but leave each
+    // time to disconnect
+    static constexpr uint32_t DROP_INTERVAL_MS = 1000;
+    const uint32_t now = millis();
+    // The hub output stays up as controllers come and go, so it's always the host that stops and starts it
+    const bool hub_active = PioUsbHub::instance().host_active();
+    if (hub_active && !m_hub_active)
+    {
+        m_hub_starts++;
+    }
+    m_hub_active = hub_active;
+    const bool bus_active = (tud_connected() && !tud_suspended() && !UsbDevice::bus_idle()) || hub_active;
+    const auto &profiles = ProfileManager::instance();
+    const bool allowed = m_host_awake_gate.update(bus_active, profiles.host_in_standby(), profiles.host_lit_player_led(),
+                                                  UsbDevice::host_resets + m_hub_starts, now);
+    const bool closing = m_controllers_allowed && !allowed;
+    set_controllers_allowed(allowed);
+    if (!allowed && (closing || now - m_last_drop >= DROP_INTERVAL_MS))
+    {
+        m_last_drop = now;
+        bt_host_disconnect_all();
     }
 }
 
@@ -284,6 +331,11 @@ void BluetoothDevice::start_discovery()
 {
     printf("bt scan start pwr=%d\r\n", (int)BluetoothStack::instance().is_powered());
     bt_discovery_stop();
+    if (m_device.onlyWhileHostAwake)
+    {
+        m_host_awake_gate.pairing_started(millis());
+        set_controllers_allowed(true);
+    }
 
     s_scan_phase = SCAN_PHASE_CLASSIC_GIAC;
     btc_start_scan(GAP_IAC_GENERAL_INQUIRY);

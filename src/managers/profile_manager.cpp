@@ -414,6 +414,14 @@ bool ProfileManager::host_in_standby() const
     return any;
 }
 
+bool ProfileManager::host_lit_player_led() const
+{
+    return std::any_of(m_instances.begin(), m_instances.end(), [](const auto &instance) {
+        return instance->suspends_with_host() && instance->mode == ModeXbox360 && instance->player_led_set &&
+               instance->player_led != 0;
+    });
+}
+
 void ProfileManager::update_suspended_standby(bool host_asleep, bool full_poll, bool send_events)
 {
     if (!m_suspended_standby)

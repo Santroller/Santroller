@@ -52,6 +52,9 @@ public:
     static bool bus_idle() { return s_bus_idle; }
     // Whether a host has configured us since the device stack started
     static bool mounted_since_init;
+    // How many times the host has reset the bus by itself, rather than because we attached. Only changes matter,
+    // as one enumeration can count more than once
+    static uint32_t host_resets;
     // Disconnects the bluetooth controllers of profiles that ask for it, once per suspend
     void disconnect_bluetooth_controllers();
     // The longest minimum report interval of this device's profiles, 0 for no limit

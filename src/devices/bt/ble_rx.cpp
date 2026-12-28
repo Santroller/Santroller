@@ -204,7 +204,8 @@ static bd_addr_t s_awaiting_scan_response_addr;
 static uint32_t s_fast_reconnect_until = 0;
 static bool s_whitelist_fast = false;
 static bool s_want_whitelist = false;
-static bool s_paused_for_360 = false;
+static bool s_reconnect_paused = false;
+static bool s_reconnect_allowed = true;
 
 static btstack_timer_source_t s_scan_timer;
 static btstack_timer_source_t s_direct_connect_timer;
@@ -436,6 +437,13 @@ static void ble_set_connection_scan(uint16_t interval, uint16_t window)
 #define BLE_DIRECT_SCAN_INTERVAL 0x0060 // 60ms
 #define BLE_DIRECT_SCAN_WINDOW 0x0030   // 30ms
 
+static bool ble_reconnect_should_pause()
+{
+    // 360 wireless controllers share 2.4GHz with us and drop their link when we scan over them, so
+    // don't scan in the background while one is linked. ble_tick resumes it afterwards.
+    return !s_reconnect_allowed || xinput_wireless_controller_linked();
+}
+
 static void ble_sync_reconnect(void)
 {
     if (s_ble_scanning || s_direct_connect_pending)
@@ -445,10 +453,8 @@ static void ble_sync_reconnect(void)
     // The CYW43 shares its radio, and even a low duty background scan for an absent BLE
     // device delays classic input reports (measured 60-70ms spikes on a DS3). Pause it
     // while a classic controller is connected; btc resyncs us when that changes.
-    // 360 wireless controllers share 2.4GHz with us and drop their link when we scan over them, so
-    // don't scan in the background while one is linked. ble_tick resumes it afterwards.
-    s_paused_for_360 = xinput_wireless_controller_linked();
-    if (btc_has_connected_device() || s_paused_for_360)
+    s_reconnect_paused = ble_reconnect_should_pause();
+    if (btc_has_connected_device() || s_reconnect_paused)
     {
         if (s_whitelist_active)
         {
@@ -1491,20 +1497,26 @@ void ble_resync_reconnect()
     ble_sync_reconnect();
 }
 
+void ble_set_reconnect_allowed(bool allowed)
+{
+    // ble_tick picks up the change
+    s_reconnect_allowed = allowed;
+}
+
 void ble_tick()
 {
     ble_expire_hold_offs();
     // Keep the background reconnect scan in step with things that change outside of BTstack events: a
-    // 360 wireless controller linking or going away, the fast reconnect window running out, or an
+    // 360 wireless controller linking or going away, the USB host turning on or off, the fast reconnect window running out, or an
     // earlier attempt to start the scan not taking
     static uint32_t next_check = 0;
     const uint32_t now = millis();
     if ((int32_t)(now - next_check) >= 0)
     {
         next_check = now + 250;
-        const bool paused = xinput_wireless_controller_linked();
+        const bool paused = ble_reconnect_should_pause();
         const bool fast = (int32_t)(s_fast_reconnect_until - now) > 0;
-        if (paused != s_paused_for_360)
+        if (paused != s_reconnect_paused)
         {
             if (!paused)
             {

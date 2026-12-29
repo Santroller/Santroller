@@ -41,6 +41,12 @@ void DeviceManager::add_assignable_device(std::shared_ptr<Device> device)
     m_assignable_devices.push_back(device);
 }
 
+std::shared_ptr<Device> DeviceManager::get_root_device(uint32_t id)
+{
+    auto it = m_root_devices.find(id);
+    return (it != m_root_devices.end()) ? it->second : nullptr;
+}
+
 size_t DeviceManager::assignable_device_count() const
 {
     return m_assignable_devices.size();

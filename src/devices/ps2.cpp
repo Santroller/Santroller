@@ -53,10 +53,7 @@ void PS2Device::end(bool full)
 }
 void PS2Device::rescan(bool first)
 {
-    if (first)
-    {
-        DeviceManager::instance().add_assignable_device(DeviceManager::instance().get_root_device(m_id));
-    }
+    rescan_root(first);
 }
 void PS2Device::update(bool full_poll, bool send_events)
 {

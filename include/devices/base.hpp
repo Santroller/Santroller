@@ -102,10 +102,9 @@ class Device
 {
 public:
     // The kind of slot a profile claims devices of this type through. Devices without one (None) are
-    // always there once they're configured. Types with a slot hide these with their own.
+    // always there once they're configured. Types with a slot hide this with their own, and return it
+    // from slot_kind()
     static constexpr DeviceSlotKind SLOT_KIND = DeviceSlotKind::None;
-    // Whether device is of this type
-    static bool is_instance(const Device &) { return true; }
     Device(uint16_t id) : m_id(id), m_serial(++s_next_serial) {}
     virtual ~Device() {}
     virtual bool valid() { return true; }
@@ -122,13 +121,21 @@ public:
     virtual bool is_joybus_type(JoybusControllerType type) { return false; }
     // An Xbox One controller that can authenticate with the console
     virtual bool is_xbox_one_pad() const { return false; }
-    virtual bool is_wii_device() const { return false; }
-    virtual bool is_midi_device() const { return false; }
-    virtual bool is_usb_host_interface() const { return false; }
-    virtual bool is_bluetooth_host_interface() const { return false; }
-    virtual bool is_ps2_controller() const { return false; }
-    virtual bool is_snes_device() const { return false; }
-    virtual bool is_joybus_device() const { return false; }
+    // One virtual for all the kinds, as each virtual here costs a vtable slot in every device class
+    virtual DeviceSlotKind slot_kind() const { return DeviceSlotKind::None; }
+    // Whether this is (a subclass of) the type with that SLOT_KIND, which everything is for None
+    bool is_kind(DeviceSlotKind kind) const
+    {
+        return kind == DeviceSlotKind::None || (kind == DeviceSlotKind::MIDI ? is_midi_device() : slot_kind() == kind);
+    }
+    // USB, bluetooth and Wii devices are all MidiDevices too
+    bool is_midi_device() const
+    {
+        auto kind = slot_kind();
+        return kind == DeviceSlotKind::MIDI || kind == DeviceSlotKind::USB || kind == DeviceSlotKind::Bluetooth || kind == DeviceSlotKind::WiiExtension;
+    }
+    bool is_usb_host_interface() const { return slot_kind() == DeviceSlotKind::USB; }
+    bool is_bluetooth_host_interface() const { return slot_kind() == DeviceSlotKind::Bluetooth; }
     virtual bool has_midi_channel(uint8_t channel);
     virtual bool is_assignable() const { return false; }
     // Whether an app firmware update needs this device kept running (everything else is ended for it,
@@ -177,6 +184,8 @@ public:
     bool still_connected = false;
 
 protected:
+    // rescan() for a device that is itself what a profile claims
+    void rescan_root(bool first);
     bool m_lastConnected;
 
 private:
@@ -187,7 +196,7 @@ private:
 template <typename T>
 std::shared_ptr<T> device_cast(const std::shared_ptr<Device> &device)
 {
-    return device && T::is_instance(*device) ? std::static_pointer_cast<T>(device) : nullptr;
+    return device && device->is_kind(T::SLOT_KIND) ? std::static_pointer_cast<T>(device) : nullptr;
 }
 
 class LedDevice : public Device

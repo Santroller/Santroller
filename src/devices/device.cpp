@@ -1,4 +1,6 @@
 #include "devices/base.hpp"
+#include "managers/device_manager.hpp"
+
 bool Device::is_wii_extension(WiiExtType type)
 {
     return false;
@@ -28,3 +30,10 @@ bool Device::has_midi_channel(uint8_t channel)
     return false;
 }
 void Device::rescan(bool first) {}
+void Device::rescan_root(bool first)
+{
+    if (first)
+    {
+        DeviceManager::instance().add_assignable_device(DeviceManager::instance().get_root_device(m_id));
+    }
+}

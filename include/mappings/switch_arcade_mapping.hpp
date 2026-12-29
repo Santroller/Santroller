@@ -3,7 +3,7 @@
 #include "input.pb.h"
 #include "protocols/switch_arcade.hpp"
 
-inline void switch_arcade_update_button(proto_Output const &mapping, bool pressed,
+__attribute__((noinline)) inline void switch_arcade_update_button(proto_Output const &mapping, bool pressed,
                                         SwitchArcadeReport &report)
 {
     if (!pressed || mapping.which_mapping != proto_Output_gamepadButton_tag)
@@ -66,7 +66,7 @@ inline void switch_arcade_update_button(proto_Output const &mapping, bool presse
     switch_arcade_set_button(report, button);
 }
 
-inline void switch_arcade_update_axis(proto_Output const &mapping, uint32_t value,
+__attribute__((noinline)) inline void switch_arcade_update_axis(proto_Output const &mapping, uint32_t value,
                                       bool centered, SwitchArcadeReport &report)
 {
     if (centered || mapping.which_mapping != proto_Output_gamepadAxis_tag)

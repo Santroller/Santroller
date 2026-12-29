@@ -5,52 +5,6 @@ PowerGigGuitarButtonMapping::PowerGigGuitarButtonMapping(const proto_Mapping &ma
 {
 }
 
-void PowerGigGuitarButtonMapping::update_ps3(uint8_t *buf)
-{
-    PS3PowerGigGuitar_Data_t *report = (PS3PowerGigGuitar_Data_t *)buf;
-    switch (m_mapping.mapping.mapping.rbButton)
-    {
-    case RockBandGuitar_Green:
-        report->a |= m_last_value;
-        break;
-    case RockBandGuitar_Red:
-        report->b |= m_last_value;
-        break;
-    case RockBandGuitar_Yellow:
-        report->y |= m_last_value;
-        break;
-    case RockBandGuitar_Blue:
-        report->x |= m_last_value;
-        break;
-    case RockBandGuitar_Orange:
-        report->leftShoulder |= m_last_value;
-        break;
-    case RockBandGuitar_Pedal:
-        report->tilt |= m_last_value;
-        break;
-    case RockBandGuitar_SoloGreen:
-        report->a |= m_last_value;
-        report->solo |= m_last_value;
-        break;
-    case RockBandGuitar_SoloRed:
-        report->b |= m_last_value;
-        report->solo |= m_last_value;
-        break;
-    case RockBandGuitar_SoloYellow:
-        report->y |= m_last_value;
-        report->solo |= m_last_value;
-        break;
-    case RockBandGuitar_SoloBlue:
-        report->x |= m_last_value;
-        report->solo |= m_last_value;
-        break;
-    case RockBandGuitar_SoloOrange:
-        report->leftShoulder |= m_last_value;
-        report->solo |= m_last_value;
-        break;
-    }
-}
-
 PowerGigGuitarAxisMapping::PowerGigGuitarAxisMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile) : RockBandGuitarAxisMapping(mapping, std::move(input), id, profile)
 {
 }

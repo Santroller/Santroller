@@ -622,7 +622,7 @@ inline constexpr float MOTION_TILT_MAX_DPS = 720.0f;
 class TiltMotion
 {
 public:
-    void update(uint32_t tilt_axis, uint64_t now_us)
+    __attribute__((noinline)) void update(uint32_t tilt_axis, uint64_t now_us)
     {
         float target = motion_from_axis(tilt_axis) / (float)(UINT16_MAX - MOTION_ZERO) * MOTION_TILT_MAX_DEGREES;
         if (!m_started)
@@ -646,7 +646,7 @@ public:
         m_angle += step;
         m_rate = step / dt;
     }
-    void apply(MotionState &motion) const
+    __attribute__((noinline)) void apply(MotionState &motion) const
     {
         float radians = m_angle * (float)M_PI / 180.0f;
         // Turning the controller counter-clockwise around Z swings gravity towards its +X side

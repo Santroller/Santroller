@@ -33,7 +33,7 @@ bool CrazyGuitarNeckButtonInput::tick_digital_raw()
 }
 uint16_t CrazyGuitarNeckButtonInput::tick_analog()
 {
-    return tick_digital() ? 32767 : 0;
+    return tick_button_analog(32767);
 }
 void CrazyGuitarNeckButtonInput::setup()
 {

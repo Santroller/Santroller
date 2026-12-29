@@ -15,7 +15,7 @@ public:
     bool matches_reload_config(const proto_Device &config) const override;
     bool using_pin(uint8_t pin);
     // A MIDI out jack is only ever written to, so mappings can't read it
-    bool is_midi_device() const override { return !is_output(); }
+    DeviceSlotKind slot_kind() const override { return is_output() ? DeviceSlotKind::None : SLOT_KIND; }
     MidiSerial serial;
 
 private:

@@ -80,9 +80,8 @@ public:
     // Every complete message received from now on, for MIDI passthroughs. Only kept once something asks for it
     const MidiMessageRing &raw_messages();
     bool is_assignable() const override { return true; }
-    bool is_midi_device() const override { return true; }
     static constexpr DeviceSlotKind SLOT_KIND = DeviceSlotKind::MIDI;
-    static bool is_instance(const Device &device) { return device.is_midi_device(); }
+    DeviceSlotKind slot_kind() const override { return SLOT_KIND; }
     void save_reload_state(DeviceReloadState &state) const override;
 
 protected:

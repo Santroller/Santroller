@@ -63,10 +63,7 @@ bool WiiDevice::mark_channel_seen(uint8_t channel)
 
 void WiiDevice::rescan(bool first)
 {
-    if (first)
-    {
-        DeviceManager::instance().add_assignable_device(DeviceManager::instance().get_root_device(m_id));
-    }
+    rescan_root(first);
 }
 
 void WiiDevice::update(bool full_poll, bool send_events)

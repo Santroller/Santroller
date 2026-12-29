@@ -66,10 +66,7 @@ void JoybusDevice::update(bool full_poll, bool send_events)
 
 void JoybusDevice::rescan(bool first)
 {
-    if (first)
-    {
-        DeviceManager::instance().add_assignable_device(DeviceManager::instance().get_root_device(m_id));
-    }
+    rescan_root(first);
 }
 
 bool JoybusDevice::is_joybus_type(JoybusControllerType type)

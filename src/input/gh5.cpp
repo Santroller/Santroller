@@ -35,7 +35,7 @@ bool Gh5ButtonInput::tick_digital_raw()
 }
 uint16_t Gh5ButtonInput::tick_analog()
 {
-    return tick_digital() ? 32767 : 0;
+    return tick_button_analog(32767);
 }
 void Gh5ButtonInput::setup()
 {

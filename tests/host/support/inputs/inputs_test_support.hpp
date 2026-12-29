@@ -154,8 +154,11 @@ public:
     bool is_bluetooth_type(SubType type) override { return bt_type && type == bt_type; }
     bool is_usb_device(proto_SpecificUsbDevice type) override { return vid && type.vid == vid && type.pid == pid; }
     bool is_bluetooth_device(proto_SpecificBluetoothDevice type) override { return vid && type.vid == vid && type.pid == pid; }
-    bool is_usb_host_interface() const override { return usb_host; }
-    bool is_bluetooth_host_interface() const override { return bt_host; }
+    DeviceSlotKind slot_kind() const override
+    {
+        return usb_host ? DeviceSlotKind::USB : bt_host ? DeviceSlotKind::Bluetooth
+                                                        : DeviceSlotKind::None;
+    }
     bool has_midi_channel(uint8_t channel) override { return channel < 32 && (midi_channels & (1u << channel)); }
     void set_player_led(uint8_t player) override { player_led = player; }
 };

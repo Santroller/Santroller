@@ -148,6 +148,11 @@ public:
     virtual uint32_t linked_device_serial() const { return 0; }
 
 protected:
+    // tick_analog() for a button. Shared, as inlining tick_digital() into each of them adds up
+    __attribute__((noinline)) uint16_t tick_button_analog(uint16_t pressed = UINT16_MAX)
+    {
+        return tick_digital() ? pressed : 0;
+    }
     // For inputs that wrap several others, folds an inner input's device into one
     // serial
     static uint32_t mix_serial(uint32_t serial, const Input *input)

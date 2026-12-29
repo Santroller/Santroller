@@ -23,7 +23,7 @@ bool SNESButtonInput::tick_digital_raw()
 }
 uint16_t SNESButtonInput::tick_analog()
 {
-    return tick_digital() ? UINT16_MAX : 0;
+    return tick_button_analog();
 }
 void SNESButtonInput::setup()
 {

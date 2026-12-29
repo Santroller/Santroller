@@ -28,5 +28,5 @@ bool MPR121Input::tick_digital_raw()
 }
 uint16_t MPR121Input::tick_analog()
 {
-    return tick_digital() ? 65535 : 0;
+    return tick_button_analog();
 }

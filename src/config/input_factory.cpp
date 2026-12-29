@@ -31,33 +31,61 @@
 #include "devices/infinium_fader.hpp"
 #include "devices/secondary_pico.hpp"
 
-template <typename InputType, typename DeviceType, typename ConfigType>
-static std::unique_ptr<Input> create_device_input(const proto_Input &proto_input, std::shared_ptr<Profile> profile, uint32_t device_id, const ConfigType &config)
+// What an input's device id leads to. Kept out of create_device_input, which is compiled once per type of input
+struct InputDeviceSource
 {
-    auto device = InputFactory::get_device<DeviceType>(profile, device_id);
-    if (!device && profile)
+    // Only set if it's valid
+    std::shared_ptr<Device> device;
+    // The secondary pico the device runs on, if it does
+    std::shared_ptr<SecondaryPicoDevice> peripheral;
+    // The device isn't loaded, eg its gate is closed. Not every input copes without one that always
+    // exists once it's configured, so an input on one of those reads as released instead
+    bool released = false;
+};
+
+static InputDeviceSource find_device_source(const Profile &profile, DeviceSlotKind kind, uint32_t device_id)
+{
+    InputDeviceSource source;
+    source.device = profile.find_input_device(kind, device_id);
+    if (source.device)
     {
-        // A device running on a secondary pico: it reads the input there and sends back its state
-        for (const auto &it : profile->devices)
+        if (!source.device->valid())
         {
-            if (it.second && it.second->owns_sub_device(device_id))
-            {
-                auto peripheral = std::static_pointer_cast<SecondaryPicoDevice>(it.second);
-                auto input = std::make_unique<InputType>(config, nullptr, profile.get());
-                return std::make_unique<SecondaryPicoForwardedInput>(proto_input, peripheral, std::move(input));
-            }
+            source.device = nullptr;
+        }
+        return source;
+    }
+    for (const auto &it : profile.devices)
+    {
+        if (it.second && it.second->owns_sub_device(device_id))
+        {
+            source.peripheral = std::static_pointer_cast<SecondaryPicoDevice>(it.second);
+            return source;
         }
     }
-    if constexpr (DeviceType::SLOT_KIND == DeviceSlotKind::None)
+    source.released = kind == DeviceSlotKind::None;
+    return source;
+}
+
+// A device running on a secondary pico: it reads the input there and sends back its state
+static std::unique_ptr<Input> forward_input(const proto_Input &proto_input, InputDeviceSource &source, std::unique_ptr<Input> input)
+{
+    if (!source.peripheral)
     {
-        // The device isn't loaded, eg its gate is closed. Not every input copes without one, as they
-        // otherwise always have their device, so it reads as released instead
-        if (!device)
-        {
-            return std::make_unique<FixedInput>(proto_FixedInput{0});
-        }
+        return input;
     }
-    return std::make_unique<InputType>(config, device && device->valid() ? device : nullptr, profile.get());
+    return std::make_unique<SecondaryPicoForwardedInput>(proto_input, std::move(source.peripheral), std::move(input));
+}
+
+template <typename InputType, typename DeviceType, typename ConfigType>
+static std::unique_ptr<Input> create_device_input(const proto_Input &proto_input, const std::shared_ptr<Profile> &profile, uint32_t device_id, const ConfigType &config)
+{
+    auto source = find_device_source(*profile, DeviceType::SLOT_KIND, device_id);
+    if (source.released)
+    {
+        return std::make_unique<FixedInput>(proto_FixedInput{0});
+    }
+    return forward_input(proto_input, source, std::make_unique<InputType>(config, std::static_pointer_cast<DeviceType>(std::move(source.device)), profile.get()));
 }
 
 template <typename InputType, typename ConfigType>

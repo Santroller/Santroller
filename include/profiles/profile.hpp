@@ -120,6 +120,33 @@ public:
         return it == claimed.end() ? nullptr : it->second;
     }
 
+    // The device of this kind that device_id refers to in a config, or nullptr. For None that's the
+    // configured device with that id, whatever it is
+    __attribute__((noinline)) std::shared_ptr<Device> find_input_device(DeviceSlotKind kind, uint32_t device_id) const
+    {
+        if (kind != DeviceSlotKind::None)
+        {
+            if (auto claimed = get_claimed_device(kind, static_cast<uint16_t>(device_id)))
+            {
+                return claimed->is_kind(kind) ? claimed : nullptr;
+            }
+            // Legacy profiles store the root device id rather than a slot id, so fall back to
+            // whatever of this kind the profile claimed, as firmware before slots did
+            if (!per_kind_slot_ids)
+            {
+                for (const auto &claimed : claimed_devices)
+                {
+                    if (claimed.first.first == kind && claimed.second && claimed.second->is_kind(kind))
+                    {
+                        return claimed.second;
+                    }
+                }
+            }
+        }
+        auto it = devices.find(device_id);
+        return it != devices.end() && it->second && it->second->is_kind(kind) ? it->second : nullptr;
+    }
+
     // The device an input on device_id reads: the one claimed into that slot, or else the root device
     // with that id
     template <typename T>

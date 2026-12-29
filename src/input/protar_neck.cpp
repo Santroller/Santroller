@@ -27,7 +27,7 @@ bool ProtarNeckButtonInput::tick_digital_raw()
 }
 uint16_t ProtarNeckButtonInput::tick_analog()
 {
-    return tick_digital() ? 65535 : 0;
+    return tick_button_analog();
 }
 void ProtarNeckButtonInput::setup()
 {

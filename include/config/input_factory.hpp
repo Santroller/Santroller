@@ -17,36 +17,7 @@ public:
     template <typename T>
     static std::shared_ptr<T> get_device(std::shared_ptr<Profile> profile, uint32_t device_id)
     {
-        constexpr DeviceSlotKind slot_kind = T::SLOT_KIND;
-
-        if constexpr (slot_kind != DeviceSlotKind::None)
-        {
-            if (auto claimed = profile->get_claimed_device(slot_kind, static_cast<uint16_t>(device_id)))
-            {
-                return device_cast<T>(claimed);
-            }
-            // Legacy profiles store the root device id rather than a slot id, so fall back to
-            // whatever of this kind the profile claimed, as firmware before slots did
-            if (!profile->per_kind_slot_ids)
-            {
-                for (const auto &claimed : profile->claimed_devices)
-                {
-                    if (claimed.first.first == slot_kind)
-                    {
-                        if (auto device = device_cast<T>(claimed.second))
-                        {
-                            return device;
-                        }
-                    }
-                }
-            }
-        }
-        auto s_it = profile->devices.find(device_id);
-        if (s_it != profile->devices.end())
-        {
-            return device_cast<T>(s_it->second);
-        }
-        return nullptr;
+        return std::static_pointer_cast<T>(profile->find_input_device(T::SLOT_KIND, device_id));
     }
 
     template <typename InputType, typename DeviceType, typename ConfigType>

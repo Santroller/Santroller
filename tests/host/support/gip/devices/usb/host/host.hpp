@@ -14,9 +14,12 @@
 #include "device.pb.h"
 #include "input.pb.h"
 
+class ToyPortalLink;
+
 class UsbHostInterface
 {
 public:
+    virtual ToyPortalLink *toy_portal() { return nullptr; }
     UsbHostInterface(uint8_t d_addr, uint8_t interface, uint16_t id) : m_dev_addr(d_addr), m_interface(interface), m_id(id) {}
     virtual ~UsbHostInterface() {}
     virtual bool set_config() { return true; }

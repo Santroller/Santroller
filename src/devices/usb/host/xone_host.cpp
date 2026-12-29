@@ -32,6 +32,7 @@ static void xone_on_arrival_wrapper(void *context);
 static void xone_queue_packet_wrapper(void *context, const uint8_t *data, uint16_t len);
 static void xone_send_ack_wrapper(void *context, const uint8_t *data, uint16_t len);
 static uint16_t xone_process_secondary_wrapper(void *context, const uint8_t *data, uint16_t len);
+static void xone_on_portal_message_wrapper(void *context, const uint8_t *data, uint16_t len);
 
 #define GIP_TRACE_ENABLED 0
 #define GIP_TRACE_HEXDUMP 0
@@ -65,7 +66,8 @@ static const gip_device_interface_t xone_gip_interface = {
     .on_arrival = xone_on_arrival_wrapper,
     .queue_packet = xone_queue_packet_wrapper,
     .send_ack = xone_send_ack_wrapper,
-    .process_secondary = xone_process_secondary_wrapper};
+    .process_secondary = xone_process_secondary_wrapper,
+    .on_portal_message = xone_on_portal_message_wrapper};
 
 XboxOneHost::XboxOneHost(uint8_t dev_addr, uint8_t interface, uint16_t id) : UsbHostInterface(dev_addr, interface, id)
 {
@@ -76,8 +78,14 @@ XboxOneHost::XboxOneHost(uint8_t dev_addr, uint8_t interface, uint16_t id) : Usb
     m_report_queue = gip_report_queue_create();
 }
 
+XboxOneHost *XboxOneHost::s_audio_starting = nullptr;
+
 XboxOneHost::~XboxOneHost()
 {
+    if (s_audio_starting == this)
+    {
+        s_audio_starting = nullptr;
+    }
     if (m_auth_registered)
     {
         auth_broker.remove_signer(ModeXboxOne, this);
@@ -240,6 +248,39 @@ std::shared_ptr<UsbHostInterface> XboxOneHost::open(std::shared_ptr<UsbHostDevic
         list->host_devices_by_itf[itf] = intf->m_chatpad;
         break;
     }
+    // A portal's speaker, which comes straight after. Anything else's audio is left alone
+    uint16_t vid = 0, pid = 0;
+    uint8_t const *desc_end = (uint8_t const *)desc_itf + max_len;
+    p_desc = (uint8_t const *)desc_itf + size;
+    tusb_desc_interface_t const *alt = nullptr;
+    while (tuh_vid_pid_get(dev_addr, &vid, &pid) && vid == XBOX_REDOCTANE_VID && p_desc + 1 < desc_end &&
+           tu_desc_len(p_desc) && p_desc + tu_desc_len(p_desc) <= desc_end)
+    {
+        if (tu_desc_type(p_desc) == TUSB_DESC_INTERFACE)
+        {
+            alt = (tusb_desc_interface_t const *)p_desc;
+            if (alt->bInterfaceSubClass != 0x47 || alt->bInterfaceProtocol != 0xD0)
+            {
+                break;
+            }
+        }
+        else if (alt && alt->bAlternateSetting == 1 && tu_desc_type(p_desc) == TUSB_DESC_ENDPOINT)
+        {
+            tusb_desc_endpoint_t const *desc_ep = (tusb_desc_endpoint_t const *)p_desc;
+            if (desc_ep->bmAttributes.xfer == TUSB_XFER_ISOCHRONOUS && tu_edpt_dir(desc_ep->bEndpointAddress) == TUSB_DIR_OUT &&
+                tu_edpt_packet_size(desc_ep) >= SKYLANDERS_GIP_AUDIO_HEADER + SKYLANDERS_GIP_AUDIO_SIZE)
+            {
+                intf->m_audio_ep = *desc_ep;
+                // A transfer is split into packets of this size, one a frame, and each has to be a whole message
+                intf->m_audio_ep.wMaxPacketSize = SKYLANDERS_GIP_AUDIO_HEADER + SKYLANDERS_GIP_AUDIO_SIZE;
+                intf->m_audio_interface = alt->bInterfaceNumber;
+                intf->m_audio_state = AudioState::Found;
+                list->host_devices_by_endpoint_out[tu_edpt_number(desc_ep->bEndpointAddress)] = intf;
+            }
+        }
+        p_desc = tu_desc_next(p_desc);
+        size = p_desc - (uint8_t const *)desc_itf;
+    }
     *out_len = size;
     return intf;
 }
@@ -275,6 +316,10 @@ static void xone_on_device_descriptor_wrapper(void *context, SubType subtype)
 
     host->set_subtype(subtype);
     host->m_gip_device.subtype = subtype;
+    if (subtype == Skylanders && !host->m_portal)
+    {
+        host->m_portal = std::make_unique<ToyPortalLink>();
+    }
 
     // Move from enumerating to assignable
     usb_host_remove_enumerating_interface(host);
@@ -316,6 +361,15 @@ static uint16_t xone_process_secondary_wrapper(void *context, const uint8_t *dat
     return host && host->m_chatpad ? host->m_chatpad->process(data, len) : 0;
 }
 
+static void xone_on_portal_message_wrapper(void *context, const uint8_t *data, uint16_t len)
+{
+    XboxOneHost *host = (XboxOneHost *)context;
+    if (host && host->m_portal && len)
+    {
+        host->m_portal->receive(skylanders_message(data, len));
+    }
+}
+
 // Send ACK callback
 static void xone_send_ack_wrapper(void *context, const uint8_t *data, uint16_t len)
 {
@@ -353,10 +407,82 @@ bool XboxOneHost::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t xferre
     return true;
 }
 
+void XboxOneHost::audio_started(tuh_xfer_t *xfer)
+{
+    XboxOneHost *host = s_audio_starting;
+    // Unplugged while it was on its way
+    if (!host || (uintptr_t)host != xfer->user_data)
+    {
+        return;
+    }
+    s_audio_starting = nullptr;
+    if (xfer->result != XFER_RESULT_SUCCESS || !tuh_edpt_open(host->m_dev_addr, &host->m_audio_ep))
+    {
+        printf("portal audio fail %d\r\n", xfer->result);
+        host->m_audio_state = AudioState::None;
+        return;
+    }
+    host->send_feedback_packet(SKYLANDERS_GIP_AUDIO_CONTROL, true, SKYLANDERS_GIP_AUDIO_FORMAT, sizeof(SKYLANDERS_GIP_AUDIO_FORMAT));
+    host->m_audio_state = AudioState::Ready;
+}
+
+void XboxOneHost::update_audio()
+{
+    if (m_audio_state == AudioState::Found && m_power_on_sent && !s_audio_starting)
+    {
+        s_audio_starting = this;
+        m_audio_state = AudioState::Starting;
+        if (!tuh_interface_set(m_dev_addr, m_audio_interface, 1, audio_started, (uintptr_t)this))
+        {
+            // Something else has the control endpoint, so try again
+            s_audio_starting = nullptr;
+            m_audio_state = AudioState::Found;
+        }
+        return;
+    }
+    const uint8_t ep = m_audio_ep.bEndpointAddress;
+    if (m_audio_state != AudioState::Ready || !m_portal->audio.playing() || usbh_edpt_busy(m_dev_addr, ep))
+    {
+        return;
+    }
+    // Builds up a few packets before starting, so one arriving late isn't heard. Until then, and whenever it runs
+    // out, it's sent silence like a console does
+    int16_t samples[AUDIO_SAMPLES * 3] = {};
+    m_audio_playing = m_portal->audio.samples() >= (m_audio_playing ? AUDIO_SAMPLES : AUDIO_SAMPLES * 4) &&
+                      m_portal->audio.read_pcm_24k(samples, AUDIO_SAMPLES);
+    uint8_t *out = m_audio_buf;
+    for (size_t i = 0; i < std::size(samples); i++)
+    {
+        if (i % (SKYLANDERS_GIP_AUDIO_SIZE / 2) == 0)
+        {
+            *out++ = SKYLANDERS_GIP_AUDIO_COMMAND;
+            *out++ = 0x20;
+            *out++ = gip_sequence_pool_next(&m_gip_device.tx_sequence_pools, SKYLANDERS_GIP_AUDIO_COMMAND);
+            *out++ = SKYLANDERS_GIP_AUDIO_SIZE;
+        }
+        *out++ = (uint8_t)samples[i];
+        *out++ = (uint8_t)(samples[i] >> 8);
+    }
+    static_assert(sizeof(m_audio_buf) <= UINT8_MAX);
+    send_intr_xfer(ep, m_audio_buf, sizeof(m_audio_buf));
+}
+
 void XboxOneHost::update(bool full_poll, bool send_events)
 {
     UsbHostInterface::update(full_poll, send_events);
     uint32_t now = to_ms_since_boot(get_absolute_time());
+
+    // One at a time, so a burst from the game leaves the queue free for acks and auth
+    if (m_portal && m_portal->to_portal.front() && gip_report_queue_empty(m_report_queue))
+    {
+        const SkylandersMessage message = *m_portal->to_portal.front();
+        m_portal->to_portal.pop();
+        send_feedback_packet(SKYLANDERS_GIP_COMMAND, false, message.data, sizeof(message.data));
+    }
+    if (m_portal)
+    {
+        update_audio();
+    }
 
     // Send queued reports
     if (!gip_report_queue_empty(m_report_queue))
@@ -409,6 +535,10 @@ uint16_t XboxOneHost::tick_analog(proto_Output &type)
 
 void XboxOneHost::set_rumble(uint8_t left, uint8_t right)
 {
+    if (m_portal)
+    {
+        return;
+    }
     GipRumble_t rumble = {};
     // Motor bitmap ([MS-GIPUSB] Table 56): right / left vibration (0x01 / 0x02) carry the levels,
     // right / left impulse (0x04 / 0x08) are left at 0
@@ -435,6 +565,10 @@ void XboxOneHost::send_feedback_packet(uint8_t command, bool system, const uint8
 
 void XboxOneHost::set_player_led(uint8_t player)
 {
+    if (m_portal)
+    {
+        return;
+    }
     uint8_t data[3] = {0x00, (uint8_t)(player ? 0x01 : 0x00), 0x14};
     // LED is a system message ([MS-GIPUSB] Table 41)
     send_feedback_packet(GIP_CMD_LED_ON, true, data, sizeof(data));
@@ -442,6 +576,10 @@ void XboxOneHost::set_player_led(uint8_t player)
 
 void XboxOneHost::power_off()
 {
+    if (m_portal)
+    {
+        return;
+    }
     uint8_t data[] = {GIP_STATE_OFF};
     // Device state is a system message ([MS-GIPUSB] 3.1.5.5.6)
     send_feedback_packet(GIP_SET_STATE, true, data, sizeof(data));

@@ -634,6 +634,17 @@ void ProfileManager::update_xbox_one_identity()
 {
     auto dev = get_emulated_device(ModeXboxOne);
     m_xbox_one_identity_changed = dev && std::static_pointer_cast<XboxOneGamepadDevice>(dev)->update_identity();
+    if (!dev)
+    {
+        return;
+    }
+    // A portal has a second interface for its speaker, which it only now knows it needs
+    const uint8_t audio = dev->interface_id + 1;
+    const auto existing = get_usb_instance(audio);
+    if (dev->interface_count() > 1 ? !existing : existing == dev)
+    {
+        set_usb_instance(audio, dev->interface_count() > 1 ? dev : nullptr);
+    }
 }
 
 void ProfileManager::finish_usb_instance_initialization(uint8_t id)

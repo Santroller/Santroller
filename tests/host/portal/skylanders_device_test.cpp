@@ -4,6 +4,7 @@
 #include "emulation/usb/usb_devices.h"
 #include "hid_descriptor.hpp"
 #include "managers/profile_manager.hpp"
+#include "pico/time.h"
 
 using Bytes = std::vector<uint8_t>;
 
@@ -145,6 +146,32 @@ TEST_F(SkylandersDeviceTest, SpeakerAudioIsNeverACommand)
     EXPECT_TRUE(dev.interrupt_xfer(0x02, XFER_RESULT_SUCCESS, 64));
     EXPECT_EQ(link.to_portal.front(), nullptr);
     EXPECT_EQ(out_arms, 1);
+}
+
+// The queue holds 64ms, 16 packets, and the game waits for the portal to play some of it
+TEST_F(SkylandersDeviceTest, AudioGoesAsFastAsThePortalPlaysIt)
+{
+    gip_fake_time::now_us = 0;
+    const Bytes on = padded({'M', 0x01}, 32);
+    dev.set_report(0, HID_REPORT_TYPE_OUTPUT, on.data(), on.size());
+    link.receive(skylanders_message((const uint8_t *)"M\x01\x00\x19", 4));
+    for (int i = 0; i < 16; i++)
+        dev.interrupt_xfer(0x02, XFER_RESULT_SUCCESS, 64);
+    EXPECT_EQ(link.audio.samples(), 512u);
+    EXPECT_EQ(out_arms, 15);
+    dev.process(false, false);
+    EXPECT_EQ(out_arms, 15);
+    int16_t samples[32];
+    ASSERT_TRUE(link.audio.read_pcm(samples, 32));
+    dev.process(false, false);
+    EXPECT_EQ(out_arms, 16);
+    // One that stops playing doesn't hold the game up for good
+    dev.interrupt_xfer(0x02, XFER_RESULT_SUCCESS, 64);
+    EXPECT_EQ(out_arms, 16);
+    gip_fake_time::now_us += 200 * 1000;
+    dev.process(false, false);
+    EXPECT_EQ(out_arms, 17);
+    EXPECT_EQ(link.to_portal.front()->data[0], 'M');
 }
 
 TEST_F(SkylandersDeviceTest, OnlyOutputReportsAreCommands)

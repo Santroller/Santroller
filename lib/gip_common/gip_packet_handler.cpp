@@ -139,8 +139,15 @@ bool gip_process_packet(XGIPProtocol *xgip, gip_device_t *device)
         }
         return true;
 
-    case GIP_INPUT_REPORT:
     case GIP_HID_REPORT:
+        // Not HID on a Skylanders portal, which uses the same command for its messages
+        if (device->subtype == Skylanders && interface->on_portal_message)
+        {
+            interface->on_portal_message(context, xgip->getData(), xgip->getDataLength());
+        }
+        return true;
+
+    case GIP_INPUT_REPORT:
         // Input data is already stored in device->raw_input by gip_device_process_incoming
         // No callback needed - consumers read from raw_input directly
         return true;
@@ -351,7 +358,7 @@ void gip_send_power_on_sequence(gip_device_t *device)
     // Generate before reading the length: argument evaluation order is unspecified
     uint8_t *packet;
 
-    if (device->subtype == RockBandDrums || device->subtype == RockBandGuitar)
+    if (device->subtype == RockBandDrums || device->subtype == RockBandGuitar || device->subtype == Skylanders)
     {
         // Rock Band instruments (e.g. Mad Catz drums/strat) expect GIP_PWR_ON (mode 0x00)
         // and LED on (to initialize Guide button LED ring).

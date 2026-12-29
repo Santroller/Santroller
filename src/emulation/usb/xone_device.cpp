@@ -20,6 +20,8 @@
 #include "emulation/usb/usb_devices.h"
 #include "xgip_protocol.h"
 #include "protocols/toy_portal.hpp"
+#include "usb/pio_hub/usb_port.hpp"
+#include "device/usbd_pvt.h"
 
 static uint8_t xb1_guide_on[] = {0x01, 0x5b};
 static uint8_t xb1_guide_off[] = {0x00, 0x5b};
@@ -226,6 +228,25 @@ const uint8_t xb1_descriptor_skylanders[] = {
     0x00, 0x21, 0x1E, 0x00, 0x01, 0x00, 0x18, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
 
+// 1430:09AA, the portal with a speaker. Its metadata has audio formats, and the audio messages
+const uint8_t announce_skylanders_audio[] = {
+    0x5B, 0x9F, 0x9F, 0x96, 0x1B, 0x00, 0x00, 0x00, 0x30, 0x14, 0xAA, 0x09,
+    0x01, 0x00, 0x01, 0x00, 0x27, 0x02, 0x04, 0x00, 0x00, 0x01, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00};
+const uint8_t xb1_descriptor_skylanders_audio[] = {
+    0x10, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xAC, 0x00,
+    0x84, 0x00, 0x16, 0x00, 0x1B, 0x00, 0x1E, 0x00, 0x27, 0x00, 0x2F, 0x00, 0x53, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x09, 0x08, 0x01,
+    0x02, 0x03, 0x04, 0x06, 0x08, 0x1F, 0x60, 0x07, 0x01, 0x04, 0x05, 0x06, 0x08, 0x1F, 0x60, 0x01,
+    0x21, 0x00, 0x41, 0x63, 0x74, 0x69, 0x76, 0x69, 0x73, 0x69, 0x6F, 0x6E, 0x2E, 0x58, 0x62, 0x6F,
+    0x78, 0x2E, 0x53, 0x6B, 0x79, 0x6C, 0x61, 0x6E, 0x64, 0x65, 0x72, 0x73, 0x2E, 0x50, 0x6F, 0x72,
+    0x74, 0x61, 0x6C, 0x03, 0x00, 0xA2, 0x88, 0x77, 0x1F, 0x60, 0xB8, 0x40, 0x9B, 0x36, 0x26, 0xEC,
+    0x56, 0xC7, 0xC4, 0x52, 0x56, 0xFF, 0x76, 0x97, 0xFD, 0x9B, 0x81, 0x45, 0xAD, 0x45, 0xB6, 0x45,
+    0xBB, 0xA5, 0x26, 0xD6, 0xC9, 0x9C, 0xFD, 0x63, 0xEE, 0x94, 0x5D, 0x4B, 0x9C, 0x4D, 0x8B, 0x86,
+    0x4C, 0x14, 0x9C, 0xAC, 0x01, 0x17, 0x00, 0x21, 0x1E, 0x00, 0x01, 0x00, 0x18, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+// What it says its volume is: not muted, 50% for its speaker
+const uint8_t skylanders_audio_volume[] = {0x00, 0x04, 0x32, 0x32, 0x00};
+
 const uint8_t announce_infinity[] = {
     0x59, 0x80, 0x97, 0x54, 0xF6, 0x9E, 0x00, 0x00, 0x6F, 0x0E, 0x29, 0x02,
     0x01, 0x00, 0x00, 0x00, 0x07, 0x00, 0x0C, 0x00, 0x00, 0x01, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00};
@@ -366,10 +387,91 @@ uint16_t XboxOneGamepadDevice::open(tusb_desc_interface_t const *itf_desc, uint1
     incomingChunkXGIP.reset();
     outgoingXGIP.reset();
     timer_wait_for_announce = to_ms_since_boot(get_absolute_time());
-    return drv_len;
+    m_audio_streaming = false;
+    // Takes the speaker's interface as well, so its requests come here
+    uint8_t const *desc_end = (uint8_t const *)itf_desc + max_len;
+    p_desc = (uint8_t const *)itf_desc + drv_len;
+    while (portal_audio() && p_desc + 1 < desc_end && tu_desc_len(p_desc) && p_desc + tu_desc_len(p_desc) <= desc_end)
+    {
+        if (tu_desc_type(p_desc) == TUSB_DESC_INTERFACE &&
+            ((tusb_desc_interface_t const *)p_desc)->bInterfaceNumber != interface_id + 1)
+        {
+            break;
+        }
+        if (tu_desc_type(p_desc) == TUSB_DESC_ENDPOINT)
+        {
+            // Only alt setting 1 has these, so they are enabled when the console picks that
+            tusb_desc_endpoint_t const *desc_ep = (tusb_desc_endpoint_t const *)p_desc;
+            TU_VERIFY(usbd_edpt_iso_alloc(TUD_OPT_RHPORT, desc_ep->bEndpointAddress, tu_edpt_packet_size(desc_ep)), 0);
+        }
+        p_desc = tu_desc_next(p_desc);
+    }
+    return (uint16_t)(p_desc - (uint8_t const *)itf_desc);
 }
+
+void XboxOneGamepadDevice::set_portal_audio_streaming(bool streaming)
+{
+    m_audio_streaming = streaming;
+    if (!streaming)
+    {
+        return;
+    }
+    for (uint8_t ep : {m_audio_epout, m_audio_epin})
+    {
+        tusb_desc_endpoint_t const desc_ep = {
+            .bLength = sizeof(tusb_desc_endpoint_t),
+            .bDescriptorType = TUSB_DESC_ENDPOINT,
+            .bEndpointAddress = ep,
+            .bmAttributes = {.xfer = TUSB_XFER_ISOCHRONOUS},
+            .wMaxPacketSize = SKYLANDERS_GIP_AUDIO_EP_SIZE,
+            .bInterval = 1,
+        };
+        usbd_edpt_iso_activate(TUD_OPT_RHPORT, &desc_ep);
+        portal_audio_xfer(ep, XFER_RESULT_FAILED, 0);
+    }
+}
+
+// Takes what came in, if it succeeded, and gets the endpoint ready for the next frame
+bool XboxOneGamepadDevice::portal_audio_xfer(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_bytes)
+{
+    if (!m_audio_streaming)
+    {
+        return true;
+    }
+    if (ep_addr == m_audio_epin)
+    {
+        // The real portal sends empty packets here, apart from now and then asking for a little more or less audio
+        // to keep up with its own clock. The console plays on without that
+        return usbd_edpt_xfer(TUD_OPT_RHPORT, m_audio_epin, nullptr, 0, false);
+    }
+    auto *portal = toy_portal();
+    if (portal && result == XFER_RESULT_SUCCESS && xferred_bytes > SKYLANDERS_GIP_AUDIO_HEADER && xferred_bytes <= sizeof(m_audio_buf) &&
+        m_audio_buf[0] == SKYLANDERS_GIP_AUDIO_COMMAND && m_audio_buf[3] == xferred_bytes - SKYLANDERS_GIP_AUDIO_HEADER)
+    {
+        portal->audio.push(PortalAudio::Format::Pcm24k, m_audio_buf + SKYLANDERS_GIP_AUDIO_HEADER, xferred_bytes - SKYLANDERS_GIP_AUDIO_HEADER);
+    }
+    return usbd_edpt_xfer(TUD_OPT_RHPORT, m_audio_epout, m_audio_buf, sizeof(m_audio_buf), false);
+}
+
+// Not outgoingXGIP, which may be partway through a fragmented message
+void XboxOneGamepadDevice::queue_audio_control(const uint8_t *data, uint8_t len)
+{
+    uint8_t packet[16] = {SKYLANDERS_GIP_AUDIO_CONTROL, 0x20, m_audio_control_sequence, len};
+    assert(SKYLANDERS_GIP_AUDIO_HEADER + len <= sizeof(packet));
+    memcpy(packet + SKYLANDERS_GIP_AUDIO_HEADER, data, len);
+    queue_xbone_report(packet, SKYLANDERS_GIP_AUDIO_HEADER + len);
+    if (++m_audio_control_sequence == 0)
+    {
+        m_audio_control_sequence = 1;
+    }
+}
+
 bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_bytes)
 {
+    if (m_audio_epin && (ep_addr == m_audio_epin || ep_addr == m_audio_epout))
+    {
+        return portal_audio_xfer(ep_addr, result, xferred_bytes);
+    }
     if (tu_edpt_dir(ep_addr) == TUSB_DIR_IN)
     {
         return true;
@@ -441,7 +543,15 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
         {
             if (auto *portal = toy_portal())
             {
-                portal->to_portal.push(skylanders_message(in.getData(), in.getDataLength()));
+                portal->send(skylanders_message(in.getData(), in.getDataLength()));
+            }
+        }
+        else if (portal_audio() && command == SKYLANDERS_GIP_AUDIO_CONTROL)
+        {
+            // Agrees to the format the console picked
+            if (in.getDataLength() == sizeof(SKYLANDERS_GIP_AUDIO_FORMAT) && in.getData()[0] == SKYLANDERS_GIP_AUDIO_FORMAT[0])
+            {
+                queue_audio_control(in.getData(), in.getDataLength());
             }
         }
         else if (command == GIP_DEVICE_DESCRIPTOR)
@@ -507,8 +617,8 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
                     len = sizeof(xb1_descriptor_ghl);
                     break;
                 case Skylanders:
-                    xboxOneDescriptor = xb1_descriptor_skylanders;
-                    len = sizeof(xb1_descriptor_skylanders);
+                    xboxOneDescriptor = portal_audio() ? xb1_descriptor_skylanders_audio : xb1_descriptor_skylanders;
+                    len = portal_audio() ? sizeof(xb1_descriptor_skylanders_audio) : sizeof(xb1_descriptor_skylanders);
                     break;
                 case DisneyInfinity:
                     xboxOneDescriptor = xb1_descriptor_infinity;
@@ -552,7 +662,7 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
                 // What the portal said before the console was listening is out of date
                 if (auto *portal = toy_portal())
                 {
-                    portal->from_portal.clear();
+                    portal->restart();
                 }
                 xbox_one_powered_on = true;
             }
@@ -609,6 +719,11 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
             report_led_mode = in.getData()[1];       // 1 - turn LEDs on
             report_led_brightness = in.getData()[2]; // 2 - brightness (ignored for now)
             set_player_led(report_led_mode ? 1 : 0);
+            // The real portal says its volume after this
+            if (portal_audio())
+            {
+                queue_audio_control(skylanders_audio_volume, sizeof(skylanders_audio_volume));
+            }
         }
         else if (command == GIP_CMD_RUMBLE)
         {
@@ -720,6 +835,31 @@ void XboxOneGamepadDevice::send_report_from_controller(XGIPProtocol *report)
 }
 bool XboxOneGamepadDevice::control_transfer(uint8_t stage, tusb_control_request_t const *request)
 {
+    // The speaker's interface, which the console turns on with alt setting 1. tinyusb answers for the other one
+    if (!portal_audio() || request->bmRequestType_bit.recipient != TUSB_REQ_RCPT_INTERFACE ||
+        request->bmRequestType_bit.type != TUSB_REQ_TYPE_STANDARD || tu_u16_low(request->wIndex) != interface_id + 1)
+    {
+        return false;
+    }
+    if (request->bRequest == TUSB_REQ_SET_INTERFACE && request->wValue <= 1)
+    {
+        if (stage == CONTROL_STAGE_SETUP)
+        {
+            set_portal_audio_streaming(request->wValue == 1);
+            return tud_control_status(TUD_OPT_RHPORT, request);
+        }
+        return true;
+    }
+    if (request->bRequest == TUSB_REQ_GET_INTERFACE)
+    {
+        if (stage == CONTROL_STAGE_SETUP)
+        {
+            static uint8_t alt;
+            alt = m_audio_streaming;
+            return tud_control_xfer(TUD_OPT_RHPORT, request, &alt, 1);
+        }
+        return true;
+    }
     return false;
 }
 
@@ -885,22 +1025,20 @@ void XboxOneGamepadDevice::initialize()
     m_epout = next_epout();
     ProfileManager::instance().map_usb_instance_epin(m_epin, interface_id);
     ProfileManager::instance().map_usb_instance_epout(m_epout, interface_id);
+    // What it announces as isn't known yet, so these are set aside in case it's a portal
+    m_native_port = usb_port::current() == usb_port::NATIVE;
+    if (m_native_port)
+    {
+        m_audio_epin = next_epin();
+        m_audio_epout = next_epout();
+        ProfileManager::instance().map_usb_instance_epin(m_audio_epin, interface_id);
+        ProfileManager::instance().map_usb_instance_epout(m_audio_epout, interface_id);
+    }
 }
 void XboxOneGamepadDevice::set_ack_wait()
 {
     waiting_ack = true;
     waiting_ack_timeout = to_ms_since_boot(get_absolute_time()); // 2 second time-out
-}
-ToyPortalLink *XboxOneGamepadDevice::toy_portal() const
-{
-    for (const auto &profile : profiles)
-    {
-        if (profile->subtype == Skylanders && profile->toy_portal())
-        {
-            return profile->toy_portal();
-        }
-    }
-    return nullptr;
 }
 void XboxOneGamepadDevice::send_portal_message()
 {
@@ -1041,7 +1179,7 @@ void XboxOneGamepadDevice::process(bool full_poll, bool send_events)
                     input_report_length = sizeof(XboxOneGHLGuitar_Data_t);
                     break;
                 case Skylanders:
-                    announcePacket = announce_skylanders;
+                    announcePacket = portal_audio() ? announce_skylanders_audio : announce_skylanders;
                     break;
                 case DisneyInfinity:
                     announcePacket = announce_infinity;
@@ -1285,7 +1423,21 @@ size_t XboxOneGamepadDevice::config_descriptor(uint8_t *dest, size_t remaining)
     uint8_t desc[] = {TUD_XONE_GAMEPAD_DESCRIPTOR(interface_id, m_epin, m_epout)};
     assert(sizeof(desc) <= remaining);
     memcpy(dest, desc, sizeof(desc));
-    return sizeof(desc);
+    if (!portal_audio())
+    {
+        return sizeof(desc);
+    }
+    // clang-format off
+    const uint8_t audio[] = {
+        9, TUSB_DESC_INTERFACE, (uint8_t)(interface_id + 1), 0, 0, 0xff, 0x47, 0xd0, 0,
+        9, TUSB_DESC_INTERFACE, (uint8_t)(interface_id + 1), 1, 2, 0xff, 0x47, 0xd0, 0,
+        7, TUSB_DESC_ENDPOINT, m_audio_epout, TUSB_XFER_ISOCHRONOUS, U16_TO_U8S_LE(SKYLANDERS_GIP_AUDIO_EP_SIZE), 1,
+        7, TUSB_DESC_ENDPOINT, m_audio_epin, TUSB_XFER_ISOCHRONOUS, U16_TO_U8S_LE(SKYLANDERS_GIP_AUDIO_EP_SIZE), 1,
+    };
+    // clang-format on
+    assert(sizeof(desc) + sizeof(audio) <= remaining);
+    memcpy(dest + sizeof(desc), audio, sizeof(audio));
+    return sizeof(desc) + sizeof(audio);
 }
 
 size_t XboxOneGamepadDevice::device_name(uint8_t idx, char *desc)
@@ -1315,6 +1467,11 @@ void XboxOneGamepadDevice::device_descriptor(tusb_desc_device_t *desc)
     {
         desc->idVendor = XBOX_REDOCTANE_VID;
         desc->idProduct = XBOX_ONE_SKYLANDERS_PID;
+        if (portal_audio())
+        {
+            desc->idProduct = XBOX_ONE_SKYLANDERS_AUDIO_PID;
+            desc->bcdDevice = XBOX_ONE_SKYLANDERS_AUDIO_VERSION;
+        }
     }
     else
     {

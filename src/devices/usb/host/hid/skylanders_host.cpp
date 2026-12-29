@@ -26,12 +26,17 @@ std::shared_ptr<UsbHostInterface> SkylandersHost::open(std::shared_ptr<UsbHostDe
         p_desc = tu_desc_next(p_desc);
         auto const *desc_ep = (tusb_desc_endpoint_t const *)p_desc;
         TU_VERIFY(TUSB_DESC_ENDPOINT == desc_ep->bDescriptorType, nullptr);
-        // The OUT endpoint is only for the speaker's audio
+        TU_VERIFY(tuh_edpt_open(dev_addr, desc_ep), nullptr);
         if (tu_edpt_dir(desc_ep->bEndpointAddress) == TUSB_DIR_IN)
         {
-            TU_VERIFY(tuh_edpt_open(dev_addr, desc_ep), nullptr);
             intf->m_ep_in = desc_ep->bEndpointAddress;
             intf->m_ep_in_size = tu_min16(tu_edpt_packet_size(desc_ep), sizeof(intf->m_ep_in_buf));
+        }
+        else if (tu_edpt_packet_size(desc_ep) >= sizeof(intf->m_audio_buf))
+        {
+            // Only for the speaker's audio
+            intf->m_ep_out = desc_ep->bEndpointAddress;
+            list->host_devices_by_endpoint_out[tu_edpt_number(intf->m_ep_out)] = intf;
         }
     }
     TU_VERIFY(intf->m_ep_in, nullptr);
@@ -62,7 +67,7 @@ bool SkylandersHost::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t xfe
     {
         if (result == XFER_RESULT_SUCCESS && xferred_bytes)
         {
-            m_portal.from_portal.push(skylanders_message(m_ep_in_buf, xferred_bytes));
+            m_portal.receive(skylanders_message(m_ep_in_buf, xferred_bytes));
         }
         usbh_edpt_xfer(m_dev_addr, m_ep_in, m_ep_in_buf, m_ep_in_size);
     }
@@ -87,6 +92,11 @@ void SkylandersHost::sent(tuh_xfer_t *xfer)
 void SkylandersHost::update(bool full_poll, bool send_events)
 {
     UsbHostInterface::update(full_poll, send_events);
+    if (m_ep_out && m_portal.audio.samples() >= SKYLANDERS_HID_AUDIO_SAMPLES && !usbh_edpt_busy(m_dev_addr, m_ep_out) &&
+        m_portal.audio.read_pcm(m_audio_buf, SKYLANDERS_HID_AUDIO_SAMPLES))
+    {
+        send_intr_xfer(m_ep_out, m_audio_buf, sizeof(m_audio_buf));
+    }
     const SkylandersMessage *message = m_portal.to_portal.front();
     if (!message || s_sending)
     {

@@ -5,6 +5,7 @@
 #include "devices/usb/host/xone_host.h"
 #include "device.hpp"
 #include "protocols/xbox_one.hpp"
+#include "protocols/toy_portal.hpp"
 
 #ifndef CFG_TUD_XONE_EPSIZE
 #define CFG_TUD_XONE_EPSIZE 64
@@ -33,6 +34,7 @@ public:
     XboxOneGamepadDevice();
     void initialize();
     void process(bool full_poll, bool send_events);
+    uint8_t interface_count() const override { return portal_audio() ? 2 : 1; }
     size_t compatible_section_descriptor(uint8_t *desc, size_t remaining);
     size_t config_descriptor(uint8_t *desc, size_t remaining);
     size_t device_name(uint8_t idx, char *desc);
@@ -131,9 +133,20 @@ private:
     void process_auth_device_connection(uint32_t now);
     // Skylanders: messages go straight between the game and a portal on the USB host
     bool is_skylanders() const { return !m_is_legacy_adapter && subtype == Skylanders; }
-    ToyPortalLink *toy_portal() const;
     void send_portal_message();
     uint8_t portal_sequence = 1;
+    // The portal's speaker, on an interface of its own with isochronous endpoints. The USB hub output has none of
+    // those, so a portal there is the kind without a speaker
+    bool portal_audio() const { return m_native_port && is_skylanders(); }
+    bool portal_audio_xfer(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_bytes);
+    void set_portal_audio_streaming(bool streaming);
+    void queue_audio_control(const uint8_t *data, uint8_t len);
+    bool m_native_port = true;
+    bool m_audio_streaming = false;
+    uint8_t m_audio_control_sequence = 1;
+    uint8_t m_audio_epin = 0;
+    uint8_t m_audio_epout = 0;
+    CFG_TUSB_MEM_ALIGN uint8_t m_audio_buf[SKYLANDERS_GIP_AUDIO_EP_SIZE];
     // Wheels answer the console's capability query, and send their capabilities unasked once a little
     // after an app starts or exits, as some games (Wreckfest) never ask
     void queue_wheel_capabilities();

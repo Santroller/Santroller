@@ -73,6 +73,11 @@ struct BleConnectionContext
     uint16_t device_id = 0;
     bool is_ghl_guitar = false;
     bool found_ghl_char = false;
+    // The portal and gamepad for Skylanders Trap Team on tablets, which use the ghl characteristic and notification
+    // too. probe is which of their characteristics is being looked for, 0 until they are.
+    bool is_skylanders = false;
+    uint8_t skylanders_probe = 0;
+    uint16_t skylanders_out_handle = 0;
     bool is_steam_controller = false;
     bool found_steam_char = false;
     // After the report characteristic is found, probe for the 2026 Steam Controller's input
@@ -130,6 +135,9 @@ static BleConnectionContext *ble_context_alloc()
             ctx.device_id = 0;
             ctx.is_ghl_guitar = false;
             ctx.found_ghl_char = false;
+            ctx.is_skylanders = false;
+            ctx.skylanders_probe = 0;
+            ctx.skylanders_out_handle = 0;
             ctx.is_steam_controller = false;
             ctx.found_steam_char = false;
             ctx.steam_probe = 0;
@@ -189,6 +197,7 @@ typedef struct
     bd_addr_type_t addr_type;
     char name_buffer[100];
     bool is_midi;
+    bool is_skylanders;
 } scan_data_t;
 
 static scan_data_t scan_devices[MAX_DEVICES_TO_SCAN];
@@ -220,8 +229,10 @@ static btstack_packet_callback_registration_t sm_event_callback_registration;
 // Helpers
 // ---------------------------------------------------------------------------
 
-static bd_addr_type_t ble_resolve_addr_type(const bd_addr_t mac)
+// known is set to false when it had to be guessed, for something that was never bonded
+static bd_addr_type_t ble_resolve_addr_type(const bd_addr_t mac, bool &known)
 {
+    known = true;
     int max_entries = le_device_db_max_count();
     for (int i = 0; i < max_entries; i++)
     {
@@ -233,6 +244,7 @@ static bd_addr_type_t ble_resolve_addr_type(const bd_addr_t mac)
             return (bd_addr_type_t)db_addr_type;
         }
     }
+    known = false;
     // In BLE, static random addresses have the two MSBs set: 0b11xxxxxx (0xC0)
     if ((mac[0] & 0xC0) == 0xC0)
     {
@@ -470,6 +482,7 @@ static void ble_sync_reconnect(void)
     {
         bd_addr_t addr;
         bd_addr_type_t addr_type;
+        bool type_known;
     };
     static Candidate candidates[MAX_BLE_RECONNECT_CANDIDATES];
     uint8_t candidate_count = 0;
@@ -481,13 +494,13 @@ static void ble_sync_reconnect(void)
         return false;
     };
 
-    auto try_add_candidate = [&](const bd_addr_t addr, bd_addr_type_t addr_type) {
+    auto try_add_candidate = [&](const bd_addr_t addr) {
         if (candidate_count >= MAX_BLE_RECONNECT_CANDIDATES)
             return;
         if (candidate_exists(addr) || ble_is_held_off(addr))
             return;
         bd_addr_copy(candidates[candidate_count].addr, addr);
-        candidates[candidate_count].addr_type = addr_type;
+        candidates[candidate_count].addr_type = ble_resolve_addr_type(addr, candidates[candidate_count].type_known);
         candidate_count++;
     };
 
@@ -496,7 +509,7 @@ static void ble_sync_reconnect(void)
         UNUSED(id);
         if (state.ble && !btstack_is_null_bd_addr(state.mac) && !ble_is_mac_connected(state.mac))
         {
-            try_add_candidate(state.mac, ble_resolve_addr_type(state.mac));
+            try_add_candidate(state.mac);
         } });
 
     // le_device_db isn't used as a fallback here: it also holds hosts (e.g. a PC) that bonded with
@@ -528,6 +541,11 @@ static void ble_sync_reconnect(void)
         const auto &c = candidates[i];
         printf("ble reconn cand %s t=%d\r\n", bd_addr_to_str(c.addr), c.addr_type);
         gap_whitelist_add(c.addr_type, c.addr);
+        if (!c.type_known && c.addr_type == BD_ADDR_TYPE_LE_RANDOM)
+        {
+            // A public address can look like a random one, so look for it as both
+            gap_whitelist_add(BD_ADDR_TYPE_LE_PUBLIC, c.addr);
+        }
     }
 
     if (!s_whitelist_active)
@@ -617,6 +635,19 @@ static void ble_register_hids_host(BleConnectionContext *ctx, uint16_t cid)
            ctx->vid, ctx->pid, host->m_name);
 }
 
+static void handle_gatt_client_event(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size);
+
+static void ble_skylanders_discover(BleConnectionContext *ctx, uint8_t characteristic)
+{
+    // BTstack copies it
+    uint8_t uuid[16];
+    memcpy(uuid, ghl_ios_char_uuid, sizeof(uuid));
+    uuid[3] = characteristic;
+    ctx->skylanders_probe = characteristic;
+    gatt_client_discover_characteristics_for_handle_range_by_uuid128(
+        handle_gatt_client_event, ctx->con_handle, 0x0001, 0xffff, uuid);
+}
+
 // ---------------------------------------------------------------------------
 // GATT client events — called for HID service + device information
 // ---------------------------------------------------------------------------
@@ -671,6 +702,12 @@ static void handle_gatt_client_event(uint8_t packet_type, uint16_t channel,
                 ctx->found_steam_char = true;
                 printf("steam char h=%04x val=%04x\r\n",
                        handle, ctx->steam_characteristic.value_handle);
+            }
+            else if (ctx->skylanders_probe == SKYLANDERS_BLE_PORTAL_OUT)
+            {
+                gatt_client_characteristic_t characteristic;
+                gatt_event_characteristic_query_result_get_characteristic(packet, &characteristic);
+                ctx->skylanders_out_handle = characteristic.value_handle;
             }
             else
             {
@@ -798,6 +835,11 @@ static void handle_gatt_client_event(uint8_t packet_type, uint16_t channel,
             bt_host_add_interface(host);
             bt_host_save_pairing(host, true);
         }
+        else if (ctx->skylanders_probe == SKYLANDERS_BLE_PORTAL_OUT)
+        {
+            // Only the portal can be written to
+            ble_skylanders_discover(ctx, ctx->skylanders_out_handle ? SKYLANDERS_BLE_PORTAL_IN : SKYLANDERS_BLE_GAMEPAD_IN);
+        }
         else if (ctx->found_ghl_char)
         {
             printf("ghl notif sub h=%04x\r\n", handle);
@@ -814,12 +856,27 @@ static void handle_gatt_client_event(uint8_t packet_type, uint16_t channel,
                 GATT_CLIENT_CHARACTERISTICS_CONFIGURATION_NOTIFICATION);
 
             uint16_t device_id = BluetoothStack::instance().device_id();
-            auto host = std::make_shared<BleGhlIosHost>(device_id);
+            std::shared_ptr<BluetoothHostInterface> host;
+            const char *name = "GHL iOS Guitar";
+            if (ctx->skylanders_out_handle)
+            {
+                host = std::make_shared<BleSkylandersPortalHost>(device_id, handle, ctx->skylanders_out_handle);
+                name = "Skylanders Portal";
+            }
+            else if (ctx->is_skylanders)
+            {
+                host = std::make_shared<BleSkylandersGamepadHost>(device_id);
+                name = "Skylanders GamePad";
+            }
+            else
+            {
+                host = std::make_shared<BleGhlIosHost>(device_id);
+            }
             host->set_ble(true);
             memcpy(host->m_addr, ctx->addr, 6);
             host->m_addr_type = ctx->addr_type;
             host->m_cid = handle;
-            strncpy(host->m_name, "GHL iOS Guitar", sizeof(host->m_name) - 1);
+            strncpy(host->m_name, name, sizeof(host->m_name) - 1);
 
             ctx->host = host;
             host->on_connected();
@@ -1007,6 +1064,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
             bool is_hid = false;
             bool is_midi = false;
             bool is_santroller = false;
+            bool is_skylanders = false;
             uint16_t appearance = 0;
             char dev_name[100] = {};
 
@@ -1028,6 +1086,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                         {
                             is_hid = true;
                         }
+                        is_skylanders |= skylanders_ble_service(uuid);
                     }
                     break;
                 case BLUETOOTH_DATA_TYPE_INCOMPLETE_LIST_OF_128_BIT_SERVICE_CLASS_UUIDS:
@@ -1051,6 +1110,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                         {
                             is_santroller = true;
                         }
+                        is_skylanders |= skylanders_ble_service(data + i, ghl_ios_char_uuid);
                     }
                     break;
                 case BLUETOOTH_DATA_TYPE_APPEARANCE: {
@@ -1073,12 +1133,14 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     {
                         is_hid = true;
                     }
+                    is_skylanders |= strncmp(dev_name, "Skylanders", 10) == 0;
                     break;
                 }
                 default:
                     break;
                 }
             }
+            is_hid |= is_skylanders;
 
             // A Santroller with no profile using bluetooth still advertises HID, so the configurator can
             // reach it over WebHID, but as a generic HID device rather than a gamepad. It has no controller
@@ -1124,6 +1186,7 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                                                                                       : "BLE HID Device",
                         sizeof(scan_devices[0].name_buffer) - 1);
                 scan_devices[0].is_midi = is_midi;
+                scan_devices[0].is_skylanders = is_skylanders;
 
                 printf("ble conn %s t=%d\r\n", bd_addr_to_str(address), addr_type);
                 ble_set_connection_scan(BLE_DIRECT_SCAN_INTERVAL, BLE_DIRECT_SCAN_WINDOW);
@@ -1226,6 +1289,10 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                     {
                         ctx->is_ghl_guitar = true;
                     }
+                    if (paired_state.controller_type == BtControllerType_BtControllerTypeSkylanders)
+                    {
+                        ctx->is_skylanders = true;
+                    }
                     if (paired_state.subtype == SubType_Midi)
                     {
                         ctx->is_midi = true;
@@ -1250,6 +1317,11 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
                             printf("ble is midi\r\n");
                             break;
                         }
+                        else if (scan_devices[i].is_skylanders)
+                        {
+                            ctx->is_skylanders = true;
+                            break;
+                        }
                         else if (strstr(scan_devices[i].name_buffer, "Ble Guitar") != nullptr)
                         {
                             ctx->is_ghl_guitar = true;
@@ -1267,7 +1339,16 @@ static void packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packe
 
                 printf("ble conn h=%04x %s t=%d\r\n",
                        handle, bd_addr_to_str(peer_addr), peer_addr_type);
-                sm_request_pairing(handle);
+                if (ctx->is_skylanders)
+                {
+                    // These are used without pairing. BTstack pairs by itself if one turns out to want it
+                    printf("ble is skylanders\r\n");
+                    ble_skylanders_discover(ctx, SKYLANDERS_BLE_PORTAL_OUT);
+                }
+                else
+                {
+                    sm_request_pairing(handle);
+                }
                 ble_sync_reconnect();
             }
             break;
@@ -1327,7 +1408,8 @@ static void sm_packet_handler(uint8_t packet_type, uint16_t channel,
     case SM_EVENT_PAIRING_COMPLETE: {
         hci_con_handle_t handle = sm_event_pairing_complete_get_handle(packet);
         auto ctx = ble_context_by_handle(handle);
-        if (!ctx)
+        // Discovery is already under way for these, see the connection complete event
+        if (!ctx || ctx->is_skylanders)
             break;
 
         uint8_t status = sm_event_pairing_complete_get_status(packet);
@@ -1415,6 +1497,8 @@ static void sm_packet_handler(uint8_t packet_type, uint16_t channel,
         }
 
         printf("ble reenc done h=%04x\r\n", handle);
+        if (ctx->is_skylanders)
+            break;
         if (ctx->is_midi)
         {
             printf("ble midi gatt conn\r\n");

@@ -36,6 +36,7 @@ private:
     std::unique_ptr<ToyPortalLink> m_portal;
     bool m_pending_portal = false;
     bool send_portal_message();
+    bool send_portal_audio();
     bool send_rumble_report();
     bool send_player_led_report();
     uint8_t m_ep_in;

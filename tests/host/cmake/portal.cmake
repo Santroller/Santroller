@@ -3,6 +3,8 @@
 add_executable(portal_tests
   ${CMAKE_CURRENT_SOURCE_DIR}/portal/skylanders_device_test.cpp
   ${SANTROLLER_ROOT}/src/emulation/usb/skylanders_device.cpp
+  ${SANTROLLER_ROOT}/src/protocols/g721.cpp
+  ${SANTROLLER_ROOT}/src/protocols/toy_portal.cpp
 )
 # The gip area's fakes come first so they shadow the firmware's own headers
 target_include_directories(portal_tests BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support/gip)

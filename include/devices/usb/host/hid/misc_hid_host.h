@@ -54,7 +54,9 @@ private:
     ToyPortalLink m_portal;
     uint8_t m_ep_in = 0;
     uint8_t m_ep_in_size = 0;
+    uint8_t m_ep_out = 0;
     CFG_TUSB_MEM_ALIGN uint8_t m_ep_in_buf[64];
+    CFG_TUSB_MEM_ALIGN int16_t m_audio_buf[SKYLANDERS_HID_AUDIO_SAMPLES];
 };
 
 class StadiaHost : public HidHost

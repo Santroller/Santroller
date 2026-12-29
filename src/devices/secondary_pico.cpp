@@ -1419,6 +1419,13 @@ bool SecondaryPicoDevice::portal_step(uint32_t now)
             portal->to_portal.pop();
             m_portal_tx_pending = true;
         }
+        else if (!m_portal_tx_pending && portal->audio.read_g721(m_portal_tx + SECONDARY_PICO_PORTAL_HEADER, SKYLANDERS_MESSAGE_SIZE))
+        {
+            m_portal_tx[0] = SLAVE_CMD_PORTAL_AUDIO;
+            m_portal_tx[1] = device->remote_dev_addr();
+            m_portal_tx[2] = device->interface();
+            m_portal_tx_pending = true;
+        }
     }
     if (!any)
     {
@@ -1447,7 +1454,7 @@ void SecondaryPicoDevice::portal_received()
         auto *portal = device->toy_portal();
         if (portal && device->remote_dev_addr() == m_portal_rx[1] && device->interface() == m_portal_rx[2])
         {
-            portal->from_portal.push(skylanders_message(m_portal_rx + SECONDARY_PICO_PORTAL_HEADER, SKYLANDERS_MESSAGE_SIZE));
+            portal->receive(skylanders_message(m_portal_rx + SECONDARY_PICO_PORTAL_HEADER, SKYLANDERS_MESSAGE_SIZE));
         }
     }
 }

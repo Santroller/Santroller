@@ -1416,6 +1416,95 @@ TEST_F(XoneSkylanders, HelloMatchesItsMetadata)
     EXPECT_EQ(declared_input_length(md, SKYLANDERS_GIP_COMMAND), SKYLANDERS_MESSAGE_SIZE);
 }
 
+TEST_F(XoneSkylanders, AudioPortalMatchesTheRealOne)
+{
+    Bytes hello = firmware_table(SOURCE, "announce_skylanders_audio");
+    Bytes md = firmware_table(SOURCE, "xb1_descriptor_skylanders_audio");
+    ASSERT_EQ(hello.size(), 28u);
+    EXPECT_EQ(le16(hello, 10), 0x09AA);
+    EXPECT_EQ(le16(hello, 16), 0x0227);
+    EXPECT_EQ(md.size(), 172u);
+    EXPECT_EQ(le16(md, 14), md.size());
+    EXPECT_EQ(declared_input_length(md, SKYLANDERS_GIP_COMMAND), SKYLANDERS_MESSAGE_SIZE);
+}
+
+// The speaker's interface as the real portal has it, apart from the endpoint numbers, and what the console does with it
+TEST_F(XoneSkylanders, PlaysTheConsolesAudio)
+{
+    UsbDevice::reset_ep();
+    dev = std::make_unique<XboxOneGamepadDevice>();
+    dev->initialize();
+    auto profile = std::make_shared<Profile>();
+    profile->subtype = Skylanders;
+    profile->portal = &link;
+    dev->profiles.push_back(profile);
+    EXPECT_EQ(dev->interface_count(), 1);
+    dev->update_identity();
+    EXPECT_EQ(dev->interface_count(), 2);
+    Bytes config(128);
+    config.resize(dev->config_descriptor(config.data(), config.size()));
+    const Bytes speaker = {
+        9, 4, 1, 0, 0, 0xff, 0x47, 0xd0, 0,
+        9, 4, 1, 1, 2, 0xff, 0x47, 0xd0, 0,
+        7, 5, 0x02, 1, 0x40, 0, 1,
+        7, 5, 0x82, 1, 0x40, 0, 1};
+    ASSERT_EQ(config.size(), 23 + speaker.size());
+    EXPECT_EQ(Bytes(config.begin() + 23, config.end()), speaker);
+    tusb_desc_device_t desc = {};
+    dev->device_descriptor(&desc);
+    EXPECT_EQ(desc.idProduct, 0x09AA);
+    EXPECT_EQ(desc.bcdDevice, 0x0227);
+    ASSERT_EQ(dev->open((tusb_desc_interface_t const *)config.data(), config.size()), config.size());
+
+    tusb_control_request_t request = {};
+    request.bmRequestType = 0x01;
+    request.bRequest = TUSB_REQ_SET_INTERFACE;
+    request.wValue = 1;
+    EXPECT_FALSE(dev->control_transfer(CONTROL_STAGE_SETUP, &request)) << "tinyusb's own to answer";
+    request.wIndex = 1;
+    EXPECT_TRUE(dev->control_transfer(CONTROL_STAGE_SETUP, &request));
+    EXPECT_EQ(gip_fake::device_iso, (Bytes{0x02, 0x82}));
+    ASSERT_NE(gip_fake::device_iso_out, nullptr);
+    ASSERT_EQ(gip_fake::device_in.size(), 1u);
+    EXPECT_TRUE(gip_fake::device_in[0].data.empty());
+    gip_fake::device_in.clear();
+
+    // From a capture: agreeing to the format, and the volume it gives once its light is set
+    run(600);
+    start();
+    from_console({0x08, 0x20, 0x03, 0x03, 0x02, 0x00, 0x09});
+    from_console({0x0a, 0x20, 0x06, 0x03, 0x00, 0x01, 0x14});
+    auto sent = run(100);
+    ASSERT_EQ(sent.size(), 2u);
+    EXPECT_EQ(sent[0], (Bytes{0x08, 0x20, 0x01, 0x03, 0x02, 0x00, 0x09}));
+    EXPECT_EQ(sent[1], (Bytes{0x08, 0x20, 0x02, 0x05, 0x00, 0x04, 0x32, 0x32, 0x00}));
+
+    auto audio = [this](int16_t sample) {
+        Bytes wire = {0x60, 0x20, 0x01, 0x30};
+        for (int i = 0; i < 24; i++)
+        {
+            wire.push_back((uint8_t)sample);
+            wire.push_back((uint8_t)(sample >> 8));
+        }
+        memcpy(gip_fake::device_iso_out, wire.data(), wire.size());
+        dev->interrupt_xfer(0x02, XFER_RESULT_SUCCESS, wire.size());
+    };
+    // Played only once the portal says its speaker is on
+    audio(1000);
+    from_console(packet(SKYLANDERS_GIP_COMMAND, 0, 1, portal_payload({'M', 0x01})));
+    EXPECT_EQ(link.audio.samples(), 0u);
+    link.receive(skylanders_message((const uint8_t *)"M\x01\x00\x19", 4));
+    audio(-2000);
+    int16_t samples[8];
+    ASSERT_EQ(link.audio.samples(), 8u);
+    ASSERT_TRUE(link.audio.read_pcm(samples, 8));
+    EXPECT_EQ(samples[0], -2000);
+    EXPECT_EQ(samples[7], -2000);
+    // Not a whole message
+    dev->interrupt_xfer(0x02, XFER_RESULT_SUCCESS, 20);
+    EXPECT_EQ(link.audio.samples(), 0u);
+}
+
 TEST_F(XoneSkylanders, PassesMessagesBothWays)
 {
     plug_portal();

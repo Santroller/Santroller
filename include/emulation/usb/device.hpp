@@ -78,6 +78,22 @@ public:
         m_last_strid = STRID_COUNT;
     }
 
+    // The toy portal this device's profiles pass on, if one is plugged in
+    ToyPortalLink *toy_portal() const
+    {
+        for (const auto &profile : profiles)
+        {
+            if (profile->subtype == Skylanders)
+            {
+                if (auto *portal = profile->toy_portal())
+                {
+                    return portal;
+                }
+            }
+        }
+        return nullptr;
+    }
+
     // Bumped by tud_suspend_cb so every instance disarms wakeup at the start of a suspend
     static volatile uint32_t suspend_generation;
 

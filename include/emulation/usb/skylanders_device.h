@@ -21,8 +21,11 @@ public:
     void set_report(uint8_t report_id, hid_report_type_t report_type, uint8_t const *buffer, uint16_t bufsize) override;
 
 private:
-    ToyPortalLink *toy_portal() const;
     uint8_t m_manufacturer_strid = 0;
     // The last message sent, for a host that asks for it over the control endpoint
     uint8_t m_report[SKYLANDERS_HID_SIZE] = {};
+    // The OUT endpoint is left unarmed while there is no room for more audio
+    static constexpr uint32_t AUDIO_STUCK_MS = 100;
+    bool m_audio_waiting = false;
+    uint32_t m_audio_waiting_since = 0;
 };

@@ -7,6 +7,8 @@
 #include "usb/auth_broker.h"
 #include "managers/config_manager.hpp"
 #include "pico/time.h"
+#include "usb/pio_hub/usb_port.hpp"
+#include <algorithm>
 
 std::array<std::shared_ptr<UsbHostDevice>, 127> host_devices;
 
@@ -18,6 +20,11 @@ void gip_fake::reset()
     device_in_busy_after_transfer = false;
     device_in.clear();
     device_out_arms = 0;
+    device_iso_out = nullptr;
+    device_iso.clear();
+    host_vid = host_pid = 0;
+    host_interface_set.clear();
+    host_opened_size = 0;
     host_out.clear();
     host_out_fail = false;
     host_in_buffer = nullptr;
@@ -97,7 +104,33 @@ void process_delayed_init()
 extern "C" bool tuh_edpt_open(uint8_t daddr, tusb_desc_endpoint_t const *desc_ep)
 {
     (void)daddr;
-    (void)desc_ep;
+    gip_fake::host_opened_size = desc_ep->wMaxPacketSize;
+    return true;
+}
+
+extern "C" bool tuh_vid_pid_get(uint8_t daddr, uint16_t *vid, uint16_t *pid)
+{
+    (void)daddr;
+    *vid = gip_fake::host_vid;
+    *pid = gip_fake::host_pid;
+    return true;
+}
+
+extern "C" bool usbh_edpt_busy(uint8_t dev_addr, uint8_t ep_addr)
+{
+    (void)dev_addr;
+    (void)ep_addr;
+    return false;
+}
+
+extern "C" bool tuh_interface_set(uint8_t daddr, uint8_t itf_num, uint8_t itf_alt, tuh_xfer_cb_t complete_cb, uintptr_t user_data)
+{
+    gip_fake::host_interface_set = {itf_num, itf_alt};
+    tuh_xfer_t xfer = {};
+    xfer.daddr = daddr;
+    xfer.result = XFER_RESULT_SUCCESS;
+    xfer.user_data = user_data;
+    complete_cb(&xfer);
     return true;
 }
 
@@ -137,8 +170,39 @@ extern "C" bool usbd_edpt_xfer(uint8_t rhport, uint8_t ep_addr, uint8_t *buffer,
             gip_fake::device_in_busy = true;
     }
     else
+    {
         gip_fake::device_out_arms++;
+        if (std::count(gip_fake::device_iso.begin(), gip_fake::device_iso.end(), ep_addr))
+            gip_fake::device_iso_out = buffer;
+    }
     return true;
+}
+
+extern "C" bool usbd_edpt_iso_alloc(uint8_t, uint8_t, uint16_t)
+{
+    return true;
+}
+
+extern "C" bool usbd_edpt_iso_activate(uint8_t, tusb_desc_endpoint_t const *desc_ep)
+{
+    gip_fake::device_iso.push_back(desc_ep->bEndpointAddress);
+    return true;
+}
+
+extern "C" bool tud_control_status(uint8_t, tusb_control_request_t const *)
+{
+    return true;
+}
+
+extern "C" bool tud_control_xfer(uint8_t, tusb_control_request_t const *, void *, uint16_t)
+{
+    return true;
+}
+
+// src/usb/pio_hub/usb_port.cpp
+uint8_t usb_port::current()
+{
+    return NATIVE;
 }
 
 extern "C" bool usbd_edpt_busy(uint8_t rhport, uint8_t ep_addr)

@@ -1,6 +1,7 @@
 #pragma once
 #include "devices/usb/host/host.hpp"
 #include "protocols/xbox_one.hpp"
+#include "protocols/toy_portal.hpp"
 #include "devices/usb/host/xone_chatpad_host.h"
 
 extern "C"
@@ -27,10 +28,11 @@ public:
     void set_rumble(uint8_t left, uint8_t right) override;
     void set_player_led(uint8_t player) override;
     bool is_xbox_one_pad() const override { return m_subtype == SubType_Gamepad; }
-    bool has_rumble() const override { return true; }
-    bool has_player_led() const override { return true; }
-    // USB keeps it powered, but it goes dark and stops reporting until its guide button is pressed
-    bool can_power_off() const override { return true; }
+    bool has_rumble() const override { return !m_portal; }
+    bool has_player_led() const override { return !m_portal; }
+    // USB keeps it powered, but it goes dark and stops reporting until its guide button is pressed,
+    // which a portal doesn't have
+    bool can_power_off() const override { return !m_portal; }
     void power_off() override;
     std::optional<uint64_t> hardware_id() const override
     {
@@ -38,6 +40,10 @@ public:
         return id ? id : UsbHostInterface::hardware_id();
     }
 
+    ToyPortalLink *toy_portal() override { return m_portal.get(); }
+
+    // Only for a Skylanders portal, which has messages rather than inputs. Known once its metadata has arrived
+    std::unique_ptr<ToyPortalLink> m_portal;
     gip_device_t m_gip_device;          // Shared GIP device state (public for callbacks)
     gip_report_queue_t *m_report_queue; // Shared report queue (public for callbacks)
     // Also in the device's interface list, under an interface number the controller doesn't use
@@ -45,6 +51,26 @@ public:
 
 private:
     void send_feedback_packet(uint8_t command, bool system, const uint8_t *data, uint16_t len);
+    // The portal's speaker, if it has one: an interface of its own, whose alt setting 1 has an isochronous endpoint
+    enum class AudioState : uint8_t
+    {
+        None,
+        Found,
+        Starting,
+        Ready
+    };
+    static constexpr size_t AUDIO_PACKETS = 4;
+    // At 8 kHz, as PortalAudio counts them
+    static constexpr size_t AUDIO_SAMPLES = AUDIO_PACKETS * SKYLANDERS_GIP_AUDIO_SIZE / 2 / 3;
+    void update_audio();
+    static void audio_started(tuh_xfer_t *xfer);
+    static XboxOneHost *s_audio_starting;
+    AudioState m_audio_state = AudioState::None;
+    // Playing from the queue, rather than sending silence while it fills
+    bool m_audio_playing = false;
+    uint8_t m_audio_interface = 0;
+    tusb_desc_endpoint_t m_audio_ep = {};
+    CFG_TUSB_MEM_ALIGN uint8_t m_audio_buf[AUDIO_PACKETS * (SKYLANDERS_GIP_AUDIO_HEADER + SKYLANDERS_GIP_AUDIO_SIZE)];
     uint8_t m_ep_in;
     uint8_t m_ep_out;
     uint8_t m_ep_in_size;

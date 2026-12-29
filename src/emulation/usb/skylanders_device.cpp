@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cstring>
+#include "utils.h"
 
 void SkylandersDevice::initialize()
 {
@@ -15,18 +16,6 @@ void SkylandersDevice::initialize()
     m_manufacturer_strid = next_strid();
     ProfileManager::instance().map_usb_instance_epin(m_epin, interface_id);
     ProfileManager::instance().map_usb_instance_epout(m_epout, interface_id);
-}
-
-ToyPortalLink *SkylandersDevice::toy_portal() const
-{
-    for (const auto &profile : profiles)
-    {
-        if (auto *portal = profile->toy_portal())
-        {
-            return portal;
-        }
-    }
-    return nullptr;
 }
 
 void SkylandersDevice::process(bool full_poll, bool send_events)
@@ -43,6 +32,19 @@ void SkylandersDevice::process(bool full_poll, bool send_events)
         }
     }
     auto *portal = toy_portal();
+    if (m_audio_waiting)
+    {
+        const bool stuck = millis() - m_audio_waiting_since > AUDIO_STUCK_MS;
+        if (portal && stuck)
+        {
+            // The portal isn't playing it, and the game may be waiting to send more
+            portal->audio.clear();
+        }
+        if (!portal || portal->audio.has_room(PortalAudio::Format::Pcm, sizeof(epout_buf)))
+        {
+            m_audio_waiting = !usbd_edpt_xfer(TUD_OPT_RHPORT, m_epout, epout_buf, m_epout_xfer_len, false);
+        }
+    }
     const SkylandersMessage *message = portal ? portal->from_portal.front() : nullptr;
     if (!message || !ready())
     {
@@ -59,20 +61,32 @@ void SkylandersDevice::process(bool full_poll, bool send_events)
 
 uint16_t SkylandersDevice::open(tusb_desc_interface_t const *itf_desc, uint16_t max_len)
 {
-    // What the portal said before the host was listening is out of date
     if (auto *portal = toy_portal())
     {
-        portal->from_portal.clear();
+        portal->restart();
     }
+    m_audio_waiting = false;
     return HIDDevice::open(itf_desc, max_len);
 }
 
 bool SkylandersDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_bytes)
 {
-    // The OUT endpoint is only for the speaker's audio, which isn't passed on. As a report it would be taken
-    // for a message, and one that starts with 'W' writes to a figure
+    // The OUT endpoint is only for the speaker's audio. As a report it would be taken for a message, and one that
+    // starts with 'W' writes to a figure
     if (tu_edpt_dir(ep_addr) == TUSB_DIR_OUT)
     {
+        auto *portal = toy_portal();
+        if (portal && result == XFER_RESULT_SUCCESS)
+        {
+            portal->audio.push(PortalAudio::Format::Pcm, epout_buf, std::min<size_t>(xferred_bytes, sizeof(epout_buf)));
+            // The game goes no faster than the portal plays it
+            if (!portal->audio.has_room(PortalAudio::Format::Pcm, sizeof(epout_buf)))
+            {
+                m_audio_waiting = true;
+                m_audio_waiting_since = millis();
+                return true;
+            }
+        }
         TU_VERIFY(usbd_edpt_xfer(TUD_OPT_RHPORT, m_epout, epout_buf, m_epout_xfer_len, false));
         return true;
     }
@@ -84,7 +98,7 @@ void SkylandersDevice::set_report(uint8_t, hid_report_type_t report_type, uint8_
     auto *portal = toy_portal();
     if (report_type == HID_REPORT_TYPE_OUTPUT && bufsize && portal)
     {
-        portal->to_portal.push(skylanders_message(buffer, bufsize));
+        portal->send(skylanders_message(buffer, bufsize));
     }
 }
 

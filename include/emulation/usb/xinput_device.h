@@ -83,6 +83,8 @@ private:
     static uint32_t s_wake_guide_since;
     // Receiver slot replies, sent on the IN endpoint ahead of the next input report
     bool send_wireless_reply();
+    // Skylanders: messages go straight between the game and a portal on the USB host, in place of inputs
+    void send_portal_message();
     void handle_led(uint8_t led);
     void handle_rumble(uint8_t left, uint8_t right);
     void process_wireless_command(const uint8_t *buf, uint32_t len);

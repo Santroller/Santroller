@@ -327,6 +327,8 @@ add_executable(
   src/devices/usb/host/hid/raphnet_host.cpp
   src/devices/usb/host/hid/stadia_host.cpp
   src/devices/usb/host/hid/skylanders_host.cpp
+  src/protocols/g721.cpp
+  src/protocols/toy_portal.cpp
   src/devices/usb/host/hid/xbox_hid_host.cpp
   src/devices/usb/host/hid/santroller_host.cpp
   src/devices/santroller_v1_decode.cpp
@@ -441,6 +443,7 @@ add_executable(
   src/devices/bt/host/stadia_host.cpp
   src/devices/bt/host/wii_host.cpp
   src/devices/bt/host/ghl_ios_host.cpp
+  src/devices/bt/host/skylanders_host.cpp
   src/devices/bt/host/midi_host.cpp
   src/devices/bt/host/santroller_host.cpp
   src/devices/bt/host/steam_host.cpp

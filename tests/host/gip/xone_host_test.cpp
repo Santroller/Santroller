@@ -2,6 +2,7 @@
 // controller through the fake TinyUSB host in support/gip (IN transfers are written into the
 // buffer the driver armed, OUT transfers are recorded).
 #include <gtest/gtest.h>
+#include <algorithm>
 
 #include "devices/usb.hpp"
 #include "devices/usb/host/xone_host.h"
@@ -9,6 +10,7 @@
 #include "gip_test_support.hpp"
 #include "pico/time.h"
 #include "plasticband_metadata.hpp"
+#include "protocols/toy_portal.hpp"
 #include "usb/auth_broker.h"
 #include "xgip_protocol.h"
 
@@ -558,4 +560,179 @@ TEST_F(XoneChatpad, GoesAwayWhenUnplugged)
     host->update(false, false);
     EXPECT_FALSE(assignable(host->m_chatpad.get()));
     EXPECT_FALSE(host->m_chatpad->key_pressed(0x04));
+}
+
+// --- A real Skylanders portal (1430:09AA), from captures of it on a PC and an Xbox One. ---
+
+namespace
+{
+const Bytes PORTAL_HELLO = {
+    0x83, 0x98, 0x14, 0x14, 0x2c, 0xa0, 0x00, 0x00, 0x30, 0x14, 0xaa, 0x09, 0x01, 0x00,
+    0x01, 0x00, 0x27, 0x02, 0x04, 0x00, 0x00, 0x01, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00};
+const Bytes PORTAL_METADATA = {
+    0x10, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xac, 0x00,
+    0x84, 0x00, 0x16, 0x00, 0x1b, 0x00, 0x1e, 0x00, 0x27, 0x00, 0x2f, 0x00, 0x53, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x01, 0x00, 0x01, 0x00, 0x09, 0x08, 0x01,
+    0x02, 0x03, 0x04, 0x06, 0x08, 0x1f, 0x60, 0x07, 0x01, 0x04, 0x05, 0x06, 0x08, 0x1f, 0x60, 0x01,
+    0x21, 0x00, 0x41, 0x63, 0x74, 0x69, 0x76, 0x69, 0x73, 0x69, 0x6f, 0x6e, 0x2e, 0x58, 0x62, 0x6f,
+    0x78, 0x2e, 0x53, 0x6b, 0x79, 0x6c, 0x61, 0x6e, 0x64, 0x65, 0x72, 0x73, 0x2e, 0x50, 0x6f, 0x72,
+    0x74, 0x61, 0x6c, 0x03, 0x00, 0xa2, 0x88, 0x77, 0x1f, 0x60, 0xb8, 0x40, 0x9b, 0x36, 0x26, 0xec,
+    0x56, 0xc7, 0xc4, 0x52, 0x56, 0xff, 0x76, 0x97, 0xfd, 0x9b, 0x81, 0x45, 0xad, 0x45, 0xb6, 0x45,
+    0xbb, 0xa5, 0x26, 0xd6, 0xc9, 0x9c, 0xfd, 0x63, 0xee, 0x94, 0x5d, 0x4b, 0x9c, 0x4d, 0x8b, 0x86,
+    0x4c, 0x14, 0x9c, 0xac, 0x01, 0x17, 0x00, 0x21, 0x1e, 0x00, 0x01, 0x00, 0x18, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+
+Bytes portal_message(Bytes start)
+{
+    start.resize(SKYLANDERS_MESSAGE_SIZE);
+    return start;
+}
+} // namespace
+
+// It gets the start and guide light a console sends it, and none of a controller's rumble
+TEST_F(XoneHost, PortalIsStartedLikeAConsoleDoes)
+{
+    from_controller(packet(GIP_ANNOUNCE, FLAG_SYSTEM, 0x02, PORTAL_HELLO));
+    drain();
+    EXPECT_EQ(host->toy_portal(), nullptr);
+    auto init = without_acks(send_metadata(PORTAL_METADATA));
+    EXPECT_EQ(host->subtype(), Skylanders);
+    EXPECT_NE(host->toy_portal(), nullptr);
+    ASSERT_EQ(init.size(), 3u);
+    EXPECT_EQ(init[0], (Bytes{0x05, 0x20, 0x02, 0x01, 0x00}));
+    EXPECT_EQ(init[1], (Bytes{0x0A, 0x20, 0x03, 0x03, 0x00, 0x01, 0x14}));
+    EXPECT_EQ(init[2], (Bytes{0x06, 0x20, 0x01, 0x02, 0x01, 0x00}));
+    // The console's auth can go to it, like any controller's
+    EXPECT_TRUE(auth_broker.has_handler(ModeXboxOne));
+
+    EXPECT_FALSE(host->has_rumble());
+    EXPECT_FALSE(host->has_player_led());
+    EXPECT_FALSE(host->can_power_off());
+    host->set_rumble(255, 255);
+    host->set_player_led(1);
+    host->power_off();
+    EXPECT_TRUE(drain().empty());
+}
+
+TEST_F(XoneHost, PortalMessagesGoBothWays)
+{
+    send_metadata(PORTAL_METADATA);
+    auto *portal = host->toy_portal();
+    ASSERT_NE(portal, nullptr);
+
+    const Bytes activate = portal_message({0x41, 0x01}), reset = portal_message({0x52});
+    portal->to_portal.push(skylanders_message(activate.data(), activate.size()));
+    portal->to_portal.push(skylanders_message(reset.data(), reset.size()));
+    auto sent = drain();
+    ASSERT_EQ(sent.size(), 2u);
+    // Byte for byte what the console sent it
+    EXPECT_EQ(sent[0], concat({{0x21, 0x00, 0x01, 0x1e}, activate}));
+    EXPECT_EQ(sent[1], concat({{0x21, 0x00, 0x02, 0x1e}, reset}));
+
+    const Bytes activated = portal_message({0x41, 0x01, 0xff, 0x77}), id = portal_message({0x52, 0x02, 0x27});
+    from_controller(concat({{0x21, 0x00, 0x01, 0x1e}, activated}));
+    from_controller(concat({{0x21, 0x00, 0x02, 0x1e}, id}));
+    for (const auto &expected : {activated, id})
+    {
+        const auto *message = portal->from_portal.front();
+        ASSERT_NE(message, nullptr);
+        EXPECT_EQ(Bytes(message->data, message->data + sizeof(message->data)), expected);
+        portal->from_portal.pop();
+    }
+    EXPECT_EQ(portal->from_portal.front(), nullptr);
+}
+
+// The real portal's interfaces, whose speaker is turned on and sent to like a console does
+TEST_F(XoneHost, PortalPlaysAudio)
+{
+    const uint8_t interfaces[] = {
+        0x09, 0x04, 0x00, 0x00, 0x02, 0xff, 0x47, 0xd0, 0x00, 0x07, 0x05, 0x81, 0x03, 0x40, 0x00, 0x04,
+        0x07, 0x05, 0x02, 0x03, 0x40, 0x00, 0x04, 0x09, 0x04, 0x01, 0x00, 0x00, 0xff, 0x47, 0xd0, 0x00,
+        0x09, 0x04, 0x01, 0x01, 0x02, 0xff, 0x47, 0xd0, 0x00, 0x07, 0x05, 0x03, 0x01, 0x40, 0x00, 0x01,
+        0x07, 0x05, 0x84, 0x01, 0x40, 0x00, 0x01};
+    uint16_t len = 0;
+    // Anything else keeps its audio to itself
+    ASSERT_TRUE(XboxOneHost::open(usb, (tusb_desc_interface_t const *)interfaces, sizeof(interfaces), &len));
+    EXPECT_EQ(len, 23);
+    gip_fake::host_vid = 0x1430;
+    auto itf = XboxOneHost::open(usb, (tusb_desc_interface_t const *)interfaces, sizeof(interfaces), &len);
+    ASSERT_TRUE(itf);
+    EXPECT_EQ(len, sizeof(interfaces));
+    host->disconnect();
+    host = std::static_pointer_cast<XboxOneHost>(itf);
+    host->set_config();
+    drain();
+    EXPECT_TRUE(gip_fake::host_interface_set.empty());
+
+    auto sent = send_metadata(PORTAL_METADATA);
+    for (const auto &p : drain())
+        sent.push_back(p);
+    EXPECT_EQ(gip_fake::host_interface_set, (Bytes{1, 1}));
+    EXPECT_EQ(gip_fake::host_opened_size, 52);
+    EXPECT_TRUE(std::any_of(sent.begin(), sent.end(), [](const Bytes &p) {
+        return p.size() == 7 && p[0] == 0x08 && p[1] == 0x20 && Bytes(p.begin() + 3, p.end()) == Bytes{0x03, 0x02, 0x00, 0x09};
+    }));
+
+    auto *portal = host->toy_portal();
+    ASSERT_NE(portal, nullptr);
+    portal->audio.requested(true);
+    const Bytes loud(256 * 2, 0x11);
+    portal->audio.push(PortalAudio::Format::Pcm, loud.data(), loud.size());
+    gip_fake::host_out.clear();
+    host->update(false, false);
+    EXPECT_TRUE(gip_fake::host_out.empty()) << "it hasn't said its speaker is on";
+    portal->audio.answered(true);
+    for (int i = 0; i < 9; i++)
+        host->update(false, false);
+    ASSERT_EQ(gip_fake::host_out.size(), 9u);
+    for (const auto &transfer : gip_fake::host_out)
+    {
+        EXPECT_EQ(transfer.ep, 0x03);
+        ASSERT_EQ(transfer.data.size(), 4u * 52);
+        for (size_t at = 0; at < transfer.data.size(); at += 52)
+        {
+            EXPECT_EQ(transfer.data[at], 0x60);
+            EXPECT_EQ(transfer.data[at + 1], 0x20);
+            EXPECT_NE(transfer.data[at + 2], 0);
+            EXPECT_EQ(transfer.data[at + 3], 0x30);
+        }
+    }
+    // 256 samples are 8 of these, and then silence
+    EXPECT_EQ(gip_fake::host_out[7].data[100], 0x11);
+    EXPECT_EQ(gip_fake::host_out[8].data[100], 0x00);
+}
+
+// More than the report queue holds, with an ack to send in the middle of it
+TEST_F(XoneHost, PortalMessagesLeaveRoomForAcks)
+{
+    send_metadata(PORTAL_METADATA);
+    auto *portal = host->toy_portal();
+    ASSERT_NE(portal, nullptr);
+    gip_fake::host_out_fail = true;
+    for (uint8_t i = 0; i < 8; i++)
+    {
+        const uint8_t colour[] = {0x43, i};
+        portal->to_portal.push(skylanders_message(colour, sizeof(colour)));
+        host->update(false, false);
+    }
+    from_controller(packet(GIP_VIRTUAL_KEYCODE, FLAG_SYSTEM | FLAG_ACME, 0x09, {0x01, 0x5B}));
+    gip_fake::host_out_fail = false;
+    auto sent = drain();
+    ASSERT_EQ(sent.size(), 9u);
+    EXPECT_EQ(sent[0], ack(GIP_VIRTUAL_KEYCODE, 0x09, 2, 0));
+    for (uint8_t i = 0; i < 8; i++)
+    {
+        EXPECT_EQ(sent[i + 1][4], 0x43);
+        EXPECT_EQ(sent[i + 1][5], i);
+    }
+}
+
+// 0x21 is only a portal's message when a portal sends it
+TEST_F(XoneHost, OnlyPortalsHaveAPortal)
+{
+    send_metadata(pb::PDP_JAGUAR_METADATA);
+    from_controller(packet(GIP_HID_REPORT, 0x00, 0x01, portal_message({0x53})));
+    EXPECT_EQ(host->toy_portal(), nullptr);
+    EXPECT_TRUE(host->has_rumble());
+    EXPECT_TRUE(host->can_power_off());
 }

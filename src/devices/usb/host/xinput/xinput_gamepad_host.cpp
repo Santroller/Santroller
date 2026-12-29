@@ -49,7 +49,13 @@ std::shared_ptr<UsbHostInterface> XInputGamepadHost::open(std::shared_ptr<UsbHos
         {
             intf->m_ep_out = desc_ep->bEndpointAddress;
             intf->m_ep_out_size = desc_ep->wMaxPacketSize;
-            TU_VERIFY(tuh_edpt_open(dev_addr, desc_ep), nullptr);
+            tusb_desc_endpoint_t desc_out = *desc_ep;
+            if (intf->m_portal)
+            {
+                // The speaker takes a packet every 7.5ms, with messages in between
+                desc_out.bInterval = 1;
+            }
+            TU_VERIFY(tuh_edpt_open(dev_addr, &desc_out), nullptr);
         }
         len += desc_ep->bLength;
     }
@@ -182,7 +188,7 @@ bool XInputGamepadHost::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t 
         SkylandersMessage message;
         if (m_portal && result == XFER_RESULT_SUCCESS && skylanders_from_x360(m_ep_in_buf, xferred_bytes, message))
         {
-            m_portal->from_portal.push(message);
+            m_portal->receive(message);
         }
         if (m_subtype == GuitarHeroDrums && result == XFER_RESULT_SUCCESS && m_ep_in_buf[0] == 0x00 &&
             xferred_bytes >= sizeof(XInputGuitarHeroDrums_Data_t))
@@ -221,9 +227,9 @@ void XInputGamepadHost::update(bool full_poll, bool send_events)
         usbh_edpt_busy(m_dev_addr, m_ep_out))
         return;
 
-    if (m_portal && m_portal->to_portal.front())
+    if (m_portal && (m_portal->to_portal.front() || m_portal->audio.samples() >= SKYLANDERS_X360_AUDIO_SIZE * 2))
     {
-        if (send_portal_message())
+        if (m_portal->to_portal.front() ? send_portal_message() : send_portal_audio())
         {
             m_out_pending = true;
             m_pending_portal = true;
@@ -268,6 +274,15 @@ bool XInputGamepadHost::send_portal_message()
     }
     m_portal->to_portal.pop();
     return true;
+}
+
+bool XInputGamepadHost::send_portal_audio()
+{
+    static_assert(SKYLANDERS_X360_SIZE <= sizeof(m_ep_out_buf));
+    m_ep_out_buf[0] = 0x0B;
+    m_ep_out_buf[1] = 0x17;
+    return m_portal->audio.read_g721(m_ep_out_buf + 2, SKYLANDERS_X360_AUDIO_SIZE) &&
+           send_intr_xfer(m_ep_out, m_ep_out_buf, SKYLANDERS_X360_SIZE);
 }
 
 bool XInputGamepadHost::tick_digital(proto_Output &type)

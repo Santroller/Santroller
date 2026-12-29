@@ -99,9 +99,11 @@
 
 // Toy portal messages (see protocols/toy_portal.hpp). PORTAL_TO writes [cmd, dev addr, interface, message], and
 // PORTAL_FROM writes [cmd, done id] and reads [id, dev addr, interface, message], id 0 when there's nothing, and
-// done id the last one taken. Keep in sync with lib/secondary_pico/secondary_pico.cpp
+// done id the last one taken. PORTAL_AUDIO is PORTAL_TO with
+// the speaker's audio as G.721 instead of a message. Keep in sync with lib/secondary_pico/secondary_pico.cpp
 #define SLAVE_CMD_PORTAL_TO 0x0E
 #define SLAVE_CMD_PORTAL_FROM 0x0F
+#define SLAVE_CMD_PORTAL_AUDIO 0x10
 #define SECONDARY_PICO_PORTAL_HEADER 3
 #define SECONDARY_PICO_PORTAL_SIZE (SECONDARY_PICO_PORTAL_HEADER + SKYLANDERS_MESSAGE_SIZE)
 

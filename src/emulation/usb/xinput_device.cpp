@@ -14,6 +14,7 @@
 #include "emulation/usb/usb_descriptors.h"
 #include <xsm3.h>
 #include "usb/auth_broker.h"
+#include "protocols/toy_portal.hpp"
 
 // Set once the console has sent its verify challenge, for spotting when auth finishes
 static bool s_security_verified = false;
@@ -157,6 +158,11 @@ uint16_t XInputGamepadDevice::open(tusb_desc_interface_t const *itf_desc, uint16
                 TU_BREAKPOINT();
             }
         }
+        // What the portal said before the host was listening is out of date
+        if (auto *portal = toy_portal())
+        {
+            portal->restart();
+        }
         bool already_added = false;
         for (size_t i = 0; i < sizeof(xinputInterfaces); i++)
         {
@@ -255,6 +261,11 @@ void XInputGamepadDevice::process(bool full_poll, bool send_events)
             }
         }
     }
+    if (subtype == Skylanders)
+    {
+        send_portal_message();
+        return;
+    }
     // A 360 in standby turns on for guide, which only the standby profile's wake buttons should do
     if (host_in_standby())
     {
@@ -318,6 +329,29 @@ void XInputGamepadDevice::process(bool full_poll, bool send_events)
     m_has_last_report = usbd_edpt_xfer(TUD_OPT_RHPORT, m_epin, epin_buf, len, false);
     m_last_report_us = time_us_32();
     if (!m_has_last_report)
+    {
+        usbd_edpt_release(TUD_OPT_RHPORT, m_epin);
+    }
+}
+
+void XInputGamepadDevice::send_portal_message()
+{
+    auto *portal = toy_portal();
+    const SkylandersMessage *message = portal ? portal->from_portal.front() : nullptr;
+    // A receiver slot has no way to carry these
+    if (!message || m_wireless || !usbd_edpt_claim(TUD_OPT_RHPORT, m_epin))
+    {
+        return;
+    }
+    uint8_t report[SKYLANDERS_X360_SIZE];
+    skylanders_to_x360(*message, report);
+    static_assert(sizeof(report) <= sizeof(epin_buf));
+    memcpy(epin_buf, report, sizeof(report));
+    if (usbd_edpt_xfer(TUD_OPT_RHPORT, m_epin, epin_buf, sizeof(report), false))
+    {
+        portal->from_portal.pop();
+    }
+    else
     {
         usbd_edpt_release(TUD_OPT_RHPORT, m_epin);
     }
@@ -542,7 +576,17 @@ bool XInputGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result, 
     {
         XInputLEDReport_t const *ledReport = (XInputLEDReport_t const *)epout_buf;
         XInputRumbleReport_t const *rumbleReport = (XInputRumbleReport_t const *)epout_buf;
-        if (ledReport->rid == XBOX_LED_ID)
+        auto *portal = toy_portal();
+        SkylandersMessage message;
+        if (portal && skylanders_from_x360(epout_buf, xferred_bytes, message))
+        {
+            portal->send(message);
+        }
+        else if (size_t const audio = portal ? skylanders_x360_audio(epout_buf, xferred_bytes) : 0)
+        {
+            portal->audio.push(PortalAudio::Format::G721, epout_buf + 2, audio);
+        }
+        else if (ledReport->rid == XBOX_LED_ID)
         {
             handle_led(ledReport->led);
         }
@@ -612,6 +656,14 @@ XInputInputCapabilities_t XInputGamepadDevice::input_capabilities() const
     };
     switch (subtype)
     {
+    case Skylanders:
+        // A portal has no inputs to list
+        XInputInputCapabilities = {};
+        XInputInputCapabilities.rsize = sizeof(XInputInputCapabilities_t);
+        XInputInputCapabilities.leftThumbX = XBOX_REDOCTANE_VID;
+        XInputInputCapabilities.leftThumbY = XBOX_360_SKYLANDERS_PID;
+        XInputInputCapabilities.rightThumbX = XBOX_360_SKYLANDERS_VERSION;
+        return XInputInputCapabilities;
     case LiveGuitar:
         XInputInputCapabilities.flags = XINPUT_FLAGS_NO_NAV;
         break;
@@ -692,6 +744,14 @@ size_t XInputGamepadDevice::device_name(uint8_t idx, char *desc)
 
 void XInputGamepadDevice::device_descriptor(tusb_desc_device_t *desc)
 {
+    // Games on a 360 look for the portal's own ids. Windows gets a receiver, which stays ours so the
+    // configurator can find it
+    if (subtype == Skylanders && !ProfileManager::instance().xinput_receiver())
+    {
+        desc->idVendor = XBOX_REDOCTANE_VID;
+        desc->idProduct = XBOX_360_SKYLANDERS_PID;
+        desc->bcdDevice = XBOX_360_SKYLANDERS_VERSION;
+    }
 }
 
 XInputSecurityDevice::XInputSecurityDevice()
@@ -786,7 +846,12 @@ bool XInputSecurityDevice::control_transfer(uint8_t stage, tusb_control_request_
                 uint8_t serial[0x0C];
                 pico_get_unique_board_id_string((char *)serial, sizeof(serial));
                 serial[0] = to_us_since_boot(get_absolute_time());
-                xsm3_set_vid_pid(serial, USB_VID, USB_PID);
+                // The same ids as the device descriptor, which a portal changes
+                tusb_desc_device_t ids = {};
+                ids.idVendor = USB_VID;
+                ids.idProduct = USB_PID;
+                ProfileManager::instance().for_each_usb_instance([&ids](const auto &instance) { instance->device_descriptor(&ids); });
+                xsm3_set_vid_pid(serial, ids.idVendor, ids.idProduct);
                 xsm3_initialise_state();
                 xsm3_set_identification_data(xsm3_id_data_ms_controller);
                 tud_control_xfer(TUD_OPT_RHPORT, request, xsm3_id_data_ms_controller, sizeof(xsm3_id_data_ms_controller));

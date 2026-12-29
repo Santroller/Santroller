@@ -222,6 +222,7 @@ enum BtControllerType {
   BtControllerTypeWii = 8;
   BtControllerTypeWiiUPro = 9;
   BtControllerTypeSantroller = 10;
+  BtControllerTypeSkylanders = 11;
 }
 
 

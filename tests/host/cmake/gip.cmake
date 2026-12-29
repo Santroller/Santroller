@@ -22,6 +22,8 @@ add_executable(gip_tests
   ${SANTROLLER_ROOT}/src/devices/usb/host/chatpad_host.cpp
   ${SANTROLLER_ROOT}/src/emulation/usb/xone_device.cpp
   ${CMAKE_CURRENT_SOURCE_DIR}/support/gip/fakes.cpp
+  ${SANTROLLER_ROOT}/src/protocols/g721.cpp
+  ${SANTROLLER_ROOT}/src/protocols/toy_portal.cpp
 )
 # The fakes come first so they shadow the SDK / firmware headers
 target_include_directories(gip_tests BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/support/gip)

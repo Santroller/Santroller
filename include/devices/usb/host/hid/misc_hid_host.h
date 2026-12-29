@@ -2,6 +2,7 @@
 #include "devices/usb/host/hid/hid_host.h"
 #include "protocols/controller_reports.hpp"
 #include "protocols/stadia.hpp"
+#include "protocols/toy_portal.hpp"
 #include <atomic>
 
 class StreamDeckHost : public HidHost
@@ -24,6 +25,35 @@ private:
     // Size of the header before the key states (1 on the original / Mini, 4 on newer models)
     uint8_t m_key_offset = 1;
     USB_Host_Data_t m_data = {};
+    CFG_TUSB_MEM_ALIGN uint8_t m_ep_in_buf[64];
+};
+
+// The Skylanders portal for the PS3, Wii, Wii U and PC, which are all the same device
+class SkylandersHost : public HidHost
+{
+public:
+    ~SkylandersHost();
+    SkylandersHost(uint8_t dev_addr, uint8_t interface, uint16_t id) : HidHost(dev_addr, interface, id)
+    {
+        m_subtype = Skylanders;
+    }
+
+    bool set_config();
+    bool xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_bytes);
+    void update(bool full_poll, bool send_events) override;
+    static std::shared_ptr<UsbHostInterface> open(std::shared_ptr<UsbHostDevice> list, tusb_desc_interface_t const *itf_desc, uint16_t max_len, uint16_t vid, uint16_t pid, uint16_t revision, HID_ReportInfo_t *info);
+    bool tick_digital(proto_Output &type) { return false; }
+    uint16_t tick_analog(proto_Output &type) { return 0; }
+    ToyPortalLink *toy_portal() override { return &m_portal; }
+
+private:
+    static void sent(tuh_xfer_t *xfer);
+    // What is being sent, outside of the object as the portal can be unplugged before it's done
+    static uint8_t s_out_buf[SKYLANDERS_HID_SIZE];
+    static SkylandersHost *s_sending;
+    ToyPortalLink m_portal;
+    uint8_t m_ep_in = 0;
+    uint8_t m_ep_in_size = 0;
     CFG_TUSB_MEM_ALIGN uint8_t m_ep_in_buf[64];
 };
 

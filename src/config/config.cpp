@@ -908,6 +908,7 @@ static bool rpcs3_passthrough_supported(SubType subtype)
     case ProKeys:
     case ProGuitarMustang:
     case ProGuitarSquier:
+    case Skylanders:
         return true;
     default:
         return false;

@@ -48,6 +48,16 @@ TEST(HidParser, GamepadDescriptorParses)
     EXPECT_EQ(parsed.info->TotalReportItems, 12 + 1 + 4);
 }
 
+// Its driver is only offered the portal if this parses
+TEST(HidParser, SkylandersPortalHasNothingForTheGenericMapper)
+{
+    const Bytes portal = {
+        0x06, 0x00, 0xFF, 0x09, 0x01, 0xA1, 0x01, 0x19, 0x01, 0x29, 0x40, 0x15, 0x00, 0x26, 0xFF,
+        0x00, 0x75, 0x08, 0x95, 0x20, 0x81, 0x00, 0x19, 0x01, 0x29, 0x40, 0x91, 0x00, 0xC0};
+    Parsed parsed(portal);
+    EXPECT_EQ(parsed.result, HID_PARSE_NoUnfilteredReportItems);
+}
+
 TEST(HidParser, KeyboardOnlyHasNothingForTheGenericMapper)
 {
     const Bytes keyboard = {

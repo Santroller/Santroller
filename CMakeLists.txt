@@ -306,6 +306,7 @@ add_executable(
   src/emulation/usb/gh_arcade_device.cpp
   src/emulation/usb/spice2x_device.cpp
   src/emulation/usb/gamecube_adapter_device.cpp
+  src/emulation/usb/skylanders_device.cpp
   src/emulation/usb/keyboardmania_device.cpp
   src/emulation/usb/pdloader_device.cpp
   src/devices/usb/host/xone_host.cpp
@@ -325,6 +326,7 @@ add_executable(
   src/devices/usb/host/pdloader_host.cpp
   src/devices/usb/host/hid/raphnet_host.cpp
   src/devices/usb/host/hid/stadia_host.cpp
+  src/devices/usb/host/hid/skylanders_host.cpp
   src/devices/usb/host/hid/xbox_hid_host.cpp
   src/devices/usb/host/hid/santroller_host.cpp
   src/devices/santroller_v1_decode.cpp

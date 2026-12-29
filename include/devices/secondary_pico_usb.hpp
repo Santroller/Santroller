@@ -32,6 +32,7 @@ public:
     void disconnect() override { still_connected = false; }
     bool valid() override { return still_connected; }
     bool settling() const override;
+    ToyPortalLink *toy_portal() override { return m_portal.get(); }
 
     uint8_t remote_dev_addr() const { return m_dev_addr & 0x7F; }
     uint8_t m_rumble_left = 0;
@@ -44,4 +45,6 @@ private:
     SecondaryPicoDevice *m_owner;
     uint8_t m_flags;
     uint64_t m_hardware_id;
+    // Only for a toy portal, passed on by SecondaryPicoDevice::portal_step
+    std::unique_ptr<ToyPortalLink> m_portal;
 };

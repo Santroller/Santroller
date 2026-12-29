@@ -99,6 +99,18 @@ public:
     std::map<uint16_t, std::shared_ptr<Device>> devices;
     std::map<uint16_t, std::shared_ptr<Device>> temp_devices;
     std::map<DeviceSlotKey, std::shared_ptr<Device>> claimed_devices;
+    // The toy portal this profile passes on, if one is plugged in
+    ToyPortalLink *toy_portal() const
+    {
+        for (const auto &claimed : claimed_devices)
+        {
+            if (claimed.second && claimed.second->still_connected && claimed.second->toy_portal())
+            {
+                return claimed.second->toy_portal();
+            }
+        }
+        return nullptr;
+    }
     std::map<DeviceSlotKey, std::shared_ptr<Device>> temp_claimed_devices;
 
     std::shared_ptr<Device> get_claimed_device(DeviceSlotKind kind, uint16_t slot_id, bool temporary = false) const

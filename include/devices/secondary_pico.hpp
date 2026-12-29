@@ -6,6 +6,7 @@
 #include "events.pb.h"
 #include "i2c.hpp"
 #include "usb/auth_source.hpp"
+#include "protocols/toy_portal.hpp"
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -95,6 +96,14 @@
 #define SLAVE_CMD_LED_OUTPUT 0x0C
 #define SECONDARY_PICO_LED_MAX 48
 #define SECONDARY_PICO_LED_ENTRY 4
+
+// Toy portal messages (see protocols/toy_portal.hpp). PORTAL_TO writes [cmd, dev addr, interface, message], and
+// PORTAL_FROM writes [cmd, done id] and reads [id, dev addr, interface, message], id 0 when there's nothing, and
+// done id the last one taken. Keep in sync with lib/secondary_pico/secondary_pico.cpp
+#define SLAVE_CMD_PORTAL_TO 0x0E
+#define SLAVE_CMD_PORTAL_FROM 0x0F
+#define SECONDARY_PICO_PORTAL_HEADER 3
+#define SECONDARY_PICO_PORTAL_SIZE (SECONDARY_PICO_PORTAL_HEADER + SKYLANDERS_MESSAGE_SIZE)
 
 class SecondaryPicoDevice;
 class RemoteUsbInterface;
@@ -208,6 +217,8 @@ private:
         UsbOutput,
         UsbPowerOff,
         LedOutput,
+        PortalTo,
+        PortalFrom,
     };
     enum class OtaStage : uint8_t
     {
@@ -245,6 +256,9 @@ private:
     // Reads the list of USB host interfaces, sends new subscriptions and rumble / LEDs, if it's time to
     bool usb_step(uint32_t now);
     void usb_list_received();
+    // Sends the next message for a toy portal there, or asks for what they said, if it's time to
+    bool portal_step(uint32_t now);
+    void portal_received();
     void usb_subs_reset();
 
     I2CMasterInterface interface;
@@ -357,6 +371,14 @@ private:
     uint32_t m_usb_reload_at = 0;
     uint8_t m_usb_cmd[1] = {SLAVE_CMD_USB_LIST};
     uint8_t m_usb_tx[3 + SECONDARY_PICO_USB_SUBS_PER_WRITE * SECONDARY_PICO_USB_SUB_ENTRY];
+
+    // A message for a toy portal there, sent again until it goes through
+    uint8_t m_portal_tx[SECONDARY_PICO_PORTAL_SIZE];
+    bool m_portal_tx_pending = false;
+    uint8_t m_portal_cmd[2];
+    uint8_t m_portal_rx[SECONDARY_PICO_PORTAL_SIZE];
+    uint8_t m_portal_done = 0;
+    uint32_t m_portal_last_poll = 0;
 
     // The pins there LED mappings drive, all sent again whenever one changes
     struct LedPin

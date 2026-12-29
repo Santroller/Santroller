@@ -47,9 +47,13 @@ public:
     }
 };
 
+class ToyPortalLink;
+
 class Profile
 {
 public:
+    ToyPortalLink *portal = nullptr;
+    ToyPortalLink *toy_portal() const { return portal; }
     SubType subtype = Gamepad;
     bool xbox_one_auth_held = false;
     std::vector<std::shared_ptr<FakeXboxOneMapping>> mappings;

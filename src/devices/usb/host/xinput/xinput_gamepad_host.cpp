@@ -11,6 +11,7 @@
 #include "config/config.hpp"
 #include "managers/device_manager.hpp"
 #include "utils.h"
+#include <algorithm>
 
 std::shared_ptr<UsbHostInterface> XInputGamepadHost::open(std::shared_ptr<UsbHostDevice> list, tusb_desc_interface_t const *desc_itf, uint16_t max_len, uint16_t *out_len)
 {
@@ -27,6 +28,10 @@ std::shared_ptr<UsbHostInterface> XInputGamepadHost::open(std::shared_ptr<UsbHos
     len += x_desc->bLength;
     TU_VERIFY(XINPUT_DESC_TYPE_RESERVED == x_desc->bDescriptorType, nullptr);
     intf->m_subtype = get_subtype_from_xinput(x_desc->subtype);
+    if (intf->m_subtype == Skylanders)
+    {
+        intf->m_portal = std::make_unique<ToyPortalLink>();
+    }
     uint8_t endpoints = desc_itf->bNumEndpoints;
     while (endpoints--)
     {
@@ -37,7 +42,7 @@ std::shared_ptr<UsbHostInterface> XInputGamepadHost::open(std::shared_ptr<UsbHos
         if (desc_ep->bEndpointAddress & 0x80)
         {
             intf->m_ep_in = desc_ep->bEndpointAddress;
-            intf->m_ep_in_size = desc_ep->wMaxPacketSize;
+            intf->m_ep_in_size = std::min<uint16_t>(desc_ep->wMaxPacketSize, sizeof(intf->m_ep_in_buf));
             TU_VERIFY(tuh_edpt_open(dev_addr, desc_ep), nullptr);
         }
         else
@@ -174,6 +179,11 @@ bool XInputGamepadHost::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t 
     }
     if (ep_addr & 0x80 && result != XFER_RESULT_FAILED)
     {
+        SkylandersMessage message;
+        if (m_portal && result == XFER_RESULT_SUCCESS && skylanders_from_x360(m_ep_in_buf, xferred_bytes, message))
+        {
+            m_portal->from_portal.push(message);
+        }
         if (m_subtype == GuitarHeroDrums && result == XFER_RESULT_SUCCESS && m_ep_in_buf[0] == 0x00 &&
             xferred_bytes >= sizeof(XInputGuitarHeroDrums_Data_t))
         {
@@ -195,19 +205,31 @@ void XInputGamepadHost::update(bool full_poll, bool send_events)
         m_out_pending = false;
         if (m_out_result != XFER_RESULT_SUCCESS)
         {
+            // A game asks again if its portal doesn't answer
             if (m_pending_player_led)
                 m_player_led_dirty = true;
-            else
+            else if (!m_pending_portal)
                 m_rumble_dirty = true;
             printf("xinput out fail dev=%u ep=%u res=%u\r\n",
                    m_dev_addr, m_ep_out, unsigned(m_out_result));
         }
         m_pending_player_led = false;
+        m_pending_portal = false;
     }
 
     if (!m_ep_out || m_out_pending ||
         usbh_edpt_busy(m_dev_addr, m_ep_out))
         return;
+
+    if (m_portal && m_portal->to_portal.front())
+    {
+        if (send_portal_message())
+        {
+            m_out_pending = true;
+            m_pending_portal = true;
+        }
+        return;
+    }
 
     bool send_led = m_player_led_dirty &&
                     (!m_rumble_dirty || !m_last_output_was_led);
@@ -234,16 +256,36 @@ void XInputGamepadHost::update(bool full_poll, bool send_events)
         m_rumble_dirty = false;
 }
 
+bool XInputGamepadHost::send_portal_message()
+{
+    uint8_t report[SKYLANDERS_X360_SIZE];
+    skylanders_to_x360(*m_portal->to_portal.front(), report);
+    static_assert(sizeof(report) <= sizeof(m_ep_out_buf));
+    memcpy(m_ep_out_buf, report, sizeof(report));
+    if (!send_intr_xfer(m_ep_out, m_ep_out_buf, sizeof(report)))
+    {
+        return false;
+    }
+    m_portal->to_portal.pop();
+    return true;
+}
+
 bool XInputGamepadHost::tick_digital(proto_Output &type)
 {
+    if (m_portal)
+        return false;
     return xinput_tick_digital_impl(m_ep_in_buf, m_subtype, type, m_wt, m_rb2, &m_wt_filter);
 }
 uint16_t XInputGamepadHost::tick_analog(proto_Output &type)
 {
+    if (m_portal)
+        return 0;
     return xinput_tick_analog_impl(m_ep_in_buf, m_subtype, type, m_rb2);
 }
 uint16_t XInputGamepadHost::tick_button_pressure(proto_Output &type)
 {
+    if (m_portal)
+        return 0;
     return xinput_tick_button_pressure_impl(m_ep_in_buf, m_subtype, type, m_wt, m_rb2, &m_wt_filter);
 }
 

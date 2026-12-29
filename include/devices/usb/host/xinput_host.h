@@ -2,6 +2,7 @@
 #include "devices/usb/host/host.hpp"
 #include "protocols/gh_drums.hpp"
 #include "protocols/xinput.hpp"
+#include "protocols/toy_portal.hpp"
 #include "devices/usb/host/gh_slider_helpers.h"
 #include "protocols/xbox360_chatpad.hpp"
 #include "devices/usb/host/chatpad_host.h"
@@ -28,15 +29,21 @@ public:
     bool has_stagekit_led() const override { return subtype_supports_stagekit(m_subtype); }
     void set_stagekit_led(uint8_t param, uint8_t command) override;
     std::optional<uint64_t> hardware_id() const override { return m_hardware_id ? m_hardware_id : UsbHostInterface::hardware_id(); }
+    ToyPortalLink *toy_portal() override { return m_portal.get(); }
 
 private:
+    // Only for a Skylanders portal, which has messages rather than inputs
+    std::unique_ptr<ToyPortalLink> m_portal;
+    bool m_pending_portal = false;
+    bool send_portal_message();
     bool send_rumble_report();
     bool send_player_led_report();
     uint8_t m_ep_in;
     uint8_t m_ep_out;
     uint8_t m_ep_in_size;
     uint8_t m_ep_out_size;
-    CFG_TUSB_MEM_ALIGN uint8_t m_ep_in_buf[sizeof(XInputGamepad_Data_t)];
+    // A whole packet, as portals send more than a controller's inputs
+    CFG_TUSB_MEM_ALIGN uint8_t m_ep_in_buf[64];
     CFG_TUSB_MEM_ALIGN uint8_t m_ep_out_buf[32];
     uint8_t m_rumble_left = 0;
     uint8_t m_rumble_right = 0;

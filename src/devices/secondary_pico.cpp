@@ -448,6 +448,12 @@ void SecondaryPicoDevice::transfer_succeeded(Transfer transfer)
         if (!m_usb_power_off.empty())
             m_usb_power_off.erase(m_usb_power_off.begin());
         break;
+    case Transfer::PortalTo:
+        m_portal_tx_pending = false;
+        break;
+    case Transfer::PortalFrom:
+        portal_received();
+        break;
     case Transfer::OtaBegin:
         m_ota_stage = OtaStage::Chunks;
         m_ota_next = millis() + ota_erase_ms;
@@ -570,6 +576,9 @@ void SecondaryPicoDevice::version_received()
     m_usb_subs_clear = true;
     m_usb_out_dirty = true;
     m_usb_list_due = true;
+    // Its ids start again if it rebooted
+    m_portal_done = 0;
+    m_portal_tx_pending = false;
 }
 
 // The device a hotplug event is about, and whether its latest one is kept to send again on a full poll
@@ -842,6 +851,10 @@ void SecondaryPicoDevice::update(bool full_poll, bool send_events)
 
     // A console is waiting on this, so it goes before anything else
     if (auth_step(now) || xb1_step(now))
+        return;
+
+    // As is a game on its portal
+    if (m_version_checked && portal_step(now))
         return;
 
     if (m_version_checked && m_config_dirty)
@@ -1153,6 +1166,8 @@ RemoteUsbInterface::RemoteUsbInterface(SecondaryPicoDevice *owner, const uint8_t
     memcpy(&m_vid, entry + 4, 2);
     memcpy(&m_pid, entry + 6, 2);
     memcpy(&m_hardware_id, entry + 8, 8);
+    if (m_subtype == Skylanders)
+        m_portal = std::make_unique<ToyPortalLink>();
     still_connected = true;
 }
 
@@ -1384,6 +1399,57 @@ bool SecondaryPicoDevice::usb_step(uint32_t now)
         return false;
     }
     return false;
+}
+
+bool SecondaryPicoDevice::portal_step(uint32_t now)
+{
+    bool any = false;
+    for (auto &device : m_usb_devices)
+    {
+        auto *portal = device->toy_portal();
+        if (!portal)
+            continue;
+        any = true;
+        if (const auto *message = m_portal_tx_pending ? nullptr : portal->to_portal.front())
+        {
+            m_portal_tx[0] = SLAVE_CMD_PORTAL_TO;
+            m_portal_tx[1] = device->remote_dev_addr();
+            m_portal_tx[2] = device->interface();
+            memcpy(m_portal_tx + SECONDARY_PICO_PORTAL_HEADER, message->data, sizeof(message->data));
+            portal->to_portal.pop();
+            m_portal_tx_pending = true;
+        }
+    }
+    if (!any)
+    {
+        m_portal_tx_pending = false;
+        return false;
+    }
+    if (m_portal_tx_pending)
+        return start_transfer(Transfer::PortalTo, m_portal_tx, sizeof(m_portal_tx), nullptr, 0);
+    // Portals say something every 20 to 30ms, and answer within about as long
+    if (now - m_portal_last_poll < 4)
+        return false;
+    m_portal_last_poll = now;
+    m_portal_cmd[0] = SLAVE_CMD_PORTAL_FROM;
+    m_portal_cmd[1] = m_portal_done;
+    memset(m_portal_rx, 0, sizeof(m_portal_rx));
+    return start_transfer(Transfer::PortalFrom, m_portal_cmd, sizeof(m_portal_cmd), m_portal_rx, sizeof(m_portal_rx));
+}
+
+void SecondaryPicoDevice::portal_received()
+{
+    if (!m_portal_rx[0] || m_portal_rx[0] == m_portal_done)
+        return;
+    m_portal_done = m_portal_rx[0];
+    for (auto &device : m_usb_devices)
+    {
+        auto *portal = device->toy_portal();
+        if (portal && device->remote_dev_addr() == m_portal_rx[1] && device->interface() == m_portal_rx[2])
+        {
+            portal->from_portal.push(skylanders_message(m_portal_rx + SECONDARY_PICO_PORTAL_HEADER, SKYLANDERS_MESSAGE_SIZE));
+        }
+    }
 }
 
 void SecondaryPicoDevice::usb_list_received()

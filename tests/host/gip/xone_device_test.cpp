@@ -12,6 +12,7 @@
 #include "managers/config_manager.hpp"
 #include "pico/time.h"
 #include "plasticband_metadata.hpp"
+#include "protocols/toy_portal.hpp"
 #include "usb/auth_broker.h"
 #include "xgip_protocol.h"
 
@@ -1372,4 +1373,205 @@ TEST_F(XoneDevice, SendsStatusPeriodically)
     EXPECT_EQ(h.flags, FLAG_SYSTEM);
     EXPECT_NE(h.sequence, 0);
     EXPECT_EQ(payload_of(status[0]), (Bytes{0x80, 0x00, 0x00, 0x00}));
+}
+
+// --- Skylanders portals. The messages are from a capture of a real Xbox One portal (1430:09AA) ---
+
+namespace
+{
+Bytes portal_payload(Bytes start)
+{
+    start.resize(SKYLANDERS_MESSAGE_SIZE);
+    return start;
+}
+Bytes bytes_of(const SkylandersMessage &message)
+{
+    return Bytes(message.data, message.data + sizeof(message.data));
+}
+const Bytes ACTIVATE = portal_payload({0x41, 0x01});
+const Bytes ACTIVATED = portal_payload({0x41, 0x01, 0xff, 0x77});
+const Bytes STATUS = portal_payload({0x53, 0x00, 0x00, 0x00, 0x00, 0x01});
+
+class XoneSkylanders : public XoneDevice
+{
+protected:
+    ToyPortalLink link;
+    void plug_portal()
+    {
+        plug(Skylanders);
+        dev->profiles[0]->portal = &link;
+    }
+    void portal_sends(const Bytes &payload) { link.from_portal.push(skylanders_message(payload.data(), payload.size())); }
+};
+} // namespace
+
+TEST_F(XoneSkylanders, HelloMatchesItsMetadata)
+{
+    Bytes hello = firmware_table(SOURCE, "announce_skylanders");
+    Bytes md = firmware_table(SOURCE, "xb1_descriptor_skylanders");
+    ASSERT_EQ(hello.size(), 28u);
+    EXPECT_EQ(le16(hello, 8), XBOX_REDOCTANE_VID);
+    EXPECT_EQ(le16(hello, 10), XBOX_ONE_SKYLANDERS_PID);
+    EXPECT_EQ(le16(md, 14), md.size());
+    EXPECT_EQ(declared_input_length(md, SKYLANDERS_GIP_COMMAND), SKYLANDERS_MESSAGE_SIZE);
+}
+
+TEST_F(XoneSkylanders, PassesMessagesBothWays)
+{
+    plug_portal();
+    run(600);
+    start();
+    from_console(packet(SKYLANDERS_GIP_COMMAND, 0, 1, ACTIVATE));
+    ASSERT_NE(link.to_portal.front(), nullptr);
+    EXPECT_EQ(bytes_of(*link.to_portal.front()), ACTIVATE);
+    link.to_portal.pop();
+    EXPECT_EQ(link.to_portal.front(), nullptr);
+
+    portal_sends(ACTIVATED);
+    portal_sends(STATUS);
+    auto sent = run(20);
+    ASSERT_EQ(sent.size(), 2u);
+    EXPECT_EQ(sent[0], packet(SKYLANDERS_GIP_COMMAND, 0, 1, ACTIVATED));
+    EXPECT_EQ(sent[1], packet(SKYLANDERS_GIP_COMMAND, 0, 2, STATUS));
+}
+
+// The real portal answered the game between the fragments of its certificate
+TEST_F(XoneSkylanders, PassesMessagesWhileAuthenticating)
+{
+    auth_broker.register_handler(ModeXboxOne, [](XGIPProtocol *) {});
+    plug_portal();
+    run(600);
+    start();
+    ASSERT_FALSE(auth_broker.is_console_authenticated(ModeXboxOne));
+
+    XGIPProtocol reply;
+    Bytes certificate = message_bytes(218, 3);
+    reply.setAttributes(GIP_AUTH, 0x05, 1, 1, 0);
+    reply.setData(certificate.data(), certificate.size());
+    dev->send_report_from_controller(&reply);
+    from_console(packet(SKYLANDERS_GIP_COMMAND, 0, 1, ACTIVATE));
+    EXPECT_NE(link.to_portal.front(), nullptr);
+    portal_sends(ACTIVATED);
+    // The rest of the certificate is still waiting to be acknowledged
+    auto sent = run(50);
+    EXPECT_EQ(of_type(sent, GIP_AUTH).size(), 1u);
+    ASSERT_EQ(of_type(sent, SKYLANDERS_GIP_COMMAND).size(), 1u);
+    EXPECT_EQ(payload_of(of_type(sent, SKYLANDERS_GIP_COMMAND)[0]), ACTIVATED);
+    // and isn't disturbed by it
+    from_console(ack(GIP_AUTH, 0x05, 0x3A, 218 - 0x3A));
+    sent = run(500);
+    EXPECT_GE(of_type(sent, GIP_AUTH).size(), 3u);
+    auth_broker.unregister_handler(ModeXboxOne);
+}
+
+TEST_F(XoneSkylanders, KeepsTheMessageWhileTheEndpointIsBusy)
+{
+    plug_portal();
+    run(600);
+    start();
+    gip_fake::device_in_busy = true;
+    portal_sends(STATUS);
+    EXPECT_TRUE(run(10).empty());
+    gip_fake::device_in_busy = false;
+    EXPECT_EQ(of_type(run(10), SKYLANDERS_GIP_COMMAND).size(), 1u);
+}
+
+TEST_F(XoneSkylanders, DropsWhatThePortalSaidBeforeTheConsoleStartedIt)
+{
+    plug_portal();
+    portal_sends(STATUS);
+    EXPECT_TRUE(of_type(run(600), SKYLANDERS_GIP_COMMAND).empty());
+    start();
+    EXPECT_TRUE(run(20).empty());
+}
+
+TEST_F(XoneSkylanders, SendsNoInputsOfItsOwn)
+{
+    plug_portal();
+    mapping->bytes = {0xff, 0xff, 0xff};
+    run(600);
+    start();
+    portal_sends(portal_payload({0xff, 0xff, 0xff, 0xff}));
+    auto sent = run(16000);
+    EXPECT_TRUE(of_type(sent, GIP_INPUT_REPORT).empty());
+    EXPECT_TRUE(of_type(sent, GIP_VIRTUAL_KEYCODE).empty());
+    EXPECT_FALSE(of_type(sent, GIP_KEEPALIVE).empty());
+    EXPECT_GT(mapping->updates, 0u);
+}
+
+TEST_F(XoneSkylanders, WithoutAPortalMessagesGoNowhere)
+{
+    plug(Skylanders);
+    run(600);
+    start();
+    from_console(packet(SKYLANDERS_GIP_COMMAND, 0, 1, ACTIVATE));
+    EXPECT_TRUE(run(50).empty());
+}
+
+// A controller plugged in to authenticate usually has a profile of its own
+TEST_F(XoneSkylanders, StaysAPortalNextToAController)
+{
+    dev = std::make_unique<XboxOneGamepadDevice>();
+    for (SubType subtype : {Gamepad, Gamepad, Skylanders})
+    {
+        auto profile = std::make_shared<Profile>();
+        profile->subtype = subtype;
+        dev->profiles.push_back(profile);
+    }
+    dev->update_identity();
+    EXPECT_FALSE(dev->is_legacy_adapter());
+    EXPECT_EQ(dev->subtype, Skylanders);
+    dev->profiles.pop_back();
+    EXPECT_TRUE(dev->update_identity());
+    EXPECT_TRUE(dev->is_legacy_adapter());
+}
+
+TEST(SkylandersMessages, X360Framing)
+{
+    uint8_t report[SKYLANDERS_X360_SIZE];
+    skylanders_to_x360(skylanders_message(ACTIVATE.data(), ACTIVATE.size()), report);
+    EXPECT_EQ(Bytes(report, report + 4), (Bytes{0x0B, 0x14, 0x41, 0x01}));
+
+    SkylandersMessage message;
+    ASSERT_TRUE(skylanders_from_x360(report, sizeof(report), message));
+    EXPECT_EQ(bytes_of(message), ACTIVATE);
+    // shorter ones are padded
+    ASSERT_TRUE(skylanders_from_x360(report, 20, message));
+    EXPECT_EQ(bytes_of(message), ACTIVATE);
+    // audio, inputs, and nothing
+    const uint8_t audio[] = {0x0B, 0x17, 0x01, 0x02};
+    const uint8_t inputs[20] = {0x00, 0x14};
+    EXPECT_FALSE(skylanders_from_x360(audio, sizeof(audio), message));
+    EXPECT_FALSE(skylanders_from_x360(inputs, sizeof(inputs), message));
+    EXPECT_FALSE(skylanders_from_x360(report, 2, message));
+}
+
+TEST(SkylandersMessages, HidFraming)
+{
+    uint8_t report[SKYLANDERS_HID_SIZE];
+    memset(report, 0xff, sizeof(report));
+    skylanders_to_hid(skylanders_message(ACTIVATE.data(), ACTIVATE.size()), report);
+    Bytes expected = ACTIVATE;
+    expected.resize(32);
+    EXPECT_EQ(Bytes(report, report + sizeof(report)), expected);
+    // and back, from a report as long as the portal sends
+    EXPECT_EQ(bytes_of(skylanders_message(report, sizeof(report))), ACTIVATE);
+}
+
+TEST(SkylandersMessages, FullQueueLosesTheOldest)
+{
+    ToyPortalLink::Queue queue;
+    for (uint8_t i = 0; i < ToyPortalLink::Queue::CAPACITY + 3; i++)
+    {
+        queue.push(skylanders_message(&i, 1));
+    }
+    for (uint8_t i = 3; i < ToyPortalLink::Queue::CAPACITY + 3; i++)
+    {
+        ASSERT_NE(queue.front(), nullptr);
+        EXPECT_EQ(queue.front()->data[0], i);
+        queue.pop();
+    }
+    EXPECT_EQ(queue.front(), nullptr);
+    queue.pop();
+    EXPECT_EQ(queue.front(), nullptr);
 }

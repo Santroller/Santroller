@@ -129,6 +129,11 @@ private:
     bool send_legacy_ghl_report(uint8_t (&profile_buf)[sizeof(XboxOneRockBandGuitar_Data_t)], uint8_t &counter, bool ghl_navigation);
     void process_legacy_adapter(bool full_poll, bool send_events);
     void process_auth_device_connection(uint32_t now);
+    // Skylanders: messages go straight between the game and a portal on the USB host
+    bool is_skylanders() const { return !m_is_legacy_adapter && subtype == Skylanders; }
+    ToyPortalLink *toy_portal() const;
+    void send_portal_message();
+    uint8_t portal_sequence = 1;
     // Wheels answer the console's capability query, and send their capabilities unasked once a little
     // after an app starts or exits, as some games (Wreckfest) never ask
     void queue_wheel_capabilities();

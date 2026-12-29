@@ -28,6 +28,7 @@
 #include "usb/auth_broker.h"
 #include "xgip_protocol.h"
 #include "utils.h"
+#include "protocols/toy_portal.hpp"
 #include "tusb.h"
 #include "devices/usb/host/host.hpp"
 
@@ -109,6 +110,14 @@
 #define SECONDARY_PICO_LED_ENTRY 4
 #define SECONDARY_PICO_LED_MSG (2 + SECONDARY_PICO_LED_MAX * SECONDARY_PICO_LED_ENTRY)
 
+// Toy portal messages (see protocols/toy_portal.hpp). PORTAL_TO writes [cmd, dev addr, interface, message], and
+// PORTAL_FROM writes [cmd, done id] and reads [id, dev addr, interface, message], id 0 when there's nothing, and
+// done id the last one taken. Keep in sync with include/devices/secondary_pico.hpp
+#define SLAVE_CMD_PORTAL_TO 0x0E
+#define SLAVE_CMD_PORTAL_FROM 0x0F
+#define SECONDARY_PICO_PORTAL_HEADER 3
+#define SECONDARY_PICO_PORTAL_SIZE (SECONDARY_PICO_PORTAL_HEADER + SKYLANDERS_MESSAGE_SIZE)
+
 #define EVENT_QUEUE_MAX 32
 // Inputs configured on the secondary pico report with their index from here, keep in sync with
 // include/devices/secondary_pico.hpp
@@ -170,6 +179,14 @@ static uint16_t g_xb1_read_off = 0;
 // buffer the I2C interrupt isn't reading from
 static volatile uint8_t g_usb_list_cur = 0;
 static uint32_t g_usb_list_built = 0;
+// Toy portal messages: from the master, filled from the I2C interrupt and emptied from the main loop, and for it,
+// the other way around. Each is laid out as it's sent, from the dev addr on for the ones coming in
+#define SECONDARY_PICO_PORTAL_QUEUE 8
+static volatile uint8_t g_portal_in_head = 0;
+static volatile uint8_t g_portal_in_tail = 0;
+static volatile uint8_t g_portal_out_head = 0;
+static volatile uint8_t g_portal_out_tail = 0;
+static uint8_t g_portal_next_id = 0;
 // What the master reads from them. Written from the I2C interrupt, read from the main loop
 struct UsbSubscription
 {
@@ -206,6 +223,8 @@ struct SecondaryBuffers
     uint8_t led_msg[SECONDARY_PICO_LED_MSG];
     // How each pin is driven as an LED: 0 not, 1 on / off, 2 PWM
     uint8_t led_mode[NUM_BANK0_GPIOS];
+    uint8_t portal_in[SECONDARY_PICO_PORTAL_QUEUE][SECONDARY_PICO_PORTAL_SIZE - 1];
+    uint8_t portal_out[SECONDARY_PICO_PORTAL_QUEUE][SECONDARY_PICO_PORTAL_SIZE];
 };
 static SecondaryBuffers *g_bufs = nullptr;
 static uint32_t g_usb_subs_polled = 0;
@@ -509,6 +528,27 @@ static void secondary_pico_xb1_piece(const uint8_t *buf, size_t len)
     }
 }
 
+// [cmd, done id]: drops what the master took
+static void secondary_pico_portal_read_request(const uint8_t *buf, size_t len)
+{
+    uint8_t const tail = g_portal_out_tail;
+    if (len >= 2 && tail != g_portal_out_head && buf[1] == g_bufs->portal_out[tail][0])
+    {
+        g_portal_out_tail = (tail + 1) % SECONDARY_PICO_PORTAL_QUEUE;
+    }
+}
+
+static void secondary_pico_portal_message(const uint8_t *buf, size_t len)
+{
+    uint8_t const head = g_portal_in_head;
+    uint8_t const next = (head + 1) % SECONDARY_PICO_PORTAL_QUEUE;
+    if (len != SECONDARY_PICO_PORTAL_SIZE || next == g_portal_in_tail)
+        return;
+    memcpy(g_bufs->portal_in[head], buf + 1, SECONDARY_PICO_PORTAL_SIZE - 1);
+    __dmb();
+    g_portal_in_head = next;
+}
+
 static void secondary_pico_usb_subscribe(const uint8_t *buf, size_t len)
 {
     if (len < 3)
@@ -697,6 +737,21 @@ static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
                     g_tx_len = SECONDARY_PICO_XB1_FROM_HEADER + piece;
                 }
             }
+            else if (cmd == SLAVE_CMD_PORTAL_FROM)
+            {
+                if (g_rx_len > 0)
+                {
+                    secondary_pico_portal_read_request(bufs.rx_buf, g_rx_len);
+                }
+                bufs.tx_buf[0] = 0;
+                g_tx_len = 1;
+                uint8_t const tail = g_portal_out_tail;
+                if (tail != g_portal_out_head)
+                {
+                    memcpy(bufs.tx_buf, bufs.portal_out[tail], SECONDARY_PICO_PORTAL_SIZE);
+                    g_tx_len = SECONDARY_PICO_PORTAL_SIZE;
+                }
+            }
             else if (cmd == SLAVE_CMD_USB_LIST)
             {
                 memcpy(bufs.tx_buf, bufs.usb_list[g_usb_list_cur], SECONDARY_PICO_USB_LIST_SIZE);
@@ -793,6 +848,14 @@ static void i2c_slave_handler(i2c_inst_t *i2c, i2c_slave_event_t event)
             else if (bufs.rx_buf[0] == SLAVE_CMD_XB1_AUTH_FROM)
             {
                 secondary_pico_xb1_read_request(bufs.rx_buf, g_rx_len);
+            }
+            else if (bufs.rx_buf[0] == SLAVE_CMD_PORTAL_TO)
+            {
+                secondary_pico_portal_message(bufs.rx_buf, g_rx_len);
+            }
+            else if (bufs.rx_buf[0] == SLAVE_CMD_PORTAL_FROM)
+            {
+                secondary_pico_portal_read_request(bufs.rx_buf, g_rx_len);
             }
             else if (bufs.rx_buf[0] == SLAVE_CMD_CONFIG)
             {
@@ -930,6 +993,46 @@ static UsbHostInterface *secondary_pico_usb_find(uint8_t dev_addr, uint8_t inter
             return device.get();
     }
     return nullptr;
+}
+
+// Passes messages between the master and the toy portals here
+static void secondary_pico_portal_task()
+{
+    while (g_portal_in_tail != g_portal_in_head)
+    {
+        __dmb();
+        uint8_t const tail = g_portal_in_tail;
+        const uint8_t *entry = g_bufs->portal_in[tail];
+        UsbHostInterface *device = secondary_pico_usb_find(entry[0], entry[1]);
+        if (auto *portal = device ? device->toy_portal() : nullptr)
+        {
+            portal->to_portal.push(skylanders_message(entry + 2, SKYLANDERS_MESSAGE_SIZE));
+        }
+        __dmb();
+        g_portal_in_tail = (tail + 1) % SECONDARY_PICO_PORTAL_QUEUE;
+    }
+    for (const auto &device : usb_host_assignable_interfaces())
+    {
+        auto *portal = device->toy_portal();
+        while (portal && portal->from_portal.front())
+        {
+            uint8_t const head = g_portal_out_head;
+            uint8_t const next = (head + 1) % SECONDARY_PICO_PORTAL_QUEUE;
+            // Full, so they wait in the portal's own queue, which drops the oldest
+            if (next == g_portal_out_tail)
+                return;
+            if (++g_portal_next_id == 0)
+                g_portal_next_id = 1;
+            uint8_t *entry = g_bufs->portal_out[head];
+            entry[0] = g_portal_next_id;
+            entry[1] = device->dev_addr();
+            entry[2] = device->interface();
+            memcpy(entry + SECONDARY_PICO_PORTAL_HEADER, portal->from_portal.front()->data, SKYLANDERS_MESSAGE_SIZE);
+            portal->from_portal.pop();
+            __dmb();
+            g_portal_out_head = next;
+        }
+    }
 }
 
 // Keeps the list of USB host interfaces up to date, reads what the master asked for from them and passes its
@@ -1103,6 +1206,7 @@ void secondary_pico_coprocessor_loop()
             secondary_pico_run_xb1_auth();
         }
         secondary_pico_usb_task();
+        secondary_pico_portal_task();
         secondary_pico_led_task();
         secondary_pico_report_auth_sources();
 

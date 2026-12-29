@@ -19,6 +19,7 @@
 #include "utils.h"
 #include "emulation/usb/usb_devices.h"
 #include "xgip_protocol.h"
+#include "protocols/toy_portal.hpp"
 
 static uint8_t xb1_guide_on[] = {0x01, 0x5b};
 static uint8_t xb1_guide_off[] = {0x00, 0x5b};
@@ -427,13 +428,21 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
             }
             printf("\r\n");
         }
-        else if (command != GIP_ACK_RESPONSE && command != GIP_AUTH && command != GIP_FINAL_AUTH)
+        else if (command != GIP_ACK_RESPONSE && command != GIP_AUTH && command != GIP_FINAL_AUTH &&
+                 !(is_skylanders() && command == SKYLANDERS_GIP_COMMAND))
         {
             printf("xb1 rx: cmd=%02x seq=%u len=%u\r\n", command, in.getSequence(), in.getDataLength());
         }
         if (command == GIP_ACK_RESPONSE)
         {
             waiting_ack = false;
+        }
+        else if (is_skylanders() && command == SKYLANDERS_GIP_COMMAND)
+        {
+            if (auto *portal = toy_portal())
+            {
+                portal->to_portal.push(skylanders_message(in.getData(), in.getDataLength()));
+            }
         }
         else if (command == GIP_DEVICE_DESCRIPTOR)
         {
@@ -539,6 +548,11 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
                 {
                     xboneDriverState = XboxOneDriverState::EMU_AUTH_DONE;
                     auth_completed = true;
+                }
+                // What the portal said before the console was listening is out of date
+                if (auto *portal = toy_portal())
+                {
+                    portal->from_portal.clear();
                 }
                 xbox_one_powered_on = true;
             }
@@ -754,7 +768,8 @@ void XboxOneGamepadDevice::process_report_queue(uint32_t now)
             report_queue_head = (report_queue_head + 1) % REPORT_QUEUE_CAPACITY;
             report_queue_count--;
         }
-        else
+        // A portal keeps the endpoint busy while the console authenticates, and pausing would hold up both
+        else if (!is_skylanders())
         {
             sleep_ms(REPORT_QUEUE_INTERVAL); // sleep while we wait, never happens during input only auth
         }
@@ -818,6 +833,16 @@ bool XboxOneGamepadDevice::update_identity()
     // One more than a legacy adapter needs, to tell when there's more than one player
     Profile *reporting[2];
     size_t count = players(reporting, std::size(reporting));
+    // A legacy adapter can't be a toy portal, so one takes over from anything else plugged in, eg a controller
+    // that is there to authenticate
+    const Profile *portal = nullptr;
+    for (const auto &profile : profiles)
+    {
+        if (!portal && !profile->xbox_one_auth_held && !legacy_adapter_supported(profile->subtype))
+        {
+            portal = profile.get();
+        }
+    }
     bool instruments_only = true;
     bool legacy_supported = true;
     for (size_t i = 0; i < count; i++)
@@ -825,14 +850,16 @@ bool XboxOneGamepadDevice::update_identity()
         instruments_only &= is_guitar_subtype(reporting[i]->subtype) || is_drum_subtype(reporting[i]->subtype);
         legacy_supported &= legacy_adapter_supported(reporting[i]->subtype);
     }
-    SubType native = count ? reporting[0]->subtype : profiles.empty() ? subtype
-                                                                      : profiles.front()->subtype;
+    SubType native = portal             ? portal->subtype
+                     : count            ? reporting[0]->subtype
+                     : profiles.empty() ? subtype
+                                        : profiles.front()->subtype;
     // The legacy adapter can swap between players without authenticating again, so it stays one while
     // guitars and drums come and go, or always when the config asks for it
     bool always_legacy = ConfigManager::instance().xbox_one_legacy_adapter() && legacy_supported &&
                          legacy_adapter_supported(native);
     const bool forced_mode = ConfigManager::instance().is_mode_from_profile();
-    bool legacy = !forced_mode &&
+    bool legacy = !forced_mode && !portal &&
                   (always_legacy || count > 1 || (instruments_only && m_identity_set && m_is_legacy_adapter));
     bool changed = m_identity_set && (legacy != m_is_legacy_adapter || (!legacy && native != m_native_subtype));
     m_player_matches_identity = true;
@@ -864,6 +891,46 @@ void XboxOneGamepadDevice::set_ack_wait()
     waiting_ack = true;
     waiting_ack_timeout = to_ms_since_boot(get_absolute_time()); // 2 second time-out
 }
+ToyPortalLink *XboxOneGamepadDevice::toy_portal() const
+{
+    for (const auto &profile : profiles)
+    {
+        if (profile->subtype == Skylanders && profile->toy_portal())
+        {
+            return profile->toy_portal();
+        }
+    }
+    return nullptr;
+}
+void XboxOneGamepadDevice::send_portal_message()
+{
+    auto *portal = toy_portal();
+    const SkylandersMessage *message = portal && xbox_one_powered_on ? portal->from_portal.front() : nullptr;
+    if (!message)
+    {
+        return;
+    }
+    // Not outgoingXGIP, which may be partway through a fragmented auth message
+    GipHeader_t header = {};
+    header.command = SKYLANDERS_GIP_COMMAND;
+    header.sequence = portal_sequence;
+    header.length = sizeof(message->data);
+    static_assert(sizeof(header) + sizeof(message->data) <= sizeof(epin_buf));
+    if (!tud_ready() || !m_epin || usbd_edpt_busy(TUD_OPT_RHPORT, m_epin))
+    {
+        return;
+    }
+    memcpy(epin_buf, &header, sizeof(header));
+    memcpy(epin_buf + sizeof(header), message->data, sizeof(message->data));
+    if (send_xbone_usb(epin_buf, sizeof(header) + sizeof(message->data)))
+    {
+        portal->from_portal.pop();
+        if (++portal_sequence == 0)
+        {
+            portal_sequence = 1;
+        }
+    }
+}
 void XboxOneGamepadDevice::process(bool full_poll, bool send_events)
 {
     if (!tud_ready())
@@ -886,6 +953,12 @@ void XboxOneGamepadDevice::process(bool full_poll, bool send_events)
 
     // Process our report queue
     process_report_queue(now);
+
+    // Games start talking to a portal while the console is still authenticating it
+    if (is_skylanders())
+    {
+        send_portal_message();
+    }
 
     // Do not add logic until our ACK returns
     if (waiting_ack)
@@ -1086,6 +1159,22 @@ void XboxOneGamepadDevice::process(bool full_poll, bool send_events)
             global_sequence = 1;
         return;
     }
+    if (is_skylanders())
+    {
+        // Nothing but the portal's messages, which are already sent
+        for (const auto &profile : profiles)
+        {
+            for (const auto &mapping : profile->mappings)
+            {
+                mapping->update(full_poll, send_events);
+            }
+            for (const auto &led : profile->leds)
+            {
+                led->update(full_poll, send_events);
+            }
+        }
+        return;
+    }
     memset(epin_buf, 0, input_report_length);
     xboneReportSize = input_report_length;
     if (subtype == Wheel && !is_legacy_adapter())
@@ -1221,6 +1310,11 @@ void XboxOneGamepadDevice::device_descriptor(tusb_desc_device_t *desc)
         desc->idVendor = LOGITECH_VID;
         desc->idProduct = LOGITECH_G920_PID;
         desc->bcdDevice = 0x9601;
+    }
+    else if (subtype == Skylanders)
+    {
+        desc->idVendor = XBOX_REDOCTANE_VID;
+        desc->idProduct = XBOX_ONE_SKYLANDERS_PID;
     }
     else
     {

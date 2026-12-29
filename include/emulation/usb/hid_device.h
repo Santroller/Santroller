@@ -1,6 +1,7 @@
 
 #pragma once
 #include "emulation/keyboard_mouse.hpp"
+#include "emulation/tablet.hpp"
 #include "class/hid/hid.h"
 
 #include "commands.pb.h"
@@ -277,6 +278,25 @@ public:
     uint16_t get_report(uint8_t report_id, hid_report_type_t report_type, uint8_t *buffer, uint16_t reqlen) { return 0; }
     void set_report(uint8_t report_id, hid_report_type_t report_type, uint8_t const *buffer, uint16_t bufsize) {}
     bool owns_endpoint(uint8_t ep_addr) const { return ep_addr == m_epin; }
+};
+
+// A drawing tablet with a pen, which drawing programs read pressure from
+class HIDTabletDevice : public HIDDevice
+{
+public:
+    void initialize() override;
+    void process(bool full_poll, bool send_events) override;
+    size_t compatible_section_descriptor(uint8_t *desc, size_t remaining) override { return 0; }
+    size_t config_descriptor(uint8_t *desc, size_t remaining) override;
+    size_t device_name(uint8_t idx, char *desc) override;
+    void device_descriptor(tusb_desc_device_t *desc) override {}
+    const uint8_t *report_descriptor() override;
+    uint16_t report_desc_len() override;
+    uint16_t get_report(uint8_t report_id, hid_report_type_t report_type, uint8_t *buffer, uint16_t reqlen) override;
+    void set_report(uint8_t report_id, hid_report_type_t report_type, uint8_t const *buffer, uint16_t bufsize) override;
+
+private:
+    TabletReport m_report = {};
 };
 
 // A boot keyboard, then the mouse and media keys on an interface of their own. Some hosts (eg the Switch 2)

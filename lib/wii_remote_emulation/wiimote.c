@@ -799,6 +799,12 @@ void init_extension(struct wiimote_state * state)
     case TaikoExtension:
       extension_type = WII_EXTENSION_TAIKO;
       break;
+    case UDrawExtension:
+      extension_type = WII_EXTENSION_UDRAW;
+      break;
+    case DrawsomeExtension:
+      extension_type = WII_EXTENSION_DRAWSOME;
+      break;
     default:
             extension_type = (uint8_t)state->sys.connected_extension_type == (uint8_t)WIIMOTE_EXTENSION_GUITAR
                          ? WII_EXTENSION_GUITAR

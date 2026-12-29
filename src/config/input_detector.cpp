@@ -58,6 +58,8 @@ static bool make_output(uint32_t tag, uint8_t value, proto_Output &output)
         DETECT_OUTPUT(mouseButton, proto_MouseButtonType)
         DETECT_OUTPUT(mouseAxis, proto_MouseAxisType)
         DETECT_OUTPUT(wheelAxis, proto_WheelAxisType)
+        DETECT_OUTPUT(tabletAxis, proto_TabletAxisType)
+        DETECT_OUTPUT(tabletButton, proto_TabletButtonType)
 #undef DETECT_OUTPUT
     default:
         return false;

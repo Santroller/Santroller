@@ -1,6 +1,7 @@
 #pragma once
 #include "devices/usb/host/hid/hid_host.h"
 #include "protocols/controller_reports.hpp"
+#include "protocols/drawing_tablet.hpp"
 #include "protocols/stadia.hpp"
 #include "protocols/toy_portal.hpp"
 #include <atomic>
@@ -57,6 +58,34 @@ private:
     uint8_t m_ep_out = 0;
     CFG_TUSB_MEM_ALIGN uint8_t m_ep_in_buf[64];
     CFG_TUSB_MEM_ALIGN int16_t m_audio_buf[SKYLANDERS_HID_AUDIO_SAMPLES];
+};
+
+// The dongle of the PS3 uDraw GameTablet. The Xbox 360 one is an XInput controller, and the Wii one an extension
+class UDrawHost : public HidHost
+{
+public:
+    ~UDrawHost() {}
+    UDrawHost(uint8_t dev_addr, uint8_t interface, uint16_t id) : HidHost(dev_addr, interface, id)
+    {
+        m_subtype = DrawingTablet;
+    }
+    bool has_motion() const override { return true; }
+
+    bool set_config();
+    bool xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_bytes);
+    static std::shared_ptr<UsbHostInterface> open(std::shared_ptr<UsbHostDevice> list, tusb_desc_interface_t const *itf_desc, uint16_t max_len, uint16_t vid, uint16_t pid, uint16_t revision, HID_ReportInfo_t *info);
+    bool tick_digital(proto_Output &type);
+    uint16_t tick_analog(proto_Output &type);
+
+private:
+    uint8_t m_ep_in = 0;
+    uint16_t m_ep_in_size = 0;
+    // Until the first one arrives, a hat of 0 would be up and an accelerometer of 0 a hard shake
+    PS3UDraw_Data_t m_report = {
+        .hat = 8,
+        .accelerometer = {UDRAW_ACCEL_CENTER_PS3, UDRAW_ACCEL_CENTER_PS3, UDRAW_ACCEL_CENTER_PS3},
+    };
+    CFG_TUSB_MEM_ALIGN uint8_t m_ep_in_buf[64];
 };
 
 class StadiaHost : public HidHost

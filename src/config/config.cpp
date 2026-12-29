@@ -909,6 +909,8 @@ static bool rpcs3_passthrough_supported(SubType subtype)
     case ProGuitarMustang:
     case ProGuitarSquier:
     case Skylanders:
+    case DrawingTablet:
+    case DrawsomeTablet:
         return true;
     default:
         return false;

@@ -385,6 +385,8 @@ message Output {
     // Every message the MIDI device the input reads from sends, as it was sent (sysex included), apart from
     // the notes, control changes and pitch bends other mappings read from it. Always true
     bool midiPassthrough = 45;
+    TabletAxisType tabletAxis = 46;
+    TabletButtonType tabletButton = 47;
   }
 }
 

@@ -5,6 +5,7 @@
 #include "wii_extension_emulation.hpp"
 #include "devices/base.hpp"
 #include "device.pb.h"
+#include "protocols/drawing_tablet.hpp"
 
 #include "tusb_config.h"
 #include "tusb.h"
@@ -29,6 +30,7 @@ private:
     uint8_t m_last_format = 1;
     uint8_t m_buttons_low_idx;
     uint8_t m_buttons_high_idx;
+    TabletPen m_last_pen;
     uint8_t m_initial_report[32];
     uint8_t m_buffer[32];
 };

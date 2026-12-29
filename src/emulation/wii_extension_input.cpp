@@ -1,4 +1,5 @@
 #include "emulation/wii_extension_input.hpp"
+#include "emulation/tablet.hpp"
 #include "mappings/base_mapping.hpp"
 #include "leds/led_mappings.hpp"
 #include "protocols/wii.hpp"
@@ -14,6 +15,8 @@ uint8_t wii_extension_report_size(SubType subtype, uint8_t format)
 {
     if (subtype == Taiko)
         return sizeof(WiiTaikoData_t);
+    if (is_drawing_tablet(subtype))
+        return WII_TABLET_REPORT_SIZE;
     if (subtype == GuitarHeroGuitar)
     {
         return sizeof(WiiGuitarDataFormat3_t);
@@ -37,6 +40,18 @@ uint8_t wii_extension_report_size(SubType subtype, uint8_t format)
     return sizeof(WiiClassicDataFormat3_t);
 }
 
+static void write_wii_tablet_pen(SubType subtype, const TabletPen &pen, uint8_t *report)
+{
+    if (subtype == DrawsomeTablet)
+    {
+        tablet_pen_to_wii_drawsome(pen, report);
+    }
+    else
+    {
+        tablet_pen_to_wii_udraw(pen, report);
+    }
+}
+
 void initialize_wii_extension_report(SubType subtype, uint8_t format,
                                      uint8_t *report, uint8_t *size,
                                      uint8_t *buttons_low_offset,
@@ -55,6 +70,10 @@ void initialize_wii_extension_report(SubType subtype, uint8_t format,
             *buttons_low_offset = offsetof(WiiTaikoData_t, buttons);
         if (buttons_high_offset)
             *buttons_high_offset = offsetof(WiiTaikoData_t, buttons);
+    }
+    else if (is_drawing_tablet(subtype))
+    {
+        write_wii_tablet_pen(subtype, {}, report);
     }
     else if (subtype == GuitarHeroGuitar)
     {
@@ -134,10 +153,28 @@ void initialize_wii_extension_report(SubType subtype, uint8_t format,
     *size = wii_extension_report_size(subtype, format);
 }
 
+void write_wii_tablet_report(const std::vector<std::shared_ptr<Profile>> &profiles, SubType subtype,
+                             TabletPen &last_pen, uint8_t *report)
+{
+    TabletPen pen = tablet_output_pen(profiles);
+    if (!pen.detected)
+    {
+        pen.x = last_pen.x;
+        pen.y = last_pen.y;
+    }
+    last_pen = pen;
+    write_wii_tablet_pen(subtype, pen, report);
+}
+
 void finalize_wii_extension_report(SubType subtype, uint8_t *report,
                                    uint8_t buttons_low_offset,
                                    uint8_t buttons_high_offset)
 {
+    // already as it should be, see write_wii_tablet_report
+    if (is_drawing_tablet(subtype))
+    {
+        return;
+    }
     if (buttons_low_offset == buttons_high_offset)
     {
         report[buttons_low_offset] = ~report[buttons_low_offset];
@@ -162,6 +199,7 @@ void update_wii_extension_input(const std::vector<std::shared_ptr<Profile>> &pro
 {
     for (const auto &profile : profiles)
     {
+        profile->tablet_state().clear_all();
         for (const auto &mapping : profile->mappings)
         {
             mapping->update(full_poll, send_events);

@@ -68,6 +68,37 @@ public:
     void update_xboxone(uint8_t *report);
 };
 
+// A drawing tablet's pen position or pressure
+class TabletAxisMapping : public AxisMapping
+{
+public:
+    ~TabletAxisMapping() {}
+    TabletAxisMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile);
+    // Every tablet's report is built from the whole state once the mappings are done, see emulation/tablet.hpp
+    void update_hid(uint8_t *) override { update_tablet(); }
+    void update_ps3(uint8_t *) override { update_tablet(); }
+    void update_xinput(uint8_t *) override { update_tablet(); }
+    void update_wii(uint8_t, uint8_t *) override { update_tablet(); }
+
+private:
+    void update_tablet();
+};
+
+class TabletButtonMapping : public ButtonMapping
+{
+public:
+    ~TabletButtonMapping() {}
+    TabletButtonMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile);
+    // Every tablet's report is built from the whole state once the mappings are done, see emulation/tablet.hpp
+    void update_hid(uint8_t *) override { update_tablet(); }
+    void update_ps3(uint8_t *) override { update_tablet(); }
+    void update_xinput(uint8_t *) override { update_tablet(); }
+    void update_wii(uint8_t, uint8_t *) override { update_tablet(); }
+
+private:
+    void update_tablet();
+};
+
 // A MIDI note, held while the input is
 class MidiNoteMapping : public ButtonMapping
 {

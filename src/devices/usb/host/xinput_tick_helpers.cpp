@@ -1,5 +1,6 @@
 #include "protocols/gh_drums.hpp"
 #include "devices/usb/host/xinput_tick_helpers.h"
+#include "protocols/drawing_tablet.hpp"
 #include "protocols/pro_keys.hpp"
 #include "devices/usb/host/gh_slider_helpers.h"
 #include "utils.h"
@@ -123,6 +124,9 @@ bool xinput_tick_digital_impl(const uint8_t *ep_in_buf, SubType subtype, proto_O
     }
     switch (subtype)
     {
+    case DrawingTablet:
+        return type.which_mapping == proto_Output_tabletButton_tag &&
+               tablet_pen_button(udraw_pen(*reinterpret_cast<const XInputUDraw_Data_t *>(ep_in_buf)), type.mapping.tabletButton);
     case GuitarHeroGuitar:
         if (type.which_mapping == proto_Output_ghButton_tag)
         {
@@ -348,6 +352,13 @@ uint16_t xinput_tick_analog_impl(const uint8_t *ep_in_buf, SubType subtype, prot
 {
     if (type.which_mapping == proto_Output_gamepadAxis_tag)
     {
+        // its pen is where a gamepad has its sticks and triggers
+        if (subtype == DrawingTablet)
+        {
+            const auto &report = *reinterpret_cast<const XInputUDraw_Data_t *>(ep_in_buf);
+            return is_motion_axis(type.mapping.gamepadAxis) ? udraw_motion_axis(report, type.mapping.gamepadAxis)
+                                                            : tablet_pen_gamepad_axis(udraw_pen(report), type.mapping.gamepadAxis);
+        }
         auto data = (XInputGamepad_Data_t *)ep_in_buf;
         switch (type.mapping.gamepadAxis)
         {
@@ -369,6 +380,10 @@ uint16_t xinput_tick_analog_impl(const uint8_t *ep_in_buf, SubType subtype, prot
     }
     switch (subtype)
     {
+    case DrawingTablet:
+        return type.which_mapping == proto_Output_tabletAxis_tag
+                   ? tablet_pen_axis(udraw_pen(*reinterpret_cast<const XInputUDraw_Data_t *>(ep_in_buf)), type.mapping.tabletAxis)
+                   : 0;
     case DjHeroTurntable:
         if (type.which_mapping == proto_Output_djhAxis_tag)
         {

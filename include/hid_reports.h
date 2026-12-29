@@ -62,6 +62,52 @@
         HID_INPUT(HID_DATA | HID_ARRAY | HID_ABSOLUTE),                                              \
         HID_COLLECTION_END
 
+// A pen on a tablet that isn't a screen (a Digitizer rather than a Pen, which would be a pen display). The size is
+// about a uDraw's, 160 x 90mm: programs stretch the tablet over the whole screen, so it only has to be plausible, but
+// Linux ignores tablets without one.
+#define TABLET_LOGICAL_MAX 0x7FFF
+#define TABLET_WIDTH_100UM 1600
+#define TABLET_HEIGHT_100UM 900
+#define TUD_HID_REPORT_DESC_TABLET(...)                                                     \
+    HID_USAGE_PAGE(HID_USAGE_PAGE_DIGITIZER),                                               \
+        HID_USAGE(0x01), /* Digitizer */                                                    \
+        HID_COLLECTION(HID_COLLECTION_APPLICATION),                                         \
+        __VA_ARGS__      /* Report ID if any */                                             \
+        HID_USAGE(0x20), /* Stylus */                                                       \
+        HID_COLLECTION(HID_COLLECTION_PHYSICAL),                                            \
+        HID_USAGE(0x42), /* Tip Switch */                                                   \
+        HID_USAGE(0x44), /* Barrel Switch */                                                \
+        HID_USAGE(0x5A), /* Secondary Barrel Switch */                                      \
+        HID_USAGE(0x32), /* In Range */                                                     \
+        HID_LOGICAL_MIN(0),                                                                 \
+        HID_LOGICAL_MAX(1),                                                                 \
+        HID_REPORT_COUNT(4),                                                                \
+        HID_REPORT_SIZE(1),                                                                 \
+        HID_INPUT(HID_DATA | HID_VARIABLE | HID_ABSOLUTE), /* padding */                    \
+        HID_REPORT_COUNT(1),                                                                \
+        HID_REPORT_SIZE(4),                                                                 \
+        HID_INPUT(HID_CONSTANT), /* position, in units of 0.01cm */                         \
+        HID_USAGE_PAGE(HID_USAGE_PAGE_DESKTOP),                                             \
+        HID_LOGICAL_MAX_N(TABLET_LOGICAL_MAX, 2),                                           \
+        HID_REPORT_SIZE(16),                                                                \
+        HID_UNIT(0x11),                                                                     \
+        HID_UNIT_EXPONENT(0x0E),                                                            \
+        HID_PHYSICAL_MIN(0),                                                                \
+        HID_PHYSICAL_MAX_N(TABLET_WIDTH_100UM, 2),                                          \
+        HID_USAGE(HID_USAGE_DESKTOP_X),                                                     \
+        HID_INPUT(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),                                  \
+        HID_PHYSICAL_MAX_N(TABLET_HEIGHT_100UM, 2),                                         \
+        HID_USAGE(HID_USAGE_DESKTOP_Y),                                                     \
+        HID_INPUT(HID_DATA | HID_VARIABLE | HID_ABSOLUTE), /* pressure, without any unit */ \
+        HID_USAGE_PAGE(HID_USAGE_PAGE_DIGITIZER),                                           \
+        HID_UNIT(0),                                                                        \
+        HID_UNIT_EXPONENT(0),                                                               \
+        HID_PHYSICAL_MAX(0),                                                                \
+        HID_USAGE(0x30), /* Tip Pressure */                                                 \
+        HID_INPUT(HID_DATA | HID_VARIABLE | HID_ABSOLUTE),                                  \
+        HID_COLLECTION_END,                                                                 \
+        HID_COLLECTION_END
+
 // Media keys: tinyusb's consumer control descriptor, but with room for several usages at once
 #define CONSUMER_ROLLOVER 4
 #define TUD_HID_REPORT_DESC_CONSUMER_MULTI(...)         \

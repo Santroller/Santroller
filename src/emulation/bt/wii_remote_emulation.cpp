@@ -44,6 +44,8 @@ void WiiRemoteEmulationDeviceInstance::set_up_extension(uint8_t detected_format)
                                                                     : subtype == GuitarHeroDrums    ? WIIMOTE_EXTENSION_DRUMS
                                                                     : subtype == DjHeroTurntable    ? WIIMOTE_EXTENSION_TURNTABLE
                                                                     : subtype == Taiko              ? WIIMOTE_EXTENSION_TAIKO
+                                                                    : subtype == DrawingTablet      ? WIIMOTE_EXTENSION_UDRAW
+                                                                    : subtype == DrawsomeTablet     ? WIIMOTE_EXTENSION_DRAWSOME
                                                                                                     : WIIMOTE_EXTENSION_CLASSIC;
     m_extension_format = wii_extension_format_for_subtype(subtype, detected_format);
     initialize_wii_extension_report(subtype, m_extension_format, m_extension_initial_report, &m_extension_size,
@@ -121,6 +123,7 @@ void WiiRemoteEmulationDeviceInstance::process(bool full_poll, bool send_events)
     motion.tilt_as_motion = true;
     for (const auto &profile : profiles)
     {
+        profile->tablet_state().clear_all();
         for (const auto &mapping : profile->mappings)
         {
             mapping->update(full_poll, send_events);
@@ -132,6 +135,10 @@ void WiiRemoteEmulationDeviceInstance::process(bool full_poll, bool send_events)
         {
             led->update(full_poll, send_events);
         }
+    }
+    if (is_drawing_tablet(subtype))
+    {
+        write_wii_tablet_report(profiles, subtype, m_last_pen, m_extension_report);
     }
     finalize_wii_extension_report(subtype, m_extension_report, m_buttons_low_idx, m_buttons_high_idx);
     next.has_accel = motion.has(MotionAccelX) || motion.has(MotionAccelY) || motion.has(MotionAccelZ);

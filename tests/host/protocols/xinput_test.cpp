@@ -21,7 +21,7 @@ TEST(XInput, SubtypeValues)
 TEST(XInput, SubtypesRoundTrip)
 {
     for (SubType t : {Gamepad, Wheel, FightStick, FlightStick, Dancepad, RockBandGuitar, GuitarHeroGuitar, GuitarHeroDrums,
-                      StageKit, ProKeys, DjHeroTurntable, ProGuitarMustang, DisneyInfinity, Skylanders})
+                      StageKit, ProKeys, DjHeroTurntable, ProGuitarMustang, DisneyInfinity, Skylanders, DrawingTablet})
         EXPECT_EQ(get_subtype_from_xinput(get_xinput_subtype(t)), t) << t;
 }
 

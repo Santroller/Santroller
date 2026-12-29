@@ -59,9 +59,10 @@ static SubType reload_subtype(ConsoleMode mode, SubType subtype)
 
 bool InstanceFactory::uses_xinput_on_windows(SubType subtype, bool xinput_on_windows)
 {
-    // There is no xinput keyboard, MIDI device, KeyboardMania or microphone
+    // There is no xinput keyboard, MIDI device, KeyboardMania or microphone, and Windows has no driver for its drawing tablet
     return xinput_on_windows && subtype != SubType_KeyboardMouse && subtype != SubType_Midi &&
-           subtype != SubType_KeyboardMania && subtype != SubType_Microphone;
+           subtype != SubType_KeyboardMania && subtype != SubType_Microphone &&
+           !is_drawing_tablet(subtype);
 }
 
 std::shared_ptr<Instance> InstanceFactory::create_instance(
@@ -293,6 +294,10 @@ static std::shared_ptr<UsbDevice> make_usb_instance(ConsoleMode mode, SubType su
             else if (subtype == SubType_Midi)
             {
                 instance = std::make_shared<UsbMidiDevice>();
+            }
+            else if (is_drawing_tablet(subtype))
+            {
+                instance = std::make_shared<HIDTabletDevice>();
             }
             else if (subtype == SubType_KeyboardMania)
             {

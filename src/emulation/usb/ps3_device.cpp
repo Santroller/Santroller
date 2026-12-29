@@ -10,6 +10,7 @@
 #include "config/config.hpp"
 #include "enums.pb.h"
 #include "emulation/usb/usb_devices.h"
+#include "emulation/tablet.hpp"
 #include "devices/usb/host/gh_slider_helpers.h"
 
 static const char str_powergig_guitar[] = "Seven45 Guitar Controller";
@@ -406,6 +407,7 @@ void PS3GamepadDevice::process(bool full_poll, bool send_events)
     {
         has_slider |= profile->supports_slider;
         profile->reset_drum_state();
+        profile->tablet_state().clear_all();
         for (const auto &mapping : profile->mappings)
         {
             mapping->update(full_poll, send_events);
@@ -422,6 +424,17 @@ void PS3GamepadDevice::process(bool full_poll, bool send_events)
         // convert bitmask dpad to actual hid dpad
         epin_buf[0] = (epin_buf[0] & 0xF0) | GamepadButtonMapping::dpad_bindings[epin_buf[0] & 0x0F];
         send_report_if_changed(sizeof(PS3G27_Data_t), epin_buf);
+        return;
+    }
+    if (is_drawing_tablet(subtype))
+    {
+        // any gamepad mappings only get to set the buttons, the rest of the report is the tablet's own
+        auto *report = reinterpret_cast<PS3UDraw_Data_t *>(epin_buf);
+        report->hat = GamepadButtonMapping::dpad_bindings[report->hat & 0x0F];
+        m_tablet_jitter = !m_tablet_jitter;
+        tablet_pen_to_ps3(tablet_output_pen(profiles), m_tablet_jitter, *report);
+        tablet_motion_to_ps3(motion, *report);
+        send_report_if_changed(sizeof(PS3UDraw_Data_t), epin_buf);
         return;
     }
     if (subtype != PowerGigGuitar && subtype != PowerGigDrum)
@@ -576,6 +589,12 @@ void PS3GamepadDevice::device_descriptor(tusb_desc_device_t *desc)
         // PS3 racing games only take the wheels they know
         desc->idVendor = LOGITECH_VID;
         desc->idProduct = LOGITECH_G27_PID;
+        return;
+    case DrawingTablet:
+    case DrawsomeTablet:
+        desc->idVendor = UDRAW_PS3_VID;
+        desc->idProduct = UDRAW_PS3_PID;
+        desc->bcdDevice = UDRAW_PS3_VERSION;
         return;
     case Gamepad:
     case Taiko:

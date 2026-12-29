@@ -3,6 +3,7 @@
 #include "enums.pb.h"
 #include "input_enums.pb.h"
 #include "input.pb.h"
+#include "protocols/drawing_tablet.hpp"
 #include "protocols/gh_drums.hpp"
 
 class MidiDevice;
@@ -40,6 +41,9 @@ public:
     uint16_t read_axis(proto_WiiAxisType type) const;
     bool read_button(proto_WiiButtonType type) const;
     uint16_t read_button_pressure(proto_WiiButtonType type) const;
+
+    // The pen of a uDraw or Drawsome tablet
+    TabletPen tablet_pen() const;
 
     // Output mapping for assignable host interfaces (BT / USB)
     bool tick_digital(proto_Output &type) const;

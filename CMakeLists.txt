@@ -298,6 +298,7 @@ add_executable(
   src/emulation/usb/ps5_device.cpp
   src/emulation/usb/hid_device.cpp
   src/emulation/usb/hid_keyboard_device.cpp
+  src/emulation/usb/hid_tablet_device.cpp
   src/emulation/usb/midi_device.cpp
   src/emulation/usb/mic_device.cpp
   src/emulation/usb/hid_gamepad_device.cpp
@@ -335,6 +336,7 @@ add_executable(
   src/emulation/santroller_commands.cpp
   src/devices/usb/host/hid/stepmania_host.cpp
   src/devices/usb/host/hid/streamdeck_host.cpp
+  src/devices/usb/host/hid/udraw_host.cpp
   src/devices/usb/host/hid/switch_host.cpp
   src/devices/usb/host/gamecube_adapter_host.cpp
   src/devices/usb/host/switch2_command_host.cpp

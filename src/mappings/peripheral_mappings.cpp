@@ -152,6 +152,57 @@ void MouseAxisMapping::update_xboxone(uint8_t *buf)
 {
 }
 
+// Calibrated like a trigger, as a pen's position has no centre to rest at
+TabletAxisMapping::TabletAxisMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile) : AxisMapping(mapping, std::move(input), id, profile, true)
+{
+}
+
+void TabletAxisMapping::update_tablet()
+{
+    auto &tablet = m_profile->tablet_state();
+    const bool valid = m_input->valid();
+    switch (m_mapping.mapping.mapping.tabletAxis)
+    {
+    case Tablet_PenX:
+        tablet.x = m_calibrated_value;
+        tablet.has_position |= valid;
+        break;
+    case Tablet_PenY:
+        tablet.y = m_calibrated_value;
+        tablet.has_position |= valid;
+        break;
+    case Tablet_PenPressure:
+        tablet.pressure = m_calibrated_value;
+        tablet.has_pressure = true;
+        break;
+    }
+}
+
+TabletButtonMapping::TabletButtonMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile) : ButtonMapping(mapping, std::move(input), id, profile)
+{
+}
+
+void TabletButtonMapping::update_tablet()
+{
+    auto &tablet = m_profile->tablet_state();
+    switch (m_mapping.mapping.mapping.tabletButton)
+    {
+    case Tablet_PenDetected:
+        tablet.has_detected = true;
+        tablet.detected |= m_last_value;
+        break;
+    case Tablet_PenTip:
+        tablet.tip |= m_last_value;
+        break;
+    case Tablet_PenButton1:
+        tablet.button1 |= m_last_value;
+        break;
+    case Tablet_PenButton2:
+        tablet.button2 |= m_last_value;
+        break;
+    }
+}
+
 MouseButtonMapping::MouseButtonMapping(const proto_Mapping &mapping, std::unique_ptr<Input> input, uint16_t id, std::shared_ptr<Profile> profile) : ButtonMapping(mapping, std::move(input), id, profile)
 {
 }

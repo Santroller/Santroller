@@ -40,6 +40,8 @@ enum wiimote_connected_extension_type
   Classic = 0x1,
   BalanceBoard = 0x2,
   TaikoExtension = 0x7,
+  UDrawExtension = 0x8,
+  DrawsomeExtension = 0x9,
   NoExtension = 0xff
 };
 
@@ -258,6 +260,8 @@ enum wiimote_extension_type {
   WIIMOTE_EXTENSION_TURNTABLE = 5,
   WIIMOTE_EXTENSION_BALANCE_BOARD = 6,
   WIIMOTE_EXTENSION_TAIKO = 7,
+  WIIMOTE_EXTENSION_UDRAW = 8,
+  WIIMOTE_EXTENSION_DRAWSOME = 9,
 };
 
 void wiimote_init(struct wiimote_state *state);

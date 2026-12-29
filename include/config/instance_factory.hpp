@@ -3,6 +3,7 @@
 #include "instance.hpp"
 #include "profiles/profile.hpp"
 #include "config.pb.h"
+#include "protocols/drawing_tablet.hpp"
 
 class UsbDevice;
 
@@ -26,6 +27,11 @@ public:
 
     static ConsoleMode usb_mode_for_subtype(ConsoleMode mode, SubType subtype)
     {
+        // The PS3 and 360 had a drawing tablet of their own, everything else gets a PC's
+        if (is_drawing_tablet(subtype))
+        {
+            return mode == ModePs3 || mode == ModeXbox360 ? mode : ModeHid;
+        }
         if (subtype == SubType_KeyboardMouse || subtype == SubType_Midi ||
             (subtype == SubType_KeyboardMania && mode != ModeKeyboardMania))
         {

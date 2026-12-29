@@ -15,6 +15,8 @@ static uint8_t extension_id_for_subtype(SubType type)
            type == GuitarHeroDrums ? WII_EXTENSION_DRUMS :
            type == DjHeroTurntable ? WII_EXTENSION_TURNTABLE :
            type == Taiko ? WII_EXTENSION_TAIKO :
+           type == DrawingTablet ? WII_EXTENSION_UDRAW :
+           type == DrawsomeTablet ? WII_EXTENSION_DRAWSOME :
            WII_EXTENSION_CLASSIC;
 }
 static void init(wii_extension_context_t *context)

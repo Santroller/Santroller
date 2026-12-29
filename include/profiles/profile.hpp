@@ -31,6 +31,7 @@ struct ProfileState
     DrumState drum_state;
     KeyboardState keyboard_state;
     MouseState mouse_state;
+    TabletState tablet_state;
     ConsumerState consumer_state;
     MidiState midi_state;
 };
@@ -220,6 +221,7 @@ public:
     DrumState &drum_state() { return state().drum_state; }
     KeyboardState &keyboard_state() { return state().keyboard_state; }
     MouseState &mouse_state() { return state().mouse_state; }
+    TabletState &tablet_state() { return state().tablet_state; }
     ConsumerState &consumer_state() { return state().consumer_state; }
     MidiState &midi_state() { return state().midi_state; }
     // Allocates the state if this profile hasn't needed it yet

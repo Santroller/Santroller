@@ -12,6 +12,7 @@
 #include "mappings/mapping_test_support.hpp"
 #include "emulation/wii_extension_input.hpp"
 #include "protocols/wii.hpp"
+#include "wii_extension_decoder.hpp"
 
 namespace
 {
@@ -41,6 +42,20 @@ proto_Mapping gh_drum(GuitarHeroDrumsAxisType type)
     config.mapping.mapping.ghDrumAxis = type;
     return config;
 }
+proto_Mapping tablet_axis(TabletAxisType type)
+{
+    proto_Mapping config = trigger_config();
+    config.mapping.which_mapping = proto_Output_tabletAxis_tag;
+    config.mapping.mapping.tabletAxis = type;
+    return config;
+}
+proto_Mapping tablet_button(TabletButtonType type)
+{
+    proto_Mapping config = base_config();
+    config.mapping.which_mapping = proto_Output_tabletButton_tag;
+    config.mapping.mapping.tabletButton = type;
+    return config;
+}
 proto_Mapping djh_button(DJHTurntableButtonType type)
 {
     proto_Mapping config = base_config();
@@ -62,6 +77,7 @@ protected:
     std::shared_ptr<Profile> profile = make_profile(Gamepad);
     std::vector<std::unique_ptr<Mapping>> mappings;
     std::vector<FakeInput *> inputs;
+    TabletPen last_pen;
 
     template <typename T>
     void pressed(const proto_Mapping &config)
@@ -88,9 +104,14 @@ protected:
         uint8_t size = 0, low = 0, high = 0;
         uint8_t format = wii_extension_format_for_subtype(subtype, format_register);
         initialize_wii_extension_report(subtype, format, buf, &size, &low, &high);
+        profile->tablet_state().clear_all();
         for (auto &mapping : mappings)
         {
             mapping->update_wii(format_register, buf);
+        }
+        if (is_drawing_tablet(subtype))
+        {
+            write_wii_tablet_report({profile}, subtype, last_pen, buf);
         }
         finalize_wii_extension_report(subtype, buf, low, high);
         return std::vector<uint8_t>(buf, buf + size);
@@ -517,4 +538,53 @@ TEST_F(WiiReport, TaikoHitsClearTheirBits)
         pressed<TaikoButtonMapping>(button(h.button));
         EXPECT_EQ(report(Taiko), with_cleared(idle, 5, h.bit)) << int(h.button);
     }
+}
+
+// Drawing tablets, laid out as in Dolphin's UDrawTablet.cpp and DrawsomeTablet.cpp
+
+TEST_F(WiiReport, TabletsWithoutAPen)
+{
+    EXPECT_EQ(report(DrawingTablet), (std::vector<uint8_t>{0xFF, 0xFF, 0xFF, 0x08, 0xFF, 0xFB}));
+    EXPECT_EQ(report(DrawsomeTablet), (std::vector<uint8_t>{0x00, 0x00, 0x00, 0x00, 0x00, 0xC0}));
+}
+
+TEST_F(WiiReport, UDrawPen)
+{
+    at<TabletAxisMapping>(tablet_axis(Tablet_PenX), UINT16_MAX);
+    at<TabletAxisMapping>(tablet_axis(Tablet_PenY), 0);
+    at<TabletAxisMapping>(tablet_axis(Tablet_PenPressure), UINT16_MAX);
+    pressed<TabletButtonMapping>(tablet_button(Tablet_PenButton1));
+    // X = 0x7A5, Y = 0x5A5 (its top), pressure = 505, the upper button held
+    EXPECT_EQ(report(DrawingTablet), (std::vector<uint8_t>{0xA5, 0xA5, 0x57, 0xF9, 0xFF, 0xFE}));
+}
+
+TEST_F(WiiReport, DrawsomePenStaysPutOnceLifted)
+{
+    at<TabletAxisMapping>(tablet_axis(Tablet_PenX), UINT16_MAX);
+    at<TabletAxisMapping>(tablet_axis(Tablet_PenY), 0);
+    at<TabletAxisMapping>(tablet_axis(Tablet_PenPressure), UINT16_MAX);
+    EXPECT_EQ(report(DrawsomeTablet), (std::vector<uint8_t>{0xFF, 0x27, 0x00, 0x00, 0xFF, 0x47}));
+    mappings.clear();
+    EXPECT_EQ(report(DrawsomeTablet), (std::vector<uint8_t>{0xFF, 0x27, 0x00, 0x00, 0x00, 0xC0}));
+}
+
+// What we send is what we'd read from the real one
+TEST_F(WiiReport, TabletReportsReadBack)
+{
+    at<TabletAxisMapping>(tablet_axis(Tablet_PenX), 0x4000);
+    at<TabletAxisMapping>(tablet_axis(Tablet_PenY), 0xC000);
+    at<TabletAxisMapping>(tablet_axis(Tablet_PenPressure), 0x8000);
+    pressed<TabletButtonMapping>(tablet_button(Tablet_PenButton2));
+    uint8_t id[] = {0xFF, 0x00, 0xA4, 0x20, 0x01, 0x12};
+    WiiExtensionDecoder decoder;
+    decoder.decode_id(id);
+    auto sent = report(DrawingTablet);
+    decoder.update_data(sent.data(), (uint8_t)sent.size(), 1000, nullptr);
+    TabletPen pen = decoder.tablet_pen();
+    EXPECT_TRUE(pen.detected);
+    EXPECT_NEAR(pen.x, 0x4000, 64);
+    EXPECT_NEAR(pen.y, 0xC000, 64);
+    EXPECT_NEAR(pen.pressure, 0x8000, 160);
+    EXPECT_TRUE(pen.button2);
+    EXPECT_FALSE(pen.button1);
 }

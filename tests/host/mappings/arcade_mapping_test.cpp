@@ -566,6 +566,34 @@ TEST_F(Arcade, MouseButtons)
     EXPECT_EQ(profile->mouse_state().buttons, 0x01 | 0x02);
 }
 
+TEST_F(Arcade, TabletPen)
+{
+    proto_Mapping config = base_config();
+    config.mapping.which_mapping = proto_Output_tabletAxis_tag;
+    config.mapping.mapping.tabletAxis = Tablet_PenX;
+    config.min = 0x56;
+    config.max = 0x7A5;
+    config.center = 0;
+    at<TabletAxisMapping>(config, 0x7A5)->update_hid(nullptr);
+    EXPECT_EQ(profile->tablet_state().x, UINT16_MAX);
+    EXPECT_TRUE(profile->tablet_state().has_position);
+    // a tablet with its Y running from the bottom
+    config.mapping.mapping.tabletAxis = Tablet_PenY;
+    config.min = 0x5A5;
+    config.max = 0x5E;
+    at<TabletAxisMapping>(config, 0x5E)->update_hid(nullptr);
+    EXPECT_EQ(profile->tablet_state().y, UINT16_MAX);
+
+    proto_Mapping button = base_config();
+    button.mapping.which_mapping = proto_Output_tabletButton_tag;
+    button.mapping.mapping.tabletButton = Tablet_PenDetected;
+    pressed<TabletButtonMapping>(button, false)->update_hid(nullptr);
+    EXPECT_TRUE(profile->tablet_state().has_detected);
+    EXPECT_FALSE(profile->tablet_state().detected);
+    pressed<TabletButtonMapping>(button)->update_hid(nullptr);
+    EXPECT_TRUE(profile->tablet_state().detected);
+}
+
 // Guitar Hero Arcade: the tilt is a signed byte from -127 to 127 like the real guitar's accelerometer
 // (Ry in its descriptor), centred where the Xbox 360 guitar's signed tilt is (m_calibrated_value - 32768)
 TEST_F(Arcade, GhArcadeTiltIsASignedByte)

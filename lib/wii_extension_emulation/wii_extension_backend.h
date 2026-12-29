@@ -13,6 +13,8 @@ enum wii_extension_backend_type {
     WII_EXTENSION_TURNTABLE = 4,
     WII_EXTENSION_BALANCE_BOARD = 5,
     WII_EXTENSION_TAIKO = 6,
+    WII_EXTENSION_UDRAW = 7,
+    WII_EXTENSION_DRAWSOME = 8,
 };
 
 #ifdef __cplusplus

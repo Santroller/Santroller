@@ -153,11 +153,12 @@ SubType WiiExtensionDecoder::get_subtype() const
         return SubType_DjHeroTurntable;
     case WiiExtType::WiiTaikoNoTatsujinController:
         return SubType_Taiko;
+    case WiiExtType::WiiThqUdrawTablet:
+    case WiiExtType::WiiUbisoftDrawsomeTablet:
+        return SubType_DrawingTablet;
     case WiiExtType::WiiClassicController:
     case WiiExtType::WiiClassicControllerPro:
     case WiiExtType::WiiNunchuk:
-    case WiiExtType::WiiThqUdrawTablet:
-    case WiiExtType::WiiUbisoftDrawsomeTablet:
     case WiiExtType::WiiNoExtension:
     default:
         return SubType_Gamepad;
@@ -251,7 +252,7 @@ uint16_t WiiExtensionDecoder::read_axis(proto_WiiAxisType type) const
         switch (type)
         {
         case WiiAxisType::WiiAxisDrawsomePenPressure:
-            return (mBuffer[4] | (mBuffer[5] & 0x0f) << 8);
+            return (mBuffer[4] | (mBuffer[5] & 0x07) << 8);
         case WiiAxisType::WiiAxisDrawsomePenX:
             return (mBuffer[0] | mBuffer[1] << 8);
         case WiiAxisType::WiiAxisDrawsomePenY:
@@ -527,20 +528,59 @@ bool WiiExtensionDecoder::read_button(proto_WiiButtonType type) const
         case WiiButtonUDrawPenButton2:
             return ((wiiButtonsHigh) & (1 << 1));
         case WiiButtonUDrawPenClick:
-            return ((~wiiButtonsHigh) & (1 << 2));
+            return read_axis(WiiAxisUDrawPenPressure) > UDRAW_WII_PRESSURE_MIN;
+        case WiiButtonUDrawPenDetected:
+            // the position is all ones without the pen
+            return mBuffer[2] != 0xFF;
         default:
             return false;
         }
         break;
     }
+
+    case WiiExtType::WiiUbisoftDrawsomeTablet:
+        // Set while the pen is lifted. The position stays where it was
+        return type == WiiButtonDrawsomePenDetected && !(mBuffer[5] & 0x80);
     default:
         return false;
     }
     return false;
 }
 
+TabletPen WiiExtensionDecoder::tablet_pen() const
+{
+    TabletPen pen;
+    if (mType == WiiThqUdrawTablet)
+    {
+        pen.button1 = read_button(WiiButtonUDrawPenButton1);
+        pen.button2 = read_button(WiiButtonUDrawPenButton2);
+        pen.detected = read_button(WiiButtonUDrawPenDetected);
+        if (pen.detected)
+        {
+            pen.x = tablet_scale(read_axis(WiiAxisUDrawPenX), UDRAW_WII_LEFT, UDRAW_WII_RIGHT);
+            pen.y = tablet_scale(read_axis(WiiAxisUDrawPenY), UDRAW_WII_TOP, UDRAW_WII_BOTTOM);
+            pen.pressure = tablet_scale(read_axis(WiiAxisUDrawPenPressure), UDRAW_WII_PRESSURE_MIN, UDRAW_WII_PRESSURE_MAX);
+        }
+    }
+    else if (mType == WiiUbisoftDrawsomeTablet)
+    {
+        pen.detected = read_button(WiiButtonDrawsomePenDetected);
+        if (pen.detected)
+        {
+            pen.x = tablet_scale(read_axis(WiiAxisDrawsomePenX), 0, DRAWSOME_WIDTH);
+            pen.y = tablet_scale(read_axis(WiiAxisDrawsomePenY), 0, DRAWSOME_HEIGHT);
+            pen.pressure = tablet_scale(read_axis(WiiAxisDrawsomePenPressure), DRAWSOME_PRESSURE_MIN, DRAWSOME_PRESSURE_MAX);
+        }
+    }
+    return pen;
+}
+
 bool WiiExtensionDecoder::tick_digital(proto_Output &type) const
 {
+    if (type.which_mapping == proto_Output_tabletButton_tag)
+    {
+        return tablet_pen_button(tablet_pen(), type.mapping.tabletButton);
+    }
     if (mType == WiiGuitarHeroDrums && type.which_mapping == proto_Output_ghDrumAxis_tag)
     {
         return tick_analog(type) != 0;
@@ -709,6 +749,10 @@ bool WiiExtensionDecoder::tick_digital(proto_Output &type) const
 
 uint16_t WiiExtensionDecoder::tick_analog(proto_Output &type) const
 {
+    if (type.which_mapping == proto_Output_tabletAxis_tag)
+    {
+        return tablet_pen_axis(tablet_pen(), type.mapping.tabletAxis);
+    }
     if (mType == WiiGuitarHeroDrums && type.which_mapping == proto_Output_ghDrumAxis_tag)
     {
         uint8_t axis = type.mapping.ghDrumAxis;
@@ -805,22 +849,8 @@ uint16_t WiiExtensionDecoder::tick_analog(proto_Output &type) const
             }
 
         case WiiExtType::WiiUbisoftDrawsomeTablet:
-            switch (type.mapping.gamepadAxis)
-            {
-            case Gamepad_LeftStickX:   return read_axis(WiiAxisDrawsomePenX);
-            case Gamepad_LeftStickY:   return read_axis(WiiAxisDrawsomePenY);
-            case Gamepad_RightTrigger: return read_axis(WiiAxisDrawsomePenPressure);
-            default:                   return 0;
-            }
-
         case WiiExtType::WiiThqUdrawTablet:
-            switch (type.mapping.gamepadAxis)
-            {
-            case Gamepad_LeftStickX:   return read_axis(WiiAxisUDrawPenX);
-            case Gamepad_LeftStickY:   return read_axis(WiiAxisUDrawPenY);
-            case Gamepad_RightTrigger: return read_axis(WiiAxisUDrawPenPressure);
-            default:                   return 0;
-            }
+            return tablet_pen_gamepad_axis(tablet_pen(), type.mapping.gamepadAxis);
 
         default:
             return 0;

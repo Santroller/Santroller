@@ -94,6 +94,7 @@ private:
     bool m_send_caps = false;
     XInputInputCapabilities_t input_capabilities() const;
     XInputGamepad_Data_t m_initial_report;
+    bool m_tablet_jitter = false;
     XInputGamepad_Data_t m_last_report;
     bool m_has_last_report = false;
     uint32_t m_last_report_us = 0;

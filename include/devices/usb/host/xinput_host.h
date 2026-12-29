@@ -25,6 +25,7 @@ public:
     void set_euphoria_led(bool state) override;
     bool has_rumble() const override { return true; }
     bool has_player_led() const override { return true; }
+    bool has_motion() const override { return m_subtype == DrawingTablet; }
     bool has_euphoria_led() const override { return m_subtype == DjHeroTurntable; }
     bool has_stagekit_led() const override { return subtype_supports_stagekit(m_subtype); }
     void set_stagekit_led(uint8_t param, uint8_t command) override;
@@ -201,6 +202,7 @@ public:
     void set_player_led(uint8_t player) override;
     bool has_rumble() const override { return true; }
     bool has_player_led() const override { return true; }
+    bool has_motion() const override { return m_subtype == DrawingTablet; }
     // an empty slot has nothing to turn off
     bool can_power_off() const override { return m_found; }
     void power_off() override;

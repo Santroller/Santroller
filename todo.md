@@ -3,7 +3,7 @@
 ## Emulation
 - [ ] Emulation of fight sticks
 - [ ] Emulation of flight sticks
-- [ ] Emulation of drawing tablets
+- [ ] Emulation of drawing tablets over bluetooth
 
 ## Led / rumble features
 - [ ] Support directoutput (if we want to start supporting pinball cabs)

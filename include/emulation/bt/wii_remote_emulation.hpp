@@ -2,6 +2,7 @@
 
 #include <stdint.h>
 #include "instance.hpp"
+#include "protocols/drawing_tablet.hpp"
 extern "C"
 {
 #include "wiimote.h"
@@ -38,6 +39,7 @@ private:
     uint8_t m_extension_format = 1;
     uint8_t m_buttons_low_idx = 0;
     uint8_t m_buttons_high_idx = 0;
+    TabletPen m_last_pen;
     uint8_t m_extension_type = WIIMOTE_EXTENSION_CLASSIC;
     SubType m_extension_subtype = SubType_Unknown;
     bool m_initialized = false;

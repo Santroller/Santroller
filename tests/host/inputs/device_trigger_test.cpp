@@ -373,6 +373,10 @@ TEST_F(DeviceTriggerTest, HidOnlySubtypesResolveBeforeCreatingUsbDevices)
         auto console_mode = ConsoleMode(mode);
         EXPECT_EQ(InstanceFactory::usb_mode_for_subtype(console_mode, SubType_KeyboardMouse), ModeHid);
         EXPECT_EQ(InstanceFactory::usb_mode_for_subtype(console_mode, SubType_Midi), ModeHid);
+        // a PC's pen, or the uDraw on the consoles that had it over USB
+        const auto tablet_mode = console_mode == ModePs3 || console_mode == ModeXbox360 ? console_mode : ModeHid;
+        EXPECT_EQ(InstanceFactory::usb_mode_for_subtype(console_mode, SubType_DrawingTablet), tablet_mode);
+        EXPECT_EQ(InstanceFactory::usb_mode_for_subtype(console_mode, SubType_DrawsomeTablet), tablet_mode);
         EXPECT_EQ(InstanceFactory::usb_mode_for_subtype(console_mode, SubType_KeyboardMania),
                   console_mode == ModeKeyboardMania ? ModeKeyboardMania : ModeHid);
         EXPECT_EQ(InstanceFactory::usb_mode_for_subtype(console_mode, RockBandDrums), console_mode);

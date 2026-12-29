@@ -38,6 +38,9 @@ inline constexpr uint8_t kHidKeyboard[] = {TUD_HID_REPORT_DESC_KEYBOARD_10KRO()}
 inline constexpr uint8_t kHidMouse[] = {TUD_HID_REPORT_DESC_MOUSE(HID_REPORT_ID(MOUSE_REPORT_ID)),
                                         TUD_HID_REPORT_DESC_CONSUMER_MULTI(HID_REPORT_ID(CONSUMER_REPORT_ID))};
 
+// src/emulation/usb/hid_tablet_device.cpp
+inline constexpr uint8_t kHidTablet[] = {TUD_HID_REPORT_DESC_TABLET()};
+
 // src/emulation/usb/ps3_device.cpp:167-172
 inline constexpr uint8_t kPs3ThirdParty[] = {TUD_HID_REPORT_DESC_PS3_THIRDPARTY_GAMEPAD()};
 inline constexpr uint8_t kPs3FirstParty[] = {TUD_HID_REPORT_DESC_PS3_FIRSTPARTY_GAMEPAD(HID_REPORT_ID(ReportIdGamepad))};

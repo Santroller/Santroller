@@ -30,6 +30,20 @@ void wii_extension_backend_init(uint8_t *registers, bool *encrypted, uint8_t ext
         return;
     }
 
+    // Ids and blank calibration from Dolphin (UDrawTablet.cpp, DrawsomeTablet.cpp)
+    if (extension_type == WII_EXTENSION_UDRAW || extension_type == WII_EXTENSION_DRAWSOME)
+    {
+        const bool udraw = extension_type == WII_EXTENSION_UDRAW;
+        const uint8_t extension_id[] = {0xFF, 0x00, 0xA4, 0x20, udraw ? 0x01 : 0x00, udraw ? 0x12 : 0x13};
+        // no pen on it
+        const uint8_t udraw_report[] = {0xFF, 0xFF, 0xFF, 0x08, 0xFF, 0xFB};
+        const uint8_t drawsome_report[] = {0x00, 0x00, 0x00, 0x00, 0x00, 0xC0};
+        memcpy(registers, udraw ? udraw_report : drawsome_report, sizeof(udraw_report));
+        memset(&registers[0x20], 0xFF, 0x20);
+        memcpy(&registers[0xFA], extension_id, sizeof(extension_id));
+        return;
+    }
+
     const uint8_t *calibration = extension_type == WII_EXTENSION_NUNCHUK
                                       ? nunchuk_calibration : classic_calibration;
     if (extension_type == WII_EXTENSION_BALANCE_BOARD)

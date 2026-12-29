@@ -70,6 +70,10 @@ void WiiExtensionEmulationDeviceInstance::process(bool full_poll, bool send_even
     memcpy(m_buffer, m_initial_report, sizeof(m_initial_report));
     update_wii_extension_input(profiles, full_poll, send_events,
                                controller.wii_data_format(), m_buffer);
+    if (is_drawing_tablet(subtype))
+    {
+        write_wii_tablet_report(profiles, subtype, m_last_pen, m_buffer);
+    }
     finalize_wii_extension_report(subtype, m_buffer, m_buttons_low_idx, m_buttons_high_idx);
     set_euphoria_led(controller.get_djh_euphoria_led_state() ? 255 : 0);
     controller.set_inputs(m_buffer, m_report_size);

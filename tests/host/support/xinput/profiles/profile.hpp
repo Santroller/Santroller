@@ -6,6 +6,8 @@
 #include <optional>
 #include <vector>
 #include "enums.pb.h"
+#include "input/input.hpp"
+#include "protocols/motion.hpp"
 #include "protocols/toy_portal.hpp"
 
 struct FakeXInputMapping
@@ -14,6 +16,7 @@ struct FakeXInputMapping
     void update(bool, bool) { updates++; }
     // Presses A, so an input report is never empty
     void update_xinput(uint8_t *report) { report[3] |= 0x10; }
+    void update_motion(MotionState &) {}
 };
 struct FakeLed
 {
@@ -36,4 +39,6 @@ public:
     std::map<int, std::shared_ptr<FakeDevice>> claimed_devices;
     ToyPortalLink *toy_portal() const { return portal; }
     void reset_drum_state() {}
+    TabletState &tablet_state() { return tablet; }
+    TabletState tablet;
 };

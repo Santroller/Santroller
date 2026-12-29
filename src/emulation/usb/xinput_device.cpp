@@ -15,6 +15,7 @@
 #include <xsm3.h>
 #include "usb/auth_broker.h"
 #include "protocols/toy_portal.hpp"
+#include "emulation/tablet.hpp"
 
 // Set once the console has sent its verify challenge, for spotting when auth finishes
 static bool s_security_verified = false;
@@ -237,16 +238,23 @@ void XInputGamepadDevice::process(bool full_poll, bool send_events)
     update_stagekit();
     memcpy(epin_buf, &m_initial_report, sizeof(m_initial_report));
     XInputGamepad_Data_t *report = (XInputGamepad_Data_t *)epin_buf;
+    MotionState motion;
     // Profiles are attached after construction, so this can't be cached in the constructor
     bool has_slider = false;
     for (const auto &profile : profiles)
     {
         has_slider |= profile->supports_slider;
         profile->reset_drum_state();
+        profile->tablet_state().clear_all();
         for (const auto &mapping : profile->mappings)
         {
             mapping->update(full_poll, send_events);
             mapping->update_xinput(epin_buf);
+            // the only 360 controller with any
+            if (is_drawing_tablet(subtype))
+            {
+                mapping->update_motion(motion);
+            }
         }
         for (const auto &led : profile->leds)
         {
@@ -265,6 +273,16 @@ void XInputGamepadDevice::process(bool full_poll, bool send_events)
     {
         send_portal_message();
         return;
+    }
+    if (is_drawing_tablet(subtype))
+    {
+        // any gamepad mappings only get to set the buttons, the rest of the report is the tablet's own
+        constexpr size_t PEN_OFFSET = offsetof(XInputUDraw_Data_t, pressure);
+        memset(epin_buf + PEN_OFFSET, 0, sizeof(XInputGamepad_Data_t) - PEN_OFFSET);
+        m_tablet_jitter = !m_tablet_jitter;
+        auto *tablet = reinterpret_cast<XInputUDraw_Data_t *>(epin_buf);
+        tablet_pen_to_xinput(tablet_output_pen(profiles), m_tablet_jitter, *tablet);
+        tablet_motion_to_xinput(motion, *tablet);
     }
     // A 360 in standby turns on for guide, which only the standby profile's wake buttons should do
     if (host_in_standby())
@@ -676,6 +694,11 @@ XInputInputCapabilities_t XInputGamepadDevice::input_capabilities() const
         XInputInputCapabilities.flags = XINPUT_FLAGS_NONE;
         XInputInputCapabilities.leftThumbX = HARMONIX_VID;
         XInputInputCapabilities.leftThumbY = XBOX_360_SQUIER_PID;
+        break;
+    case DrawingTablet:
+    case DrawsomeTablet:
+        // nothing in it rumbles
+        XInputInputCapabilities.flags = XINPUT_FLAGS_NONE;
         break;
     case GuitarHeroDrums:
         XInputInputCapabilities.flags = XINPUT_FLAGS_NONE;

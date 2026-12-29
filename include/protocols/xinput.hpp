@@ -53,6 +53,8 @@ enum
     XINPUT_TURNTABLE = 23,
     XINPUT_PRO_GUITAR = 25,
     XINPUT_DISNEY_INFINITY_AND_LEGO_DIMENSIONS = 33,
+    // THQ uDraw GameTablet
+    XINPUT_DRAWING_TABLET = 35,
     XINPUT_SKYLANDERS = 36
 };
 
@@ -99,6 +101,8 @@ inline SubType get_subtype_from_xinput(uint8_t subtype)
         return DisneyInfinity;
     case XINPUT_SKYLANDERS:
         return Skylanders;
+    case XINPUT_DRAWING_TABLET:
+        return DrawingTablet;
     }
     return Gamepad;
 }
@@ -147,6 +151,9 @@ inline uint8_t get_xinput_subtype(SubType subtype)
         return XINPUT_DISNEY_INFINITY_AND_LEGO_DIMENSIONS;
     case Skylanders:
         return XINPUT_SKYLANDERS;
+    case DrawingTablet:
+    case DrawsomeTablet:
+        return XINPUT_DRAWING_TABLET;
     case FightStick:
         return XINPUT_ARCADE_STICK;
     case FlightStick:

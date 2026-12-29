@@ -256,6 +256,26 @@ public:
     }
 };
 
+// What the drawing tablet mappings want this report, gathered like MouseState
+struct TabletState
+{
+    // full scale, from the top left
+    uint16_t x = 0;
+    uint16_t y = 0;
+    uint16_t pressure = 0;
+    // Set by any position mapping with a device behind it
+    bool has_position = false;
+    bool has_pressure = false;
+    // Without a mapping for it, the pen is always taken as detected
+    bool has_detected = false;
+    bool detected = false;
+    bool tip = false;
+    bool button1 = false;
+    bool button2 = false;
+
+    void clear_all() { *this = {}; }
+};
+
 // Media keys (consumer control usages) the mappings want held this report
 class ConsumerState
 {

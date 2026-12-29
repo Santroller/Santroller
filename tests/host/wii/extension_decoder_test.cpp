@@ -118,12 +118,12 @@ TEST(WiiExtensionId, EveryDocumentedIdDecodesToItsType)
         {{0x00, 0x00, 0xA4, 0x20, 0x01, 0x01}, WiiClassicController, SubType_Gamepad, "Classic Controller"},
         {{0x00, 0x00, 0xA4, 0x20, 0x03, 0x01}, WiiClassicController, SubType_Gamepad, "Classic Controller, format 3"},
         {{0x01, 0x00, 0xA4, 0x20, 0x01, 0x01}, WiiClassicControllerPro, SubType_Gamepad, "Classic Controller Pro"},
-        {{0xFF, 0x00, 0xA4, 0x20, 0x00, 0x13}, WiiUbisoftDrawsomeTablet, SubType_Gamepad, "Drawsome tablet"},
+        {{0xFF, 0x00, 0xA4, 0x20, 0x00, 0x13}, WiiUbisoftDrawsomeTablet, SubType_DrawingTablet, "Drawsome tablet"},
         {{0x00, 0x00, 0xA4, 0x20, 0x01, 0x03}, WiiGuitarHeroGuitar, SubType_GuitarHeroGuitar, "Guitar Hero guitar"},
         {{0x01, 0x00, 0xA4, 0x20, 0x01, 0x03}, WiiGuitarHeroDrums, SubType_GuitarHeroDrums, "GHWT drums"},
         {{0x03, 0x00, 0xA4, 0x20, 0x01, 0x03}, WiiDjHeroTurntable, SubType_DjHeroTurntable, "DJ Hero turntable"},
         {{0x00, 0x00, 0xA4, 0x20, 0x01, 0x11}, WiiTaikoNoTatsujinController, SubType_Taiko, "TaTaCon"},
-        {{0xFF, 0x00, 0xA4, 0x20, 0x01, 0x12}, WiiThqUdrawTablet, SubType_Gamepad, "uDraw GameTablet"},
+        {{0xFF, 0x00, 0xA4, 0x20, 0x01, 0x12}, WiiThqUdrawTablet, SubType_DrawingTablet, "uDraw GameTablet"},
         {{0x00, 0x00, 0xA4, 0x20, 0x04, 0x05}, WiiMotionPlus, SubType_Gamepad, "active Wii Motion Plus"},
     };
     for (const auto &c : cases)
@@ -1058,6 +1058,53 @@ TEST(WiiUDraw, StylusButtonsAreActiveLow)
     feed(decoder, {0x00, 0x00, 0x00, 0x08, 0xFF, 0xFD}); // lower pressed
     EXPECT_EQ(decoder.read_button(WiiButtonUDrawPenButton1), upper_2);
     EXPECT_EQ(decoder.read_button(WiiButtonUDrawPenButton2), upper_1);
+}
+
+// Outputs read full scale from the top left, whatever the tablet's own units (Dolphin's UDrawTablet.cpp)
+TEST(WiiUDraw, PenIsFullScaleAndGoesAwayWhenLifted)
+{
+    auto decoder = decoder_for({0xFF, 0x00, 0xA4, 0x20, 0x01, 0x12});
+    EXPECT_FALSE(decoder.tablet_pen().detected); // nothing read yet
+    feed(decoder, {0x56, 0xA5, 0x50, 0x08, 0xFF, 0xFB}); // top left, resting
+    TabletPen pen = decoder.tablet_pen();
+    EXPECT_TRUE(pen.detected);
+    EXPECT_EQ(pen.x, 0);
+    EXPECT_EQ(pen.y, 0);
+    EXPECT_EQ(pen.pressure, 0);
+    EXPECT_FALSE(decoder.read_button(WiiButtonUDrawPenClick));
+    feed(decoder, {0xA5, 0x5E, 0x07, 0xF9, 0xFF, 0xFF}); // bottom right, pressed hard
+    pen = decoder.tablet_pen();
+    EXPECT_EQ(pen.x, UINT16_MAX);
+    EXPECT_EQ(pen.y, UINT16_MAX);
+    EXPECT_EQ(pen.pressure, UINT16_MAX);
+    EXPECT_TRUE(decoder.read_button(WiiButtonUDrawPenClick));
+    EXPECT_FALSE(pen.button1 || pen.button2);
+    // lifted, which still reads some pressure
+    feed(decoder, {0xFF, 0xFF, 0xFF, 0xF0, 0xFF, 0xFB});
+    pen = decoder.tablet_pen();
+    EXPECT_FALSE(pen.detected);
+    EXPECT_EQ(pen.pressure, 0);
+    EXPECT_EQ(tablet_pen_gamepad_axis(pen, Gamepad_LeftStickX), UINT16_MAX / 2);
+}
+
+TEST(WiiDrawsome, PenIsFullScaleAndGoesAwayWhenLifted)
+{
+    auto decoder = decoder_for({0xFF, 0x00, 0xA4, 0x20, 0x00, 0x13});
+    feed(decoder, {0xFF, 0x27, 0x00, 0x00, 0xFF, 0x47}); // top right, pressed hard
+    // the bits above the pressure are its status
+    EXPECT_EQ(decoder.read_axis(WiiAxisDrawsomePenPressure), 0x7FF);
+    TabletPen pen = decoder.tablet_pen();
+    EXPECT_TRUE(pen.detected);
+    EXPECT_EQ(pen.x, UINT16_MAX);
+    EXPECT_EQ(pen.y, 0);
+    EXPECT_EQ(pen.pressure, UINT16_MAX);
+    EXPECT_EQ(tablet_pen_gamepad_axis(pen, Gamepad_LeftStickY), UINT16_MAX);
+    // the position holds when lifted, and the game goes past the edge
+    feed(decoder, {0xFF, 0x27, 0xFF, 0x16, 0x00, 0xC0});
+    EXPECT_FALSE(decoder.tablet_pen().detected);
+    EXPECT_FALSE(decoder.read_button(WiiButtonDrawsomePenDetected));
+    feed(decoder, {0xFF, 0x27, 0xFF, 0x16, 0x00, 0x40});
+    EXPECT_EQ(decoder.tablet_pen().y, UINT16_MAX);
 }
 
 TEST(WiiNoExtension, ReadsNothing)

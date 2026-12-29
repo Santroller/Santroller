@@ -378,6 +378,22 @@ enum MouseButtonType {
   Mouse_Right = 3;
 }
 
+// A drawing tablet's pen. X and Y run from the top left
+enum TabletAxisType {
+  Tablet_PenX = 1;
+  Tablet_PenY = 2;
+  Tablet_PenPressure = 3;
+}
+
+enum TabletButtonType {
+  // The pen is close enough to the tablet for its position to mean something
+  Tablet_PenDetected = 1;
+  // Only needed without a pressure mapping, as any pressure counts as touching
+  Tablet_PenTip = 2;
+  Tablet_PenButton1 = 3;
+  Tablet_PenButton2 = 4;
+}
+
 enum WiiAxisType {
   WiiAxisClassicLeftStickX= 1;
   WiiAxisClassicLeftStickY= 2;
@@ -463,6 +479,8 @@ enum WiiButtonType {
   WiiButtonClassicPlus= 48;
   WiiButtonClassicMinus= 49;
   WiiButtonClassicHome= 50;
+  WiiButtonUDrawPenDetected= 51;
+  WiiButtonDrawsomePenDetected= 52;
 }
 
 enum PS2AxisType {

@@ -33,7 +33,7 @@ public:
     ToyPortalLink *toy_portal() override { return m_portal.get(); }
 
 private:
-    // Only for a Skylanders portal, which has messages rather than inputs
+    // Only for a toy portal, which has messages rather than inputs
     std::unique_ptr<ToyPortalLink> m_portal;
     bool m_pending_portal = false;
     bool send_portal_message();

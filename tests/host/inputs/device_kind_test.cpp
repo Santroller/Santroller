@@ -91,3 +91,24 @@ TEST_F(DeviceKindTest, FallsBackToTheConfiguredDevice)
     EXPECT_EQ(profile->find_input_device(DeviceSlotKind::None, 4), plain);
     EXPECT_EQ(profile->find_input_device(DeviceSlotKind::None, 5), nullptr);
 }
+
+// Games only understand their own portal, so another one plugged into the same profile is left alone
+TEST_F(DeviceKindTest, ProfilesOnlyPassOnTheirOwnPortal)
+{
+    class PortalDevice : public KindDevice
+    {
+    public:
+        PortalDevice(uint16_t id, SubType type) : KindDevice(id, DeviceSlotKind::USB), m_link(type) { still_connected = true; }
+        ToyPortalLink *toy_portal() override { return &m_link; }
+
+    private:
+        ToyPortalLink m_link;
+    };
+    profile->claimed_devices[{DeviceSlotKind::USB, 1}] = std::make_shared<PortalDevice>(100, DisneyInfinity);
+    auto dimensions = std::make_shared<PortalDevice>(101, LegoDimensions);
+    profile->claimed_devices[{DeviceSlotKind::USB, 2}] = dimensions;
+    profile->subtype = LegoDimensions;
+    EXPECT_EQ(profile->toy_portal(), dimensions->toy_portal());
+    profile->subtype = Skylanders;
+    EXPECT_EQ(profile->toy_portal(), nullptr);
+}

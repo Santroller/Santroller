@@ -5,6 +5,7 @@
 #include "device/usbd_pvt.h"
 #include "emulation/usb/usb_descriptors.h"
 #include "instance.hpp"
+#include "protocols/toy_portal.hpp"
 
 class UsbDevice : public Instance
 {
@@ -78,12 +79,12 @@ public:
         m_last_strid = STRID_COUNT;
     }
 
-    // The toy portal this device's profiles pass on, if one is plugged in
+    // The toy portal this device's profiles pass on, if one of its type is plugged in
     ToyPortalLink *toy_portal() const
     {
         for (const auto &profile : profiles)
         {
-            if (profile->subtype == Skylanders)
+            if (is_toy_portal(subtype) && profile->subtype == subtype)
             {
                 if (auto *portal = profile->toy_portal())
                 {

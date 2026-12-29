@@ -22,7 +22,7 @@
 #include "emulation/usb/ps5_device.h"
 #include "emulation/usb/switch_device.h"
 #include "emulation/usb/gamecube_adapter_device.h"
-#include "emulation/usb/skylanders_device.h"
+#include "emulation/usb/toy_portal_device.h"
 #include "emulation/usb/gh_arcade_device.h"
 #include "emulation/usb/spice2x_device.h"
 #include "emulation/usb/keyboardmania_device.h"
@@ -279,9 +279,9 @@ static std::shared_ptr<UsbDevice> make_usb_instance(ConsoleMode mode, SubType su
         instance = std::make_shared<UsbMicDevice>();
     }
     // One portal does for all of these. A PC gets it from a rule forcing PS3 mode, or RPCS3 asking for that
-    else if (subtype == Skylanders && (mode == ModePs3 || mode == ModePs4 || mode == ModePs5 || mode == ModeWiiRb))
+    else if (is_toy_portal(subtype) && (mode == ModePs3 || mode == ModePs4 || mode == ModePs5 || mode == ModeWiiRb))
     {
-        instance = std::make_shared<SkylandersDevice>();
+        instance = std::make_shared<ToyPortalDevice>();
     }
     else
         switch (mode)

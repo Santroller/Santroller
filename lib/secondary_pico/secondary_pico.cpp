@@ -118,7 +118,7 @@
 #define SLAVE_CMD_PORTAL_FROM 0x0F
 #define SLAVE_CMD_PORTAL_AUDIO 0x10
 #define SECONDARY_PICO_PORTAL_HEADER 3
-#define SECONDARY_PICO_PORTAL_SIZE (SECONDARY_PICO_PORTAL_HEADER + SKYLANDERS_MESSAGE_SIZE)
+#define SECONDARY_PICO_PORTAL_SIZE (SECONDARY_PICO_PORTAL_HEADER + TOY_PORTAL_MESSAGE_SIZE)
 
 #define EVENT_QUEUE_MAX 32
 // Inputs configured on the secondary pico report with their index from here, keep in sync with
@@ -1014,7 +1014,7 @@ static void secondary_pico_portal_task()
         }
         else if (portal)
         {
-            portal->send(skylanders_message(data, SKYLANDERS_MESSAGE_SIZE));
+            portal->send(data, TOY_PORTAL_MESSAGE_SIZE);
         }
         __dmb();
         g_portal_in_tail = (tail + 1) % SECONDARY_PICO_PORTAL_QUEUE;
@@ -1035,7 +1035,7 @@ static void secondary_pico_portal_task()
             entry[0] = g_portal_next_id;
             entry[1] = device->dev_addr();
             entry[2] = device->interface();
-            memcpy(entry + SECONDARY_PICO_PORTAL_HEADER, portal->from_portal.front()->data, SKYLANDERS_MESSAGE_SIZE);
+            memcpy(entry + SECONDARY_PICO_PORTAL_HEADER, portal->from_portal.front()->data, TOY_PORTAL_MESSAGE_SIZE);
             portal->from_portal.pop();
             __dmb();
             g_portal_out_head = next;

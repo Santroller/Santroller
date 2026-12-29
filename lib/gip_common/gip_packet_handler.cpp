@@ -5,6 +5,7 @@
 #include "managers/config_manager.hpp"
 #include "../../lib/xgip_protocol/xgip_protocol.h"
 #include "../../include/protocols/xbox_one.hpp"
+#include "../../include/protocols/toy_portal.hpp"
 #include <string.h>
 #include <stdio.h>
 
@@ -140,8 +141,8 @@ bool gip_process_packet(XGIPProtocol *xgip, gip_device_t *device)
         return true;
 
     case GIP_HID_REPORT:
-        // Not HID on a Skylanders portal, which uses the same command for its messages
-        if (device->subtype == Skylanders && interface->on_portal_message)
+        // Not HID on a toy portal, which uses the same command for its messages
+        if (is_toy_portal(device->subtype) && interface->on_portal_message)
         {
             interface->on_portal_message(context, xgip->getData(), xgip->getDataLength());
         }
@@ -358,7 +359,7 @@ void gip_send_power_on_sequence(gip_device_t *device)
     // Generate before reading the length: argument evaluation order is unspecified
     uint8_t *packet;
 
-    if (device->subtype == RockBandDrums || device->subtype == RockBandGuitar || device->subtype == Skylanders)
+    if (device->subtype == RockBandDrums || device->subtype == RockBandGuitar || is_toy_portal(device->subtype))
     {
         // Rock Band instruments (e.g. Mad Catz drums/strat) expect GIP_PWR_ON (mode 0x00)
         // and LED on (to initialize Guide button LED ring).

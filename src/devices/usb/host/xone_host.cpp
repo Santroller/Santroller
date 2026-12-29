@@ -316,9 +316,9 @@ static void xone_on_device_descriptor_wrapper(void *context, SubType subtype)
 
     host->set_subtype(subtype);
     host->m_gip_device.subtype = subtype;
-    if (subtype == Skylanders && !host->m_portal)
+    if (is_toy_portal(subtype) && !host->m_portal)
     {
-        host->m_portal = std::make_unique<ToyPortalLink>();
+        host->m_portal = std::make_unique<ToyPortalLink>(subtype);
     }
 
     // Move from enumerating to assignable
@@ -366,7 +366,7 @@ static void xone_on_portal_message_wrapper(void *context, const uint8_t *data, u
     XboxOneHost *host = (XboxOneHost *)context;
     if (host && host->m_portal && len)
     {
-        host->m_portal->receive(skylanders_message(data, len));
+        host->m_portal->receive(data, len);
     }
 }
 
@@ -475,9 +475,9 @@ void XboxOneHost::update(bool full_poll, bool send_events)
     // One at a time, so a burst from the game leaves the queue free for acks and auth
     if (m_portal && m_portal->to_portal.front() && gip_report_queue_empty(m_report_queue))
     {
-        const SkylandersMessage message = *m_portal->to_portal.front();
+        const ToyPortalMessage message = *m_portal->to_portal.front();
         m_portal->to_portal.pop();
-        send_feedback_packet(SKYLANDERS_GIP_COMMAND, false, message.data, sizeof(message.data));
+        send_feedback_packet(TOY_PORTAL_GIP_COMMAND, false, message.data, m_portal->message_size());
     }
     if (m_portal)
     {

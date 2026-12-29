@@ -6,17 +6,30 @@
 #include "emulation/usb/usb_devices.h"
 #include "hidparser.h"
 
-CFG_TUSB_MEM_ALIGN uint8_t SkylandersHost::s_out_buf[SKYLANDERS_HID_SIZE];
-SkylandersHost *SkylandersHost::s_sending = nullptr;
+CFG_TUSB_MEM_ALIGN uint8_t ToyPortalHost::s_out_buf[TOY_PORTAL_HID_SIZE];
+ToyPortalHost *ToyPortalHost::s_sending = nullptr;
 
-std::shared_ptr<UsbHostInterface> SkylandersHost::open(std::shared_ptr<UsbHostDevice> list, tusb_desc_interface_t const *itf_desc, uint16_t max_len, uint16_t vid, uint16_t pid, uint16_t revision, HID_ReportInfo_t *info)
+std::shared_ptr<UsbHostInterface> ToyPortalHost::open(std::shared_ptr<UsbHostDevice> list, tusb_desc_interface_t const *itf_desc, uint16_t max_len, uint16_t vid, uint16_t pid, uint16_t revision, HID_ReportInfo_t *info)
 {
-    if (vid != XBOX_REDOCTANE_VID || pid != SKYLANDERS_HID_PID)
+    SubType type;
+    if (vid == XBOX_REDOCTANE_VID && pid == SKYLANDERS_HID_PID)
+    {
+        type = Skylanders;
+    }
+    else if (vid == PDP_VID && pid == DISNEY_INFINITY_HID_PID)
+    {
+        type = DisneyInfinity;
+    }
+    else if (vid == PDP_VID && pid == LEGO_DIMENSIONS_HID_PID)
+    {
+        type = LegoDimensions;
+    }
+    else
     {
         return nullptr;
     }
     uint8_t dev_addr = list->dev_addr();
-    auto intf = std::make_shared<SkylandersHost>(dev_addr, itf_desc->bInterfaceNumber, list->m_id);
+    auto intf = std::make_shared<ToyPortalHost>(dev_addr, itf_desc->bInterfaceNumber, list->m_id, type);
     intf->m_vid = vid;
     intf->m_pid = pid;
     uint8_t const *p_desc = tu_desc_next(itf_desc);
@@ -32,9 +45,8 @@ std::shared_ptr<UsbHostInterface> SkylandersHost::open(std::shared_ptr<UsbHostDe
             intf->m_ep_in = desc_ep->bEndpointAddress;
             intf->m_ep_in_size = tu_min16(tu_edpt_packet_size(desc_ep), sizeof(intf->m_ep_in_buf));
         }
-        else if (tu_edpt_packet_size(desc_ep) >= sizeof(intf->m_audio_buf))
+        else if (tu_edpt_packet_size(desc_ep) >= (type == Skylanders ? sizeof(intf->m_ep_out_buf) : TOY_PORTAL_HID_SIZE))
         {
-            // Only for the speaker's audio
             intf->m_ep_out = desc_ep->bEndpointAddress;
             list->host_devices_by_endpoint_out[tu_edpt_number(intf->m_ep_out)] = intf;
         }
@@ -46,7 +58,7 @@ std::shared_ptr<UsbHostInterface> SkylandersHost::open(std::shared_ptr<UsbHostDe
     return intf;
 }
 
-SkylandersHost::~SkylandersHost()
+ToyPortalHost::~ToyPortalHost()
 {
     if (s_sending == this)
     {
@@ -54,27 +66,27 @@ SkylandersHost::~SkylandersHost()
     }
 }
 
-bool SkylandersHost::set_config()
+bool ToyPortalHost::set_config()
 {
     UsbHostInterface::set_config();
     usbh_edpt_xfer(m_dev_addr, m_ep_in, m_ep_in_buf, m_ep_in_size);
     return true;
 }
 
-bool SkylandersHost::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_bytes)
+bool ToyPortalHost::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_bytes)
 {
     if (ep_addr == m_ep_in)
     {
         if (result == XFER_RESULT_SUCCESS && xferred_bytes)
         {
-            m_portal.receive(skylanders_message(m_ep_in_buf, xferred_bytes));
+            m_portal.receive(m_ep_in_buf, xferred_bytes);
         }
         usbh_edpt_xfer(m_dev_addr, m_ep_in, m_ep_in_buf, m_ep_in_size);
     }
     return true;
 }
 
-void SkylandersHost::sent(tuh_xfer_t *xfer)
+void ToyPortalHost::sent(tuh_xfer_t *xfer)
 {
     // Unplugged while it was on its way
     if (!s_sending || (uintptr_t)s_sending != xfer->user_data)
@@ -89,21 +101,33 @@ void SkylandersHost::sent(tuh_xfer_t *xfer)
     }
 }
 
-void SkylandersHost::update(bool full_poll, bool send_events)
+void ToyPortalHost::update(bool full_poll, bool send_events)
 {
     UsbHostInterface::update(full_poll, send_events);
     if (m_ep_out && m_portal.audio.samples() >= SKYLANDERS_HID_AUDIO_SAMPLES && !usbh_edpt_busy(m_dev_addr, m_ep_out) &&
-        m_portal.audio.read_pcm(m_audio_buf, SKYLANDERS_HID_AUDIO_SAMPLES))
+        m_portal.audio.read_pcm(m_ep_out_buf, SKYLANDERS_HID_AUDIO_SAMPLES))
     {
-        send_intr_xfer(m_ep_out, m_audio_buf, sizeof(m_audio_buf));
+        send_intr_xfer(m_ep_out, m_ep_out_buf, sizeof(m_ep_out_buf));
     }
-    const SkylandersMessage *message = m_portal.to_portal.front();
+    const ToyPortalMessage *message = m_portal.to_portal.front();
+    if (message && m_subtype != Skylanders && m_ep_out)
+    {
+        if (!usbh_edpt_busy(m_dev_addr, m_ep_out))
+        {
+            memcpy(m_ep_out_buf, message->data, TOY_PORTAL_HID_SIZE);
+            if (send_intr_xfer(m_ep_out, m_ep_out_buf, TOY_PORTAL_HID_SIZE))
+            {
+                m_portal.to_portal.pop();
+            }
+        }
+        return;
+    }
     if (!message || s_sending)
     {
         return;
     }
     // Without waiting for it to finish, which would hold up the console
-    skylanders_to_hid(*message, s_out_buf);
+    toy_portal_to_hid(*message, s_out_buf);
     tusb_control_request_t request = {};
     request.bmRequestType_bit.recipient = TUSB_REQ_RCPT_INTERFACE;
     request.bmRequestType_bit.type = TUSB_REQ_TYPE_CLASS;

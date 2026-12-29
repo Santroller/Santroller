@@ -28,7 +28,7 @@ Bytes padded(Bytes bytes, size_t size)
     return bytes;
 }
 
-SkylandersMessage message(const Bytes &bytes) { return skylanders_message(bytes.data(), bytes.size()); }
+ToyPortalMessage message(const Bytes &bytes) { return skylanders_message(bytes.data(), bytes.size()); }
 
 class SkylandersBlePortal : public ::testing::Test
 {
@@ -46,7 +46,7 @@ protected:
         const auto *front = link.from_portal.front();
         if (!front)
             return {};
-        Bytes bytes(front->data, front->data + sizeof(front->data));
+        Bytes bytes(front->data, front->data + SKYLANDERS_MESSAGE_SIZE);
         link.from_portal.pop();
         return bytes;
     }

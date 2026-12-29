@@ -2,20 +2,38 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include "enums.pb.h"
 #include "protocols/g721.hpp"
+
+// The portals of Skylanders, Disney Infinity and LEGO Dimensions. Messages are passed on without being looked into,
+// so the portal plugged in has to be the one the game wants.
+inline bool is_toy_portal(SubType subtype)
+{
+    return subtype == Skylanders || subtype == DisneyInfinity || subtype == LegoDimensions;
+}
 
 // Skylanders portals all speak the same protocol: a letter saying what the message is, then its parameters. Only
 // what goes around it changes between consoles, so a portal made for one can be passed on to another as it is.
 // An Xbox 360 portal puts 0B 14 in front, and an Xbox One portal sends it as GIP message 0x21. The one for
 // everything else is HID, with messages in its input reports and in output reports over the control endpoint.
+//
+// The other two have the same framing around their own protocols, which start with a byte for the direction and the
+// length of what follows, and end in a checksum. On a 360 the second byte in front is different for each. Their messages are 32 bytes and HID ones go to the interrupt OUT
+// endpoint. A 360 packet has no room for the last two, which are past the end of any real message.
 constexpr size_t SKYLANDERS_MESSAGE_SIZE = 30;
-constexpr uint8_t SKYLANDERS_GIP_COMMAND = 0x21;
-constexpr size_t SKYLANDERS_X360_SIZE = 2 + SKYLANDERS_MESSAGE_SIZE;
-constexpr size_t SKYLANDERS_HID_SIZE = 32;
+constexpr size_t TOY_PORTAL_MESSAGE_SIZE = 32;
+inline size_t toy_portal_message_size(SubType subtype)
+{
+    return subtype == Skylanders ? SKYLANDERS_MESSAGE_SIZE : TOY_PORTAL_MESSAGE_SIZE;
+}
+constexpr uint8_t TOY_PORTAL_GIP_COMMAND = 0x21;
+constexpr size_t TOY_PORTAL_X360_SIZE = 32;
+constexpr size_t TOY_PORTAL_HID_SIZE = 32;
 constexpr uint8_t SKYLANDERS_HID_EP_SIZE = 64;
+constexpr uint8_t TOY_PORTAL_HID_EP_SIZE = 32;
 
-// The HID portal's own: 32 vendor defined bytes each way, without report ids
-static const uint8_t desc_hid_report_skylanders[] = {
+// The HID portals' own: 32 vendor defined bytes each way, without report ids
+static const uint8_t desc_hid_report_toy_portal[] = {
     0x06, 0x00, 0xFF, // Usage Page (Vendor)
     0x09, 0x01,       // Usage (1)
     0xA1, 0x01,       // Collection (Application)
@@ -32,48 +50,55 @@ static const uint8_t desc_hid_report_skylanders[] = {
     0xC0,             // End Collection
 };
 
-struct SkylandersMessage
+struct ToyPortalMessage
 {
-    uint8_t data[SKYLANDERS_MESSAGE_SIZE];
+    uint8_t data[TOY_PORTAL_MESSAGE_SIZE];
 };
 
 // Pads out a message shorter than the rest, and leaves off anything past the end
-inline SkylandersMessage skylanders_message(const uint8_t *data, size_t len)
+inline ToyPortalMessage toy_portal_message(SubType type, const uint8_t *data, size_t len)
 {
-    SkylandersMessage message = {};
-    memcpy(message.data, data, len < SKYLANDERS_MESSAGE_SIZE ? len : SKYLANDERS_MESSAGE_SIZE);
+    ToyPortalMessage message = {};
+    const size_t size = toy_portal_message_size(type);
+    memcpy(message.data, data, len < size ? len : size);
     return message;
 }
-
-// Returns false for anything else the portal sends (0B 17 is audio, and 00 14 a controller's inputs)
-inline bool skylanders_from_x360(const uint8_t *report, size_t len, SkylandersMessage &message)
+inline ToyPortalMessage skylanders_message(const uint8_t *data, size_t len)
 {
-    if (len <= 2 || report[0] != 0x0B || report[1] != 0x14)
-    {
-        return false;
-    }
-    message = skylanders_message(report + 2, len - 2);
-    return true;
+    return toy_portal_message(Skylanders, data, len);
 }
 
-inline void skylanders_to_x360(const SkylandersMessage &message, uint8_t (&report)[SKYLANDERS_X360_SIZE])
+// What follows the 0B on a 360. Skylanders and LEGO Dimensions are from captures of real portals, and Disney Infinity
+// is what https://github.com/FromDarkHell/EmuToLife uses
+inline uint8_t toy_portal_x360_tag(SubType type)
+{
+    return type == Skylanders ? 0x14 : type == LegoDimensions ? 0x16 : 0x15;
+}
+
+// False for anything else a portal sends (0B 17 is audio, and 00 14 a controller's inputs)
+inline bool is_toy_portal_x360(SubType type, const uint8_t *report, size_t len)
+{
+    return len > 2 && report[0] == 0x0B && report[1] == toy_portal_x360_tag(type);
+}
+
+inline void toy_portal_to_x360(SubType type, const ToyPortalMessage &message, uint8_t (&report)[TOY_PORTAL_X360_SIZE])
 {
     report[0] = 0x0B;
-    report[1] = 0x14;
-    memcpy(report + 2, message.data, SKYLANDERS_MESSAGE_SIZE);
+    report[1] = toy_portal_x360_tag(type);
+    memcpy(report + 2, message.data, sizeof(report) - 2);
 }
 
-inline void skylanders_to_hid(const SkylandersMessage &message, uint8_t (&report)[SKYLANDERS_HID_SIZE])
+inline void toy_portal_to_hid(const ToyPortalMessage &message, uint8_t (&report)[TOY_PORTAL_HID_SIZE])
 {
-    memset(report, 0, sizeof(report));
-    memcpy(report, message.data, SKYLANDERS_MESSAGE_SIZE);
+    static_assert(sizeof(report) == sizeof(message.data));
+    memcpy(report, message.data, sizeof(report));
 }
 
 // How the speaker's audio is sent. Everything but the Xbox One is 8 kHz: a HID portal takes 16 bit samples on its
 // OUT endpoint, and a 360 portal 4 bit G.721 (two samples to a byte, the low half first) after 0B 17 on the endpoint
 // its messages use. An Xbox One portal takes 24 kHz 16 bit samples as GIP audio on an isochronous endpoint.
 constexpr size_t SKYLANDERS_HID_AUDIO_SAMPLES = SKYLANDERS_HID_EP_SIZE / 2;
-constexpr size_t SKYLANDERS_X360_AUDIO_SIZE = SKYLANDERS_X360_SIZE - 2;
+constexpr size_t SKYLANDERS_X360_AUDIO_SIZE = TOY_PORTAL_X360_SIZE - 2;
 
 // An Xbox One portal's audio: a packet every ms, of a GIP header then samples
 constexpr size_t SKYLANDERS_GIP_AUDIO_HEADER = 4;
@@ -157,22 +182,47 @@ private:
 class ToyPortalLink
 {
 public:
-    // From the game, and from the portal. These keep the audio in step with the speaker being turned on and off
-    void send(const SkylandersMessage &message)
+    explicit ToyPortalLink(SubType type = Skylanders) : m_type(type) {}
+    SubType type() const { return m_type; }
+    size_t message_size() const { return toy_portal_message_size(m_type); }
+
+    void send(const uint8_t *data, size_t len) { send(toy_portal_message(m_type, data, len)); }
+    void receive(const uint8_t *data, size_t len) { receive(toy_portal_message(m_type, data, len)); }
+    // From the game, and from the portal. For Skylanders, these keep the audio in step with the speaker being turned on and off
+    void send(const ToyPortalMessage &message)
     {
-        if (message.data[0] == 'M')
+        if (m_type == Skylanders && message.data[0] == 'M')
         {
             audio.requested(message.data[1]);
         }
         to_portal.push(message);
     }
-    void receive(const SkylandersMessage &message)
+    void receive(const ToyPortalMessage &message)
     {
-        if (message.data[0] == 'M')
+        if (m_type == Skylanders && message.data[0] == 'M')
         {
             audio.answered(message.data[1]);
         }
         from_portal.push(message);
+    }
+    // The same from a 360 game or portal, with what goes in front. Return false if it isn't a message
+    bool send_x360(const uint8_t *report, size_t len)
+    {
+        if (!is_toy_portal_x360(m_type, report, len))
+        {
+            return false;
+        }
+        send(report + 2, len - 2);
+        return true;
+    }
+    bool receive_x360(const uint8_t *report, size_t len)
+    {
+        if (!is_toy_portal_x360(m_type, report, len))
+        {
+            return false;
+        }
+        receive(report + 2, len - 2);
+        return true;
     }
     // A console has just started using the portal, so what was going on before is out of date
     void restart()
@@ -186,7 +236,7 @@ public:
     public:
         static constexpr size_t CAPACITY = 8;
         // Portals repeat their status and games ask again, so the oldest is the one to lose when full
-        void push(const SkylandersMessage &message)
+        void push(const ToyPortalMessage &message)
         {
             if (m_count == CAPACITY)
             {
@@ -195,7 +245,7 @@ public:
             m_messages[(m_head + m_count) % CAPACITY] = message;
             m_count++;
         }
-        const SkylandersMessage *front() const { return m_count ? &m_messages[m_head] : nullptr; }
+        const ToyPortalMessage *front() const { return m_count ? &m_messages[m_head] : nullptr; }
         void pop()
         {
             if (m_count)
@@ -205,13 +255,17 @@ public:
             }
         }
         void clear() { m_count = 0; }
+        bool full() const { return m_count == CAPACITY; }
 
     private:
-        SkylandersMessage m_messages[CAPACITY];
+        ToyPortalMessage m_messages[CAPACITY];
         uint8_t m_head = 0;
         uint8_t m_count = 0;
     };
     Queue to_portal;
     Queue from_portal;
     PortalAudio audio;
+
+private:
+    const SubType m_type;
 };

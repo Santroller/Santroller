@@ -42,7 +42,7 @@ public:
 
     ToyPortalLink *toy_portal() override { return m_portal.get(); }
 
-    // Only for a Skylanders portal, which has messages rather than inputs. Known once its metadata has arrived
+    // Only for a toy portal, which has messages rather than inputs. Known once its metadata has arrived
     std::unique_ptr<ToyPortalLink> m_portal;
     gip_device_t m_gip_device;          // Shared GIP device state (public for callbacks)
     gip_report_queue_t *m_report_queue; // Shared report queue (public for callbacks)

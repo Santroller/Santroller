@@ -1384,9 +1384,9 @@ Bytes portal_payload(Bytes start)
     start.resize(SKYLANDERS_MESSAGE_SIZE);
     return start;
 }
-Bytes bytes_of(const SkylandersMessage &message)
+Bytes bytes_of(const ToyPortalMessage &message)
 {
-    return Bytes(message.data, message.data + sizeof(message.data));
+    return Bytes(message.data, message.data + SKYLANDERS_MESSAGE_SIZE);
 }
 const Bytes ACTIVATE = portal_payload({0x41, 0x01});
 const Bytes ACTIVATED = portal_payload({0x41, 0x01, 0xff, 0x77});
@@ -1413,7 +1413,7 @@ TEST_F(XoneSkylanders, HelloMatchesItsMetadata)
     EXPECT_EQ(le16(hello, 8), XBOX_REDOCTANE_VID);
     EXPECT_EQ(le16(hello, 10), XBOX_ONE_SKYLANDERS_PID);
     EXPECT_EQ(le16(md, 14), md.size());
-    EXPECT_EQ(declared_input_length(md, SKYLANDERS_GIP_COMMAND), SKYLANDERS_MESSAGE_SIZE);
+    EXPECT_EQ(declared_input_length(md, TOY_PORTAL_GIP_COMMAND), SKYLANDERS_MESSAGE_SIZE);
 }
 
 TEST_F(XoneSkylanders, AudioPortalMatchesTheRealOne)
@@ -1425,7 +1425,7 @@ TEST_F(XoneSkylanders, AudioPortalMatchesTheRealOne)
     EXPECT_EQ(le16(hello, 16), 0x0227);
     EXPECT_EQ(md.size(), 172u);
     EXPECT_EQ(le16(md, 14), md.size());
-    EXPECT_EQ(declared_input_length(md, SKYLANDERS_GIP_COMMAND), SKYLANDERS_MESSAGE_SIZE);
+    EXPECT_EQ(declared_input_length(md, TOY_PORTAL_GIP_COMMAND), SKYLANDERS_MESSAGE_SIZE);
 }
 
 // The speaker's interface as the real portal has it, apart from the endpoint numbers, and what the console does with it
@@ -1491,7 +1491,7 @@ TEST_F(XoneSkylanders, PlaysTheConsolesAudio)
     };
     // Played only once the portal says its speaker is on
     audio(1000);
-    from_console(packet(SKYLANDERS_GIP_COMMAND, 0, 1, portal_payload({'M', 0x01})));
+    from_console(packet(TOY_PORTAL_GIP_COMMAND, 0, 1, portal_payload({'M', 0x01})));
     EXPECT_EQ(link.audio.samples(), 0u);
     link.receive(skylanders_message((const uint8_t *)"M\x01\x00\x19", 4));
     audio(-2000);
@@ -1510,7 +1510,7 @@ TEST_F(XoneSkylanders, PassesMessagesBothWays)
     plug_portal();
     run(600);
     start();
-    from_console(packet(SKYLANDERS_GIP_COMMAND, 0, 1, ACTIVATE));
+    from_console(packet(TOY_PORTAL_GIP_COMMAND, 0, 1, ACTIVATE));
     ASSERT_NE(link.to_portal.front(), nullptr);
     EXPECT_EQ(bytes_of(*link.to_portal.front()), ACTIVATE);
     link.to_portal.pop();
@@ -1520,8 +1520,8 @@ TEST_F(XoneSkylanders, PassesMessagesBothWays)
     portal_sends(STATUS);
     auto sent = run(20);
     ASSERT_EQ(sent.size(), 2u);
-    EXPECT_EQ(sent[0], packet(SKYLANDERS_GIP_COMMAND, 0, 1, ACTIVATED));
-    EXPECT_EQ(sent[1], packet(SKYLANDERS_GIP_COMMAND, 0, 2, STATUS));
+    EXPECT_EQ(sent[0], packet(TOY_PORTAL_GIP_COMMAND, 0, 1, ACTIVATED));
+    EXPECT_EQ(sent[1], packet(TOY_PORTAL_GIP_COMMAND, 0, 2, STATUS));
 }
 
 // The real portal answered the game between the fragments of its certificate
@@ -1538,14 +1538,14 @@ TEST_F(XoneSkylanders, PassesMessagesWhileAuthenticating)
     reply.setAttributes(GIP_AUTH, 0x05, 1, 1, 0);
     reply.setData(certificate.data(), certificate.size());
     dev->send_report_from_controller(&reply);
-    from_console(packet(SKYLANDERS_GIP_COMMAND, 0, 1, ACTIVATE));
+    from_console(packet(TOY_PORTAL_GIP_COMMAND, 0, 1, ACTIVATE));
     EXPECT_NE(link.to_portal.front(), nullptr);
     portal_sends(ACTIVATED);
     // The rest of the certificate is still waiting to be acknowledged
     auto sent = run(50);
     EXPECT_EQ(of_type(sent, GIP_AUTH).size(), 1u);
-    ASSERT_EQ(of_type(sent, SKYLANDERS_GIP_COMMAND).size(), 1u);
-    EXPECT_EQ(payload_of(of_type(sent, SKYLANDERS_GIP_COMMAND)[0]), ACTIVATED);
+    ASSERT_EQ(of_type(sent, TOY_PORTAL_GIP_COMMAND).size(), 1u);
+    EXPECT_EQ(payload_of(of_type(sent, TOY_PORTAL_GIP_COMMAND)[0]), ACTIVATED);
     // and isn't disturbed by it
     from_console(ack(GIP_AUTH, 0x05, 0x3A, 218 - 0x3A));
     sent = run(500);
@@ -1562,14 +1562,14 @@ TEST_F(XoneSkylanders, KeepsTheMessageWhileTheEndpointIsBusy)
     portal_sends(STATUS);
     EXPECT_TRUE(run(10).empty());
     gip_fake::device_in_busy = false;
-    EXPECT_EQ(of_type(run(10), SKYLANDERS_GIP_COMMAND).size(), 1u);
+    EXPECT_EQ(of_type(run(10), TOY_PORTAL_GIP_COMMAND).size(), 1u);
 }
 
 TEST_F(XoneSkylanders, DropsWhatThePortalSaidBeforeTheConsoleStartedIt)
 {
     plug_portal();
     portal_sends(STATUS);
-    EXPECT_TRUE(of_type(run(600), SKYLANDERS_GIP_COMMAND).empty());
+    EXPECT_TRUE(of_type(run(600), TOY_PORTAL_GIP_COMMAND).empty());
     start();
     EXPECT_TRUE(run(20).empty());
 }
@@ -1593,7 +1593,7 @@ TEST_F(XoneSkylanders, WithoutAPortalMessagesGoNowhere)
     plug(Skylanders);
     run(600);
     start();
-    from_console(packet(SKYLANDERS_GIP_COMMAND, 0, 1, ACTIVATE));
+    from_console(packet(TOY_PORTAL_GIP_COMMAND, 0, 1, ACTIVATE));
     EXPECT_TRUE(run(50).empty());
 }
 
@@ -1615,31 +1615,103 @@ TEST_F(XoneSkylanders, StaysAPortalNextToAController)
     EXPECT_TRUE(dev->is_legacy_adapter());
 }
 
+// --- Disney Infinity and LEGO Dimensions portals ---
+
+namespace
+{
+// From a capture of a real Xbox One Disney Infinity base (0E6F:0229): what the game starts with, and the answer
+const Bytes INFINITY_START = {0xff, 0x11, 0x80, 0x00, 0x28, 0x63, 0x29, 0x20, 0x44, 0x69, 0x73, 0x6e, 0x65, 0x79, 0x20, 0x32, 0x30, 0x31, 0x33, 0xb6, 0xff, 0xff, 0xff, 0xff, 0xd0, 0xf5, 0x8b, 0x85, 0x00, 0x02, 0x00, 0x00};
+const Bytes INFINITY_STARTED = {0xaa, 0x15, 0x00, 0x02, 0x00, 0x02, 0x00, 0x03, 0x04, 0x0c, 0x07, 0x20, 0x34, 0x34, 0x37, 0x50, 0x32, 0x57, 0x11, 0x00, 0x1b, 0x00, 0x34, 0xd5, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+
+class XoneOtherPortals : public XoneDevice, public ::testing::WithParamInterface<SubType>
+{
+};
+} // namespace
+
+TEST_P(XoneOtherPortals, DescribesItselfLikeTheRealOne)
+{
+    const bool infinity = GetParam() == DisneyInfinity;
+    Bytes hello = firmware_table(SOURCE, infinity ? "announce_infinity" : "announce_ld");
+    Bytes md = firmware_table(SOURCE, infinity ? "xb1_descriptor_infinity" : "xb1_descriptor_ld");
+    ASSERT_EQ(hello.size(), 28u);
+    EXPECT_EQ(le16(hello, 8), 0x0E6F);
+    EXPECT_EQ(le16(hello, 10), infinity ? 0x0229 : 0x0141);
+    EXPECT_EQ(le16(md, 14), md.size());
+    EXPECT_EQ(declared_input_length(md, TOY_PORTAL_GIP_COMMAND), TOY_PORTAL_MESSAGE_SIZE);
+
+    plug(GetParam());
+    tusb_desc_device_t desc = {};
+    dev->device_descriptor(&desc);
+    EXPECT_EQ(desc.idVendor, 0x0E6F);
+    EXPECT_EQ(desc.idProduct, le16(hello, 10));
+    EXPECT_EQ(desc.bcdDevice, 0x0100);
+    // Only a Skylanders portal has a speaker
+    EXPECT_EQ(dev->interface_count(), 1);
+}
+
+TEST_P(XoneOtherPortals, PassesWholeMessagesAndNothingElse)
+{
+    ToyPortalLink link(GetParam());
+    plug(GetParam());
+    dev->profiles[0]->portal = &link;
+    run(600);
+    start();
+    from_console(packet(TOY_PORTAL_GIP_COMMAND, 0, 1, INFINITY_START));
+    ASSERT_NE(link.to_portal.front(), nullptr);
+    EXPECT_EQ(Bytes(link.to_portal.front()->data, link.to_portal.front()->data + 32), INFINITY_START);
+
+    link.receive(INFINITY_STARTED.data(), INFINITY_STARTED.size());
+    auto sent = run(20);
+    ASSERT_EQ(sent.size(), 1u);
+    EXPECT_EQ(sent[0], packet(TOY_PORTAL_GIP_COMMAND, 0, 1, INFINITY_STARTED));
+}
+INSTANTIATE_TEST_SUITE_P(Portals, XoneOtherPortals, ::testing::Values(DisneyInfinity, LegoDimensions));
+
+// 'M' turns a Skylanders portal's speaker on, and is nothing special to the others
+TEST(ToyPortalMessages, OnlySkylandersHasASpeaker)
+{
+    const uint8_t on[] = {'M', 0x01};
+    for (SubType type : {Skylanders, DisneyInfinity, LegoDimensions})
+    {
+        ToyPortalLink link(type);
+        link.send(on, sizeof(on));
+        link.receive(on, sizeof(on));
+        EXPECT_EQ(link.audio.playing(), type == Skylanders);
+    }
+}
+
+TEST(ToyPortalMessages, X360LeavesOffOnlyWhatIsPastTheChecksum)
+{
+    uint8_t report[TOY_PORTAL_X360_SIZE];
+    toy_portal_to_x360(DisneyInfinity, toy_portal_message(DisneyInfinity, INFINITY_START.data(), INFINITY_START.size()), report);
+    EXPECT_EQ(Bytes(report, report + 2), (Bytes{0x0B, 0x15}));
+    const auto back = toy_portal_message(DisneyInfinity, report + 2, sizeof(report) - 2);
+    EXPECT_EQ(Bytes(back.data, back.data + 32), INFINITY_START);
+}
+
 TEST(SkylandersMessages, X360Framing)
 {
-    uint8_t report[SKYLANDERS_X360_SIZE];
-    skylanders_to_x360(skylanders_message(ACTIVATE.data(), ACTIVATE.size()), report);
+    uint8_t report[TOY_PORTAL_X360_SIZE];
+    toy_portal_to_x360(Skylanders, skylanders_message(ACTIVATE.data(), ACTIVATE.size()), report);
     EXPECT_EQ(Bytes(report, report + 4), (Bytes{0x0B, 0x14, 0x41, 0x01}));
 
-    SkylandersMessage message;
-    ASSERT_TRUE(skylanders_from_x360(report, sizeof(report), message));
-    EXPECT_EQ(bytes_of(message), ACTIVATE);
+    EXPECT_TRUE(is_toy_portal_x360(Skylanders, report, sizeof(report)));
+    EXPECT_EQ(bytes_of(skylanders_message(report + 2, sizeof(report) - 2)), ACTIVATE);
     // shorter ones are padded
-    ASSERT_TRUE(skylanders_from_x360(report, 20, message));
-    EXPECT_EQ(bytes_of(message), ACTIVATE);
+    EXPECT_EQ(bytes_of(skylanders_message(report + 2, 18)), ACTIVATE);
     // audio, inputs, and nothing
     const uint8_t audio[] = {0x0B, 0x17, 0x01, 0x02};
     const uint8_t inputs[20] = {0x00, 0x14};
-    EXPECT_FALSE(skylanders_from_x360(audio, sizeof(audio), message));
-    EXPECT_FALSE(skylanders_from_x360(inputs, sizeof(inputs), message));
-    EXPECT_FALSE(skylanders_from_x360(report, 2, message));
+    EXPECT_FALSE(is_toy_portal_x360(Skylanders, audio, sizeof(audio)));
+    EXPECT_FALSE(is_toy_portal_x360(Skylanders, inputs, sizeof(inputs)));
+    EXPECT_FALSE(is_toy_portal_x360(Skylanders, report, 2));
 }
 
 TEST(SkylandersMessages, HidFraming)
 {
-    uint8_t report[SKYLANDERS_HID_SIZE];
+    uint8_t report[TOY_PORTAL_HID_SIZE];
     memset(report, 0xff, sizeof(report));
-    skylanders_to_hid(skylanders_message(ACTIVATE.data(), ACTIVATE.size()), report);
+    toy_portal_to_hid(skylanders_message(ACTIVATE.data(), ACTIVATE.size()), report);
     Bytes expected = ACTIVATE;
     expected.resize(32);
     EXPECT_EQ(Bytes(report, report + sizeof(report)), expected);

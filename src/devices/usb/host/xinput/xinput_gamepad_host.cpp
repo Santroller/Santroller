@@ -28,9 +28,15 @@ std::shared_ptr<UsbHostInterface> XInputGamepadHost::open(std::shared_ptr<UsbHos
     len += x_desc->bLength;
     TU_VERIFY(XINPUT_DESC_TYPE_RESERVED == x_desc->bDescriptorType, nullptr);
     intf->m_subtype = get_subtype_from_xinput(x_desc->subtype);
-    if (intf->m_subtype == Skylanders)
+    uint16_t vid = 0, pid = 0;
+    if (intf->m_subtype == DisneyInfinity && tuh_vid_pid_get(dev_addr, &vid, &pid) &&
+        vid == XBOX_360_TOY_PORTAL_VID && pid == XBOX_360_LEGO_DIMENSIONS_PID)
     {
-        intf->m_portal = std::make_unique<ToyPortalLink>();
+        intf->m_subtype = LegoDimensions;
+    }
+    if (is_toy_portal(intf->m_subtype))
+    {
+        intf->m_portal = std::make_unique<ToyPortalLink>(intf->m_subtype);
     }
     uint8_t endpoints = desc_itf->bNumEndpoints;
     while (endpoints--)
@@ -185,10 +191,9 @@ bool XInputGamepadHost::xfer_cb(uint8_t ep_addr, xfer_result_t result, uint32_t 
     }
     if (ep_addr & 0x80 && result != XFER_RESULT_FAILED)
     {
-        SkylandersMessage message;
-        if (m_portal && result == XFER_RESULT_SUCCESS && skylanders_from_x360(m_ep_in_buf, xferred_bytes, message))
+        if (m_portal && result == XFER_RESULT_SUCCESS)
         {
-            m_portal->receive(message);
+            m_portal->receive_x360(m_ep_in_buf, xferred_bytes);
         }
         if (m_subtype == GuitarHeroDrums && result == XFER_RESULT_SUCCESS && m_ep_in_buf[0] == 0x00 &&
             xferred_bytes >= sizeof(XInputGuitarHeroDrums_Data_t))
@@ -264,8 +269,8 @@ void XInputGamepadHost::update(bool full_poll, bool send_events)
 
 bool XInputGamepadHost::send_portal_message()
 {
-    uint8_t report[SKYLANDERS_X360_SIZE];
-    skylanders_to_x360(*m_portal->to_portal.front(), report);
+    uint8_t report[TOY_PORTAL_X360_SIZE];
+    toy_portal_to_x360(m_subtype, *m_portal->to_portal.front(), report);
     static_assert(sizeof(report) <= sizeof(m_ep_out_buf));
     memcpy(m_ep_out_buf, report, sizeof(report));
     if (!send_intr_xfer(m_ep_out, m_ep_out_buf, sizeof(report)))
@@ -278,11 +283,11 @@ bool XInputGamepadHost::send_portal_message()
 
 bool XInputGamepadHost::send_portal_audio()
 {
-    static_assert(SKYLANDERS_X360_SIZE <= sizeof(m_ep_out_buf));
+    static_assert(TOY_PORTAL_X360_SIZE <= sizeof(m_ep_out_buf));
     m_ep_out_buf[0] = 0x0B;
     m_ep_out_buf[1] = 0x17;
     return m_portal->audio.read_g721(m_ep_out_buf + 2, SKYLANDERS_X360_AUDIO_SIZE) &&
-           send_intr_xfer(m_ep_out, m_ep_out_buf, SKYLANDERS_X360_SIZE);
+           send_intr_xfer(m_ep_out, m_ep_out_buf, TOY_PORTAL_X360_SIZE);
 }
 
 bool XInputGamepadHost::tick_digital(proto_Output &type)

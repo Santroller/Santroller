@@ -27,12 +27,12 @@ void BleSkylandersPortalHost::update(bool full_poll, bool send_events)
 {
     BluetoothHostInterface::update(full_poll, send_events);
     BtStackLock lock;
-    while (const SkylandersMessage *message = m_received.front())
+    while (const ToyPortalMessage *message = m_received.front())
     {
         m_portal.receive(*message);
         m_received.pop();
     }
-    const SkylandersMessage *message = m_portal.to_portal.front();
+    const ToyPortalMessage *message = m_portal.to_portal.front();
     if (!message)
     {
         return;

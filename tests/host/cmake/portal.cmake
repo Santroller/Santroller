@@ -1,8 +1,8 @@
-# The emulated Skylanders HID portal (src/emulation/usb/skylanders_device.cpp), built on the real HIDDevice
+# The emulated HID toy portals (src/emulation/usb/toy_portal_device.cpp), built on the real HIDDevice
 # declaration with its USB transfers faked in the test, so a test can play the console and the portal.
 add_executable(portal_tests
-  ${CMAKE_CURRENT_SOURCE_DIR}/portal/skylanders_device_test.cpp
-  ${SANTROLLER_ROOT}/src/emulation/usb/skylanders_device.cpp
+  ${CMAKE_CURRENT_SOURCE_DIR}/portal/toy_portal_device_test.cpp
+  ${SANTROLLER_ROOT}/src/emulation/usb/toy_portal_device.cpp
   ${SANTROLLER_ROOT}/src/protocols/g721.cpp
   ${SANTROLLER_ROOT}/src/protocols/toy_portal.cpp
 )

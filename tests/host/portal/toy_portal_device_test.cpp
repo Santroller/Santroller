@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 #include <vector>
-#include "emulation/usb/skylanders_device.h"
+#include "emulation/usb/toy_portal_device.h"
 #include "emulation/usb/usb_devices.h"
 #include "hid_descriptor.hpp"
 #include "managers/profile_manager.hpp"
@@ -12,10 +12,11 @@ using Bytes = std::vector<uint8_t>;
 static std::vector<Bytes> sent;
 static bool endpoint_ready = true;
 static int out_arms = 0;
+static uint8_t expected_out = 0x02;
 
 extern "C" bool usbd_edpt_xfer(uint8_t, uint8_t ep_addr, uint8_t *, uint16_t, bool)
 {
-    EXPECT_EQ(ep_addr, 0x02);
+    EXPECT_EQ(ep_addr, expected_out);
     out_arms++;
     return true;
 }
@@ -50,7 +51,7 @@ static Bytes padded(Bytes bytes, size_t size)
 class SkylandersDeviceTest : public ::testing::Test
 {
 protected:
-    SkylandersDevice dev;
+    ToyPortalDevice dev;
     ToyPortalLink link;
     std::shared_ptr<Profile> profile = std::make_shared<Profile>();
 
@@ -60,7 +61,8 @@ protected:
         endpoint_ready = true;
         out_arms = 0;
         UsbDevice::reset_ep();
-        profile->subtype = Skylanders;
+        expected_out = 0x02;
+        dev.subtype = profile->subtype = Skylanders;
         profile->portal = &link;
         dev.profiles.push_back(profile);
         dev.initialize();
@@ -96,12 +98,12 @@ TEST_F(SkylandersDeviceTest, DescriptorsMatchTheRealPortal)
 
 TEST_F(SkylandersDeviceTest, ReportsAre32BytesEachWay)
 {
-    auto d = hid_desc::parse(desc_hid_report_skylanders);
+    auto d = hid_desc::parse(desc_hid_report_toy_portal);
     ASSERT_TRUE(d.ok) << d.error;
     EXPECT_FALSE(d.uses_report_ids);
-    EXPECT_EQ(d.wire_bytes(hid_desc::ReportType::Input, 0), SKYLANDERS_HID_SIZE);
-    EXPECT_EQ(d.wire_bytes(hid_desc::ReportType::Output, 0), SKYLANDERS_HID_SIZE);
-    EXPECT_EQ(dev.report_desc_len(), sizeof(desc_hid_report_skylanders));
+    EXPECT_EQ(d.wire_bytes(hid_desc::ReportType::Input, 0), TOY_PORTAL_HID_SIZE);
+    EXPECT_EQ(d.wire_bytes(hid_desc::ReportType::Output, 0), TOY_PORTAL_HID_SIZE);
+    EXPECT_EQ(dev.report_desc_len(), sizeof(desc_hid_report_toy_portal));
 }
 
 TEST_F(SkylandersDeviceTest, PassesMessagesBothWays)
@@ -109,8 +111,8 @@ TEST_F(SkylandersDeviceTest, PassesMessagesBothWays)
     const Bytes activate = padded({0x41, 0x01}, 32);
     dev.set_report(0, HID_REPORT_TYPE_OUTPUT, activate.data(), activate.size());
     ASSERT_NE(link.to_portal.front(), nullptr);
-    uint8_t report[SKYLANDERS_X360_SIZE];
-    skylanders_to_x360(*link.to_portal.front(), report);
+    uint8_t report[TOY_PORTAL_X360_SIZE];
+    toy_portal_to_x360(Skylanders, *link.to_portal.front(), report);
     EXPECT_EQ(Bytes(report, report + 32), padded({0x0B, 0x14, 0x41, 0x01}, 32));
 
     // From a real 360 portal
@@ -200,4 +202,90 @@ TEST_F(SkylandersDeviceTest, WithoutAPortalMessagesGoNowhere)
     dev.process(false, false);
     EXPECT_TRUE(sent.empty());
     EXPECT_EQ(link.to_portal.front(), nullptr);
+}
+
+struct OtherPortalDevice : ToyPortalDevice
+{
+    using HIDDevice::epout_buf;
+};
+
+// Both portals the way RPCS3 emulates them (usb_device_infinity, usb_device_dimensions)
+class OtherPortalDeviceTest : public ::testing::TestWithParam<SubType>
+{
+protected:
+    OtherPortalDevice dev;
+    ToyPortalLink link{GetParam()};
+    std::shared_ptr<Profile> profile = std::make_shared<Profile>();
+
+    void SetUp() override
+    {
+        gip_fake_time::now_us = 0;
+        sent.clear();
+        endpoint_ready = true;
+        out_arms = 0;
+        expected_out = 0x01;
+        UsbDevice::reset_ep();
+        dev.subtype = profile->subtype = GetParam();
+        profile->portal = &link;
+        dev.profiles.push_back(profile);
+        dev.initialize();
+    }
+    void game_sends(const Bytes &message)
+    {
+        memcpy(dev.epout_buf, message.data(), message.size());
+        EXPECT_TRUE(dev.interrupt_xfer(0x01, XFER_RESULT_SUCCESS, message.size()));
+    }
+};
+INSTANTIATE_TEST_SUITE_P(Portals, OtherPortalDeviceTest, ::testing::Values(DisneyInfinity, LegoDimensions));
+
+TEST_P(OtherPortalDeviceTest, DescriptorsMatchTheRealPortal)
+{
+    Bytes config(64);
+    config.resize(dev.config_descriptor(config.data(), config.size()));
+    const Bytes expected = {
+        9, 0x04, 0, 0, 2, 0x03, 0, 0, 0,
+        9, 0x21, 0x11, 0x01, 0, 1, 0x22, 0x1D, 0x00,
+        7, 0x05, 0x81, 0x03, 0x20, 0x00, 1,
+        7, 0x05, 0x01, 0x03, 0x20, 0x00, 1};
+    EXPECT_EQ(config, expected);
+    tusb_desc_device_t desc = {};
+    dev.device_descriptor(&desc);
+    EXPECT_EQ(desc.idVendor, 0x0E6F);
+    EXPECT_EQ(desc.idProduct, GetParam() == DisneyInfinity ? 0x0129 : 0x0241);
+    char name[32] = {};
+    EXPECT_TRUE(dev.device_name(desc.iProduct, name));
+    EXPECT_STREQ(name, GetParam() == DisneyInfinity ? "Disney Infinity Base" : "LEGO(R) DIMENSIONS(TM)");
+}
+
+TEST_P(OtherPortalDeviceTest, MessagesUseTheOutEndpoint)
+{
+    Bytes message(32, 0x5a);
+    game_sends(message);
+    ASSERT_NE(link.to_portal.front(), nullptr);
+    EXPECT_EQ(Bytes(link.to_portal.front()->data, link.to_portal.front()->data + 32), message);
+    EXPECT_EQ(out_arms, 1);
+    link.receive(message.data(), message.size());
+    dev.process(false, false);
+    ASSERT_EQ(sent.size(), 1u);
+    EXPECT_EQ(sent[0], message);
+}
+
+// None get lost, unless the portal has stopped taking them
+TEST_P(OtherPortalDeviceTest, TheGameWaitsForAFullPortal)
+{
+    for (uint8_t i = 0; i < ToyPortalLink::Queue::CAPACITY; i++)
+        game_sends(Bytes(32, i));
+    const int before = out_arms;
+    EXPECT_EQ(before, (int)ToyPortalLink::Queue::CAPACITY - 1);
+    dev.process(false, false);
+    EXPECT_EQ(out_arms, before);
+    link.to_portal.pop();
+    dev.process(false, false);
+    EXPECT_EQ(out_arms, before + 1);
+    game_sends(Bytes(32, 0x77));
+    EXPECT_EQ(out_arms, before + 1);
+    EXPECT_EQ(link.to_portal.front()->data[0], 1);
+    gip_fake_time::now_us += 200 * 1000;
+    dev.process(false, false);
+    EXPECT_EQ(out_arms, before + 2);
 }

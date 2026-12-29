@@ -2,9 +2,10 @@
 #include "hid_device.h"
 #include "protocols/toy_portal.hpp"
 
-// The Skylanders portal for the PS3, PS4, Wii, Wii U and PC, which are all the same device. Has no figures of
+// The Skylanders, Disney Infinity and LEGO Dimensions portals for the PS3, PS4, Wii, Wii U and PC, each the same
+// device on all of them. Has no figures of
 // its own: messages go straight between the game and a portal on the USB host.
-class SkylandersDevice : public HIDDevice
+class ToyPortalDevice : public HIDDevice
 {
 public:
     void initialize() override;
@@ -23,9 +24,11 @@ public:
 private:
     uint8_t m_manufacturer_strid = 0;
     // The last message sent, for a host that asks for it over the control endpoint
-    uint8_t m_report[SKYLANDERS_HID_SIZE] = {};
-    // The OUT endpoint is left unarmed while there is no room for more audio
-    static constexpr uint32_t AUDIO_STUCK_MS = 100;
-    bool m_audio_waiting = false;
-    uint32_t m_audio_waiting_since = 0;
+    uint8_t m_report[TOY_PORTAL_HID_SIZE] = {};
+    // The OUT endpoint has audio for Skylanders and messages for the others, and is left unarmed while there is no
+    // room for more
+    bool out_has_room(const ToyPortalLink &portal) const;
+    static constexpr uint32_t OUT_STUCK_MS = 100;
+    bool m_out_waiting = false;
+    uint32_t m_out_waiting_since = 0;
 };

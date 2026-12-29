@@ -131,13 +131,13 @@ private:
     bool send_legacy_ghl_report(uint8_t (&profile_buf)[sizeof(XboxOneRockBandGuitar_Data_t)], uint8_t &counter, bool ghl_navigation);
     void process_legacy_adapter(bool full_poll, bool send_events);
     void process_auth_device_connection(uint32_t now);
-    // Skylanders: messages go straight between the game and a portal on the USB host
-    bool is_skylanders() const { return !m_is_legacy_adapter && subtype == Skylanders; }
+    // Toy portals: messages go straight between the game and a portal on the USB host
+    bool is_portal() const { return !m_is_legacy_adapter && is_toy_portal(subtype); }
     void send_portal_message();
     uint8_t portal_sequence = 1;
     // The portal's speaker, on an interface of its own with isochronous endpoints. The USB hub output has none of
     // those, so a portal there is the kind without a speaker
-    bool portal_audio() const { return m_native_port && is_skylanders(); }
+    bool portal_audio() const { return m_native_port && is_portal() && subtype == Skylanders; }
     bool portal_audio_xfer(uint8_t ep_addr, xfer_result_t result, uint32_t xferred_bytes);
     void set_portal_audio_streaming(bool streaming);
     void queue_audio_control(const uint8_t *data, uint8_t len);

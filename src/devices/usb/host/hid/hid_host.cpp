@@ -31,7 +31,7 @@ static std::shared_ptr<UsbHostInterface> (*hid_device_types[])(std::shared_ptr<U
     SteamHost::open,
     SteamTritonHost::open,
     StadiaHost::open,
-    SkylandersHost::open,
+    ToyPortalHost::open,
     UDrawHost::open,
     XboxHidHost::open,
     KeyboardHost::open_report, // non boot keyboards, e.g. NKRO interfaces, after the vid / pid matchers

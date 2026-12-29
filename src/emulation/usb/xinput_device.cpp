@@ -269,7 +269,7 @@ void XInputGamepadDevice::process(bool full_poll, bool send_events)
             }
         }
     }
-    if (subtype == Skylanders)
+    if (is_toy_portal(subtype))
     {
         send_portal_message();
         return;
@@ -355,14 +355,14 @@ void XInputGamepadDevice::process(bool full_poll, bool send_events)
 void XInputGamepadDevice::send_portal_message()
 {
     auto *portal = toy_portal();
-    const SkylandersMessage *message = portal ? portal->from_portal.front() : nullptr;
+    const ToyPortalMessage *message = portal ? portal->from_portal.front() : nullptr;
     // A receiver slot has no way to carry these
     if (!message || m_wireless || !usbd_edpt_claim(TUD_OPT_RHPORT, m_epin))
     {
         return;
     }
-    uint8_t report[SKYLANDERS_X360_SIZE];
-    skylanders_to_x360(*message, report);
+    uint8_t report[TOY_PORTAL_X360_SIZE];
+    toy_portal_to_x360(portal->type(), *message, report);
     static_assert(sizeof(report) <= sizeof(epin_buf));
     memcpy(epin_buf, report, sizeof(report));
     if (usbd_edpt_xfer(TUD_OPT_RHPORT, m_epin, epin_buf, sizeof(report), false))
@@ -595,10 +595,9 @@ bool XInputGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result, 
         XInputLEDReport_t const *ledReport = (XInputLEDReport_t const *)epout_buf;
         XInputRumbleReport_t const *rumbleReport = (XInputRumbleReport_t const *)epout_buf;
         auto *portal = toy_portal();
-        SkylandersMessage message;
-        if (portal && skylanders_from_x360(epout_buf, xferred_bytes, message))
+        if (portal && portal->send_x360(epout_buf, xferred_bytes))
         {
-            portal->send(message);
+            // Passed on
         }
         else if (size_t const audio = portal ? skylanders_x360_audio(epout_buf, xferred_bytes) : 0)
         {
@@ -657,6 +656,21 @@ bool XInputGamepadDevice::control_transfer(uint8_t stage, tusb_control_request_t
     return false;
 }
 
+struct PortalIds
+{
+    uint16_t vid;
+    uint16_t pid;
+    uint16_t version;
+};
+static PortalIds portal_ids(SubType subtype)
+{
+    if (subtype == Skylanders)
+    {
+        return {XBOX_REDOCTANE_VID, XBOX_360_SKYLANDERS_PID, XBOX_360_SKYLANDERS_VERSION};
+    }
+    return {XBOX_360_TOY_PORTAL_VID, (uint16_t)(subtype == DisneyInfinity ? XBOX_360_DISNEY_INFINITY_PID : XBOX_360_LEGO_DIMENSIONS_PID), 0x0100};
+}
+
 XInputInputCapabilities_t XInputGamepadDevice::input_capabilities() const
 {
     XInputInputCapabilities_t XInputInputCapabilities = {
@@ -675,13 +689,18 @@ XInputInputCapabilities_t XInputGamepadDevice::input_capabilities() const
     switch (subtype)
     {
     case Skylanders:
+    case DisneyInfinity:
+    case LegoDimensions:
+    {
         // A portal has no inputs to list
+        const PortalIds ids = portal_ids(subtype);
         XInputInputCapabilities = {};
         XInputInputCapabilities.rsize = sizeof(XInputInputCapabilities_t);
-        XInputInputCapabilities.leftThumbX = XBOX_REDOCTANE_VID;
-        XInputInputCapabilities.leftThumbY = XBOX_360_SKYLANDERS_PID;
-        XInputInputCapabilities.rightThumbX = XBOX_360_SKYLANDERS_VERSION;
+        XInputInputCapabilities.leftThumbX = ids.vid;
+        XInputInputCapabilities.leftThumbY = ids.pid;
+        XInputInputCapabilities.rightThumbX = ids.version;
         return XInputInputCapabilities;
+    }
     case LiveGuitar:
         XInputInputCapabilities.flags = XINPUT_FLAGS_NO_NAV;
         break;
@@ -769,11 +788,12 @@ void XInputGamepadDevice::device_descriptor(tusb_desc_device_t *desc)
 {
     // Games on a 360 look for the portal's own ids. Windows gets a receiver, which stays ours so the
     // configurator can find it
-    if (subtype == Skylanders && !ProfileManager::instance().xinput_receiver())
+    if (is_toy_portal(subtype) && !ProfileManager::instance().xinput_receiver())
     {
-        desc->idVendor = XBOX_REDOCTANE_VID;
-        desc->idProduct = XBOX_360_SKYLANDERS_PID;
-        desc->bcdDevice = XBOX_360_SKYLANDERS_VERSION;
+        const PortalIds ids = portal_ids(subtype);
+        desc->idVendor = ids.vid;
+        desc->idProduct = ids.pid;
+        desc->bcdDevice = ids.version;
     }
 }
 

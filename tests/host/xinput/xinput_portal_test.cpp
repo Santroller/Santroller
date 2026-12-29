@@ -255,3 +255,58 @@ TEST_F(XInputPortalTest, WithoutAPortalNothingIsSent)
     EXPECT_TRUE(sent.empty());
     EXPECT_EQ(link.to_portal.front(), nullptr);
 }
+
+TEST_F(XInputPortalTest, InfinityAndDimensionsHaveTheirOwnIds)
+{
+    for (SubType type : {DisneyInfinity, LegoDimensions})
+    {
+        make(type);
+        Bytes config(64);
+        config.resize(dev->config_descriptor(config.data(), config.size()));
+        ASSERT_GT(config.size(), 14u);
+        EXPECT_EQ(config[13], 0x21);
+        EXPECT_EQ(ids().idVendor, 0x24C6);
+        EXPECT_EQ(ids().idProduct, type == DisneyInfinity ? 0xFA00 : 0xFA01);
+        EXPECT_EQ(ids().bcdDevice, 0x0100);
+    }
+}
+
+// From FromDarkHell's captures of a real toy pad (24C6:FA01) on a 360
+TEST_F(XInputPortalTest, DimensionsMessagesMatchARealToyPad)
+{
+    ToyPortalLink pad(LegoDimensions);
+    make(LegoDimensions);
+    profile->portal = &pad;
+    const Bytes start = padded({0x0b, 0x16, 0x55, 0x0f, 0xb0, 0x01, 0x28, 0x63, 0x29, 0x20, 0x4c, 0x45, 0x47, 0x4f, 0x20, 0x32, 0x30, 0x31, 0x34, 0xf7}, 32);
+    const Bytes started = padded({0x0b, 0x16, 0x55, 0x19, 0x01, 0x00, 0x10, 0x02, 0x01, 0x02, 0x02, 0x04, 0x06, 0xf5, 0x00, 0x19,
+                                  0x46, 0x54, 0xea, 0xc2, 0x7e, 0xae, 0xa7, 0xa4, 0x40, 0x04, 0x01, 0x70, 0x23, 0x33}, 32);
+    console_sends(start);
+    ASSERT_NE(pad.to_portal.front(), nullptr);
+    EXPECT_EQ(Bytes(pad.to_portal.front()->data, pad.to_portal.front()->data + 30), Bytes(start.begin() + 2, start.end()));
+    // As any other version of the pad would answer
+    pad.receive(started.data() + 2, started.size() - 2);
+    process();
+    ASSERT_EQ(sent.size(), 1u);
+    EXPECT_EQ(sent[0], started);
+    // Skylanders' isn't one of its messages
+    pad.to_portal.clear();
+    console_sends(padded({0x0B, 0x14, 0x41, 0x01}, 32));
+    EXPECT_EQ(pad.to_portal.front(), nullptr);
+}
+
+TEST_F(XInputPortalTest, InfinityMessagesHaveTheirOwnHeader)
+{
+    ToyPortalLink base(DisneyInfinity);
+    make(DisneyInfinity);
+    profile->portal = &base;
+    console_sends(padded({0x0B, 0x16, 0x55, 0x01, 0x02, 0x58}, 32));
+    EXPECT_EQ(base.to_portal.front(), nullptr);
+    console_sends(padded({0x0B, 0x15, 0xff, 0x03, 0xb5, 0x01, 0xff, 0xb7}, 32));
+    ASSERT_NE(base.to_portal.front(), nullptr);
+    EXPECT_EQ(base.to_portal.front()->data[0], 0xff);
+    const uint8_t reply[] = {0xaa, 0x01, 0x01, 0xac};
+    base.receive(reply, sizeof(reply));
+    process();
+    ASSERT_EQ(sent.size(), 1u);
+    EXPECT_EQ(sent[0], padded({0x0B, 0x15, 0xaa, 0x01, 0x01, 0xac}, 32));
+}

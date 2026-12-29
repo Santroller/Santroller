@@ -4,6 +4,7 @@
 #include <utility>
 #include <vector>
 #include <memory>
+#include "protocols/toy_portal.hpp"
 #include "input.pb.h"
 #include "config.pb.h"
 #include "devices/base.hpp"
@@ -100,14 +101,15 @@ public:
     std::map<uint16_t, std::shared_ptr<Device>> devices;
     std::map<uint16_t, std::shared_ptr<Device>> temp_devices;
     std::map<DeviceSlotKey, std::shared_ptr<Device>> claimed_devices;
-    // The toy portal this profile passes on, if one is plugged in
+    // The toy portal this profile passes on, if one is plugged in. Games only understand their own
     ToyPortalLink *toy_portal() const
     {
         for (const auto &claimed : claimed_devices)
         {
-            if (claimed.second && claimed.second->still_connected && claimed.second->toy_portal())
+            auto *portal = claimed.second && claimed.second->still_connected ? claimed.second->toy_portal() : nullptr;
+            if (portal && portal->type() == subtype)
             {
-                return claimed.second->toy_portal();
+                return portal;
             }
         }
         return nullptr;

@@ -73,7 +73,7 @@ static bool is_guitar_subtype(SubType subtype)
 // These profiles can use the adapter's gamepad navigation or GH7 interface, even if RB4 cannot use them.
 static bool legacy_adapter_supported(SubType subtype)
 {
-    return subtype != Skylanders && subtype != DisneyInfinity && subtype != LegoDimensions;
+    return !is_toy_portal(subtype);
 }
 
 static GipLegacyWirelessDeviceType get_legacy_wireless_device_type(SubType subtype)
@@ -531,7 +531,7 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
             printf("\r\n");
         }
         else if (command != GIP_ACK_RESPONSE && command != GIP_AUTH && command != GIP_FINAL_AUTH &&
-                 !(is_skylanders() && command == SKYLANDERS_GIP_COMMAND))
+                 !(is_portal() && command == TOY_PORTAL_GIP_COMMAND))
         {
             printf("xb1 rx: cmd=%02x seq=%u len=%u\r\n", command, in.getSequence(), in.getDataLength());
         }
@@ -539,11 +539,11 @@ bool XboxOneGamepadDevice::interrupt_xfer(uint8_t ep_addr, xfer_result_t result,
         {
             waiting_ack = false;
         }
-        else if (is_skylanders() && command == SKYLANDERS_GIP_COMMAND)
+        else if (is_portal() && command == TOY_PORTAL_GIP_COMMAND)
         {
             if (auto *portal = toy_portal())
             {
-                portal->send(skylanders_message(in.getData(), in.getDataLength()));
+                portal->send(in.getData(), in.getDataLength());
             }
         }
         else if (portal_audio() && command == SKYLANDERS_GIP_AUDIO_CONTROL)
@@ -909,7 +909,7 @@ void XboxOneGamepadDevice::process_report_queue(uint32_t now)
             report_queue_count--;
         }
         // A portal keeps the endpoint busy while the console authenticates, and pausing would hold up both
-        else if (!is_skylanders())
+        else if (!is_portal())
         {
             sleep_ms(REPORT_QUEUE_INTERVAL); // sleep while we wait, never happens during input only auth
         }
@@ -1043,24 +1043,24 @@ void XboxOneGamepadDevice::set_ack_wait()
 void XboxOneGamepadDevice::send_portal_message()
 {
     auto *portal = toy_portal();
-    const SkylandersMessage *message = portal && xbox_one_powered_on ? portal->from_portal.front() : nullptr;
+    const ToyPortalMessage *message = portal && xbox_one_powered_on ? portal->from_portal.front() : nullptr;
     if (!message)
     {
         return;
     }
     // Not outgoingXGIP, which may be partway through a fragmented auth message
     GipHeader_t header = {};
-    header.command = SKYLANDERS_GIP_COMMAND;
+    header.command = TOY_PORTAL_GIP_COMMAND;
     header.sequence = portal_sequence;
-    header.length = sizeof(message->data);
+    header.length = portal->message_size();
     static_assert(sizeof(header) + sizeof(message->data) <= sizeof(epin_buf));
     if (!tud_ready() || !m_epin || usbd_edpt_busy(TUD_OPT_RHPORT, m_epin))
     {
         return;
     }
     memcpy(epin_buf, &header, sizeof(header));
-    memcpy(epin_buf + sizeof(header), message->data, sizeof(message->data));
-    if (send_xbone_usb(epin_buf, sizeof(header) + sizeof(message->data)))
+    memcpy(epin_buf + sizeof(header), message->data, header.length);
+    if (send_xbone_usb(epin_buf, sizeof(header) + header.length))
     {
         portal->from_portal.pop();
         if (++portal_sequence == 0)
@@ -1093,7 +1093,7 @@ void XboxOneGamepadDevice::process(bool full_poll, bool send_events)
     process_report_queue(now);
 
     // Games start talking to a portal while the console is still authenticating it
-    if (is_skylanders())
+    if (is_portal())
     {
         send_portal_message();
     }
@@ -1297,7 +1297,7 @@ void XboxOneGamepadDevice::process(bool full_poll, bool send_events)
             global_sequence = 1;
         return;
     }
-    if (is_skylanders())
+    if (is_portal())
     {
         // Nothing but the portal's messages, which are already sent
         for (const auto &profile : profiles)
@@ -1472,6 +1472,12 @@ void XboxOneGamepadDevice::device_descriptor(tusb_desc_device_t *desc)
             desc->idProduct = XBOX_ONE_SKYLANDERS_AUDIO_PID;
             desc->bcdDevice = XBOX_ONE_SKYLANDERS_AUDIO_VERSION;
         }
+    }
+    else if (is_toy_portal(subtype))
+    {
+        desc->idVendor = PDP_VID;
+        desc->idProduct = subtype == DisneyInfinity ? XBOX_ONE_DISNEY_INFINITY_PID : XBOX_ONE_LEGO_DIMENSIONS_PID;
+        desc->bcdDevice = 0x0100;
     }
     else
     {

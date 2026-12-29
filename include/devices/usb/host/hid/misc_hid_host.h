@@ -29,14 +29,15 @@ private:
     CFG_TUSB_MEM_ALIGN uint8_t m_ep_in_buf[64];
 };
 
-// The Skylanders portal for the PS3, Wii, Wii U and PC, which are all the same device
-class SkylandersHost : public HidHost
+// The Skylanders, Disney Infinity and LEGO Dimensions portals for the PS3, PS4, Wii, Wii U and PC, each the same
+// device on all of them
+class ToyPortalHost : public HidHost
 {
 public:
-    ~SkylandersHost();
-    SkylandersHost(uint8_t dev_addr, uint8_t interface, uint16_t id) : HidHost(dev_addr, interface, id)
+    ~ToyPortalHost();
+    ToyPortalHost(uint8_t dev_addr, uint8_t interface, uint16_t id, SubType type) : HidHost(dev_addr, interface, id), m_portal(type)
     {
-        m_subtype = Skylanders;
+        m_subtype = type;
     }
 
     bool set_config();
@@ -50,14 +51,15 @@ public:
 private:
     static void sent(tuh_xfer_t *xfer);
     // What is being sent, outside of the object as the portal can be unplugged before it's done
-    static uint8_t s_out_buf[SKYLANDERS_HID_SIZE];
-    static SkylandersHost *s_sending;
+    static uint8_t s_out_buf[TOY_PORTAL_HID_SIZE];
+    static ToyPortalHost *s_sending;
     ToyPortalLink m_portal;
     uint8_t m_ep_in = 0;
     uint8_t m_ep_in_size = 0;
     uint8_t m_ep_out = 0;
     CFG_TUSB_MEM_ALIGN uint8_t m_ep_in_buf[64];
-    CFG_TUSB_MEM_ALIGN int16_t m_audio_buf[SKYLANDERS_HID_AUDIO_SAMPLES];
+    // For the OUT endpoint, which has audio for Skylanders and messages for the others
+    CFG_TUSB_MEM_ALIGN int16_t m_ep_out_buf[SKYLANDERS_HID_AUDIO_SAMPLES];
 };
 
 // The dongle of the PS3 uDraw GameTablet. The Xbox 360 one is an XInput controller, and the Wii one an extension

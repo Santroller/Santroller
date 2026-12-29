@@ -15,7 +15,7 @@ std::vector<int16_t> tone(size_t count)
         samples[i] = (int16_t)(8000 * std::sin(i * 2 * M_PI * 440 / 8000));
     return samples;
 }
-SkylandersMessage speaker(uint8_t on)
+ToyPortalMessage speaker(uint8_t on)
 {
     const uint8_t message[] = {'M', on, 0x00, 0x19};
     return skylanders_message(message, sizeof(message));

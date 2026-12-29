@@ -1166,8 +1166,8 @@ RemoteUsbInterface::RemoteUsbInterface(SecondaryPicoDevice *owner, const uint8_t
     memcpy(&m_vid, entry + 4, 2);
     memcpy(&m_pid, entry + 6, 2);
     memcpy(&m_hardware_id, entry + 8, 8);
-    if (m_subtype == Skylanders)
-        m_portal = std::make_unique<ToyPortalLink>();
+    if (is_toy_portal(m_subtype))
+        m_portal = std::make_unique<ToyPortalLink>(m_subtype);
     still_connected = true;
 }
 
@@ -1454,7 +1454,7 @@ void SecondaryPicoDevice::portal_received()
         auto *portal = device->toy_portal();
         if (portal && device->remote_dev_addr() == m_portal_rx[1] && device->interface() == m_portal_rx[2])
         {
-            portal->receive(skylanders_message(m_portal_rx + SECONDARY_PICO_PORTAL_HEADER, SKYLANDERS_MESSAGE_SIZE));
+            portal->receive(m_portal_rx + SECONDARY_PICO_PORTAL_HEADER, TOY_PORTAL_MESSAGE_SIZE);
         }
     }
 }

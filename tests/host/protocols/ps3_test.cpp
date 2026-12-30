@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <cstddef>
+#include "protocols/ps2_guitar_on_ps3.hpp"
 #include "protocols/ps3.hpp"
 #include "protocols/proto_output.hpp"
 
@@ -107,7 +108,6 @@ TEST(Ps3, HidReportsAreTwentySevenBytes)
     EXPECT_EQ(sizeof(PS3GHLGuitar_Data_t), 27u);
     EXPECT_EQ(sizeof(PS3RockBandProGuitar_Data_t), 27u);
     EXPECT_EQ(sizeof(PS3RockBandProKeyboard_Data_t), 27u);
-    EXPECT_EQ(sizeof(PS2GuitarOnPS3_Data_t), 27u);
 }
 
 TEST(Ps3, HidGamepadButtonBits)
@@ -127,4 +127,37 @@ TEST(Ps3, HidGamepadButtonBits)
     EXPECT_BIT_AT(PS3Dpad_Data_t, rightThumbClick, 1, 0x08);
     EXPECT_BIT_AT(PS3Dpad_Data_t, guide, 1, 0x10);
     EXPECT_BIT_AT(PS3Dpad_Data_t, dpad, 2, 0x01);
+}
+
+TEST(Ps3, Ps2GuitarOnADualShock3)
+{
+    PS2GuitarHeroGuitar_Data_t guitar = {};
+    guitar.whammy = 0x7f;
+    PS3Gamepad_Data_t report = {};
+    report.guide = true;
+    ps2_guitar_to_ds3(guitar, report);
+    // dpad left is always held, it's how a PS2 game knows a guitar
+    EXPECT_TRUE(report.dpadLeft);
+    EXPECT_EQ(report.pressureDpadLeft, 0xFF);
+    EXPECT_FALSE(report.r2 || report.b || report.y || report.a || report.x || report.l2);
+    EXPECT_EQ(report.leftStickY, 0x7f);
+    EXPECT_EQ(report.rightStickX, 0x80);
+    EXPECT_TRUE(report.guide);
+
+    guitar.green = true;
+    ps2_guitar_to_ds3(guitar, report);
+    EXPECT_TRUE(report.r2);
+    EXPECT_EQ(report.rightTrigger, 0xFF);
+    EXPECT_FALSE(report.b || report.y || report.a || report.x || report.l2);
+
+    guitar = {};
+    guitar.red = guitar.orange = guitar.tilt = guitar.dpadUp = guitar.psDpadUp = true;
+    ps2_guitar_to_ds3(guitar, report);
+    EXPECT_TRUE(report.b && report.x && report.l2 && report.dpadUp);
+    EXPECT_FALSE(report.r2 || report.y || report.a);
+    EXPECT_EQ(report.rightTrigger, 0);
+    EXPECT_EQ(report.leftTrigger, 0xFF);
+    EXPECT_EQ(report.leftStickY, 0);
+    // in the quarter of the stick's range a PS2 guitar's dpad up is in
+    EXPECT_EQ(report.rightStickX >> 6, 0);
 }

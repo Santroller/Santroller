@@ -5,6 +5,7 @@
 #include "usb/pio_hub/usb_port.hpp"
 #include <memory>
 #include "managers/profile_manager.hpp"
+#include "protocols/ps2_guitar_on_ps3.hpp"
 #include "protocols/ps4.hpp"
 #include "hid_reports.h"
 #include "config/config.hpp"
@@ -15,9 +16,9 @@
 
 static const char str_powergig_guitar[] = "Seven45 Guitar Controller";
 static const char str_powergig_drums[] = "Seven45 Drum Controller";
-static bool uses_ps3_gamepad_report(SubType subtype)
+bool PS3GamepadDevice::uses_ps3_gamepad_report() const
 {
-    return subtype == Gamepad || subtype == Taiko;
+    return reported_subtype() == Gamepad || subtype == Taiko;
 }
 
 // Writes the motion a mapping set into the four 10 bit Sixaxis values at offset, in report order
@@ -238,7 +239,7 @@ uint8_t const desc_hid_report_g27[] = {
     0x09, 0x17, 0x81, 0x02, 0x06, 0x00, 0xFF, 0x09, 0x01, 0x95, 0x07, 0x81, 0x02, 0x26, 0xFF, 0x00,
     0x46, 0xFF, 0x00, 0x06, 0x00, 0xFF, 0x09, 0x02, 0x95, 0x07, 0x75, 0x08, 0x91, 0x02, 0x95, 0x90,
     0x09, 0x03, 0xB1, 0x02, 0xC0};
-PS3GamepadDevice::PS3GamepadDevice(bool wiirb) : m_wiirb(wiirb)
+PS3GamepadDevice::PS3GamepadDevice(bool wiirb, bool ps2_guitar) : m_wiirb(wiirb), m_ps2_guitar(ps2_guitar)
 {
 }
 void PS3GamepadDevice::initialize()
@@ -261,7 +262,7 @@ void PS3GamepadDevice::initialize()
         report->shifterStatus = G27_SHIFTER_DEFAULT_STATUS;
         return;
     }
-    if (uses_ps3_gamepad_report(subtype))
+    if (uses_ps3_gamepad_report())
     {
         PS3Gamepad_Data_t *report = (PS3Gamepad_Data_t *)m_initial_report;
         memset(report, 0, sizeof(PS3Gamepad_Data_t));
@@ -401,6 +402,14 @@ void PS3GamepadDevice::process(bool full_poll, bool send_events)
     memcpy(epin_buf, &m_initial_report, sizeof(m_initial_report));
     update_stagekit();
     MotionState motion;
+    // Gamepad mappings can be on a guitar too, and write the longer gamepad report
+    union
+    {
+        PS2Gamepad_Data_t gamepad;
+        PS2GuitarHeroGuitar_Data_t guitar;
+    } ps2 = {};
+    PS3GuitarHeroGuitar_Data_t ps3_guitar = {};
+    ps2.guitar.whammy = 0x7f;
     // Profiles are attached after construction, so this can't be cached in the constructor
     bool has_slider = false;
     for (const auto &profile : profiles)
@@ -411,13 +420,30 @@ void PS3GamepadDevice::process(bool full_poll, bool send_events)
         for (const auto &mapping : profile->mappings)
         {
             mapping->update(full_poll, send_events);
-            mapping->update_ps3(epin_buf);
+            if (m_ps2_guitar)
+            {
+                mapping->update_ps2(reinterpret_cast<uint8_t *>(&ps2));
+                // for what a PS2 guitar doesn't have
+                mapping->update_ps3(reinterpret_cast<uint8_t *>(&ps3_guitar));
+            }
+            else
+            {
+                mapping->update_ps3(epin_buf);
+            }
             mapping->update_motion(motion);
         }
         for (const auto &led : profile->leds)
         {
             led->update(full_poll, send_events);
         }
+    }
+    if (m_ps2_guitar)
+    {
+        // The touch pedal is R1
+        ps2.guitar.rightShoulder |= ps3_guitar.rightShoulder;
+        auto *report = reinterpret_cast<PS3Gamepad_Data_t *>(epin_buf);
+        ps2_guitar_to_ds3(ps2.guitar, *report);
+        report->guide = ps3_guitar.guide;
     }
     if (subtype == Wheel)
     {
@@ -439,7 +465,7 @@ void PS3GamepadDevice::process(bool full_poll, bool send_events)
     }
     if (subtype != PowerGigGuitar && subtype != PowerGigDrum)
     {
-        if (uses_ps3_gamepad_report(subtype))
+        if (uses_ps3_gamepad_report())
         {
             write_ps3_motion(epin_buf, offsetof(PS3Gamepad_Data_t, accelX), motion, true);
         }
@@ -449,7 +475,7 @@ void PS3GamepadDevice::process(bool full_poll, bool send_events)
         }
     }
 
-    if (uses_ps3_gamepad_report(subtype))
+    if (uses_ps3_gamepad_report())
     {
         // a DualShock 3 only says charging or charged on USB
         ((PS3Gamepad_Data_t *)epin_buf)->battery_status = BatteryManager::instance().ps3_status();
@@ -492,7 +518,7 @@ void PS3GamepadDevice::process(bool full_poll, bool send_events)
 
 size_t PS3GamepadDevice::compatible_section_descriptor(uint8_t *dest, size_t remaining)
 {
-    if (subtype != GuitarHeroGuitar && subtype != Wheel && !uses_ps3_gamepad_report(subtype))
+    if (subtype != GuitarHeroGuitar && subtype != Wheel && !uses_ps3_gamepad_report())
     {
         OS_COMPATIBLE_SECTION section = {
             FirstInterfaceNumber : interface_id,
@@ -512,7 +538,7 @@ size_t PS3GamepadDevice::config_descriptor(uint8_t *dest, size_t remaining)
 {
     // IN endpoint first, as on the real controllers: games that claim a device with their own driver rather than the
     // PS3's (GHL does) may only configure it that way. The wheel and DS3 layouts have no interface string.
-    const bool gamepad_report = subtype == Wheel || uses_ps3_gamepad_report(subtype);
+    const bool gamepad_report = subtype == Wheel || uses_ps3_gamepad_report();
     uint8_t desc[] = {TUD_HID_INOUT_DESCRIPTOR_IN_FIRST(interface_id, (uint8_t)(gamepad_report ? 0 : m_strid), HID_ITF_PROTOCOL_NONE,
                                                         report_desc_len(), m_epout, m_epin, CFG_TUD_HID_EP_BUFSIZE, 1)};
     assert(sizeof(desc) <= remaining);
@@ -567,7 +593,7 @@ void PS3GamepadDevice::device_descriptor(tusb_desc_device_t *desc)
         }
     }
 
-    switch (subtype)
+    switch (reported_subtype())
     {
     case Dancepad:
     case StageKit:
@@ -650,7 +676,7 @@ const uint8_t *PS3GamepadDevice::report_descriptor()
     {
         return desc_hid_report_g27;
     }
-    if (uses_ps3_gamepad_report(subtype))
+    if (uses_ps3_gamepad_report())
     {
         return desc_hid_report_ps3_gamepad;
     }
@@ -666,7 +692,7 @@ uint16_t PS3GamepadDevice::report_desc_len()
     {
         return sizeof(desc_hid_report_g27);
     }
-    if (uses_ps3_gamepad_report(subtype))
+    if (uses_ps3_gamepad_report())
     {
         return sizeof(desc_hid_report_ps3_gamepad);
     }
@@ -735,7 +761,7 @@ uint16_t PS3GamepadDevice::get_report(uint8_t report_id, hid_report_type_t repor
         memcpy(buffer, ps3_feature_01, sizeof(ps3_feature_01));
         return sizeof(ps3_feature_01);
     case ReportId::ReportIdPs3Feature: {
-        PS3FeatureReport report = ps3_feature_report(subtype);
+        PS3FeatureReport report = ps3_feature_report(reported_subtype());
         memcpy(buffer, &report, sizeof(report));
         switch (subtype)
         {
@@ -827,7 +853,7 @@ void PS3GamepadDevice::set_report(uint8_t report_id, hid_report_type_t report_ty
     case HID_REPORT_TYPE_OUTPUT: {
         // rumble / led packets will be here
 
-        if (uses_ps3_gamepad_report(subtype))
+        if (uses_ps3_gamepad_report())
         {
             if (bufsize >= 4 && buffer[0] == PS3_RUMBLE_ID && buffer[1] == SANTROLLER_LED_ID)
             {

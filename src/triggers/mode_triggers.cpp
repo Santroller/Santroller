@@ -45,6 +45,7 @@ bool UsbModeActivationTrigger::validate(bool claim_device, bool full_poll, bool 
             matched = m_config.consoleType == ConsoleXboxOne;
             break;
         case ModePs3:
+        case ModePs2OnPs3:
             matched = m_config.consoleType == ConsolePS3;
             break;
         case ModePs4:

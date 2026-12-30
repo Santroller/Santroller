@@ -1,4 +1,5 @@
 #include "config/mapping_factory.hpp"
+#include "config/console_modes.hpp"
 #include "managers/config_manager.hpp"
 #include "profiles/profile.hpp"
 #include "mappings/mapping.hpp"
@@ -68,7 +69,7 @@ std::unique_ptr<Mapping> MappingFactory::create_mapping(
             }
         }
         if (profile->subtype == Gamepad &&
-            config_mgr.get_requested_mode() == ModePs3)
+            is_ps3_mode(config_mgr.get_requested_mode()))
         {
             return std::make_unique<PS3GamepadAxisMapping>(proto_mapping, std::move(input), mapping_id, profile);
         }
@@ -150,7 +151,7 @@ std::unique_ptr<Mapping> MappingFactory::create_mapping(
         }
         // PS3 gamepads use a totally different report format
         if (profile->subtype == Gamepad &&
-            config_mgr.get_requested_mode() == ModePs3)
+            is_ps3_mode(config_mgr.get_requested_mode()))
         {
             return std::make_unique<PS3GamepadButtonMapping>(proto_mapping, std::move(input), mapping_id, profile);
         }

@@ -313,6 +313,9 @@ enum ConsoleMode {
     ModeKeyboardMania = 13;
     // A Wii U GameCube adapter (WUP-028) with the controller in port 1. Never detected, a profile has to force it
     ModeGameCubeAdapter = 14;
+    // A PS2 Guitar Hero guitar, for PS2 games running on a PS3. Never detected, a profile has to force it.
+    // Anything but a Guitar Hero guitar is the same as in ModePs3
+    ModePs2OnPs3 = 15;
 };
 
 enum ConsoleType {

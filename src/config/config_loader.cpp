@@ -239,6 +239,7 @@ bool ConfigLoader::apply(const ConfigImage &image, ConsoleMode current_mode)
     case ModeXboxOne:
     case ModeWiiRb:
     case ModePs3:
+    case ModePs2OnPs3:
     case ModePs4:
     case ModePs5:
     case ModeSwitch:

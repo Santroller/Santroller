@@ -1,4 +1,5 @@
 #include "config/instance_factory.hpp"
+#include "config/console_modes.hpp"
 #include "managers/profile_manager.hpp"
 #include "managers/config_manager.hpp"
 #include "managers/device_manager.hpp"
@@ -221,9 +222,9 @@ std::shared_ptr<Instance> InstanceFactory::create_instance(
                 return nullptr;
             }
         }
-        if (usb_mode == ModePs3 && !microphone)
+        if (is_ps3_mode(usb_mode) && !microphone)
         {
-            auto existing_dev = profile_mgr.get_emulated_device(ModePs3);
+            auto existing_dev = profile_mgr.get_emulated_device(usb_mode);
             if (existing_dev)
             {
                 printf("multi PS3 unsupported\r\n");
@@ -279,7 +280,7 @@ static std::shared_ptr<UsbDevice> make_usb_instance(ConsoleMode mode, SubType su
         instance = std::make_shared<UsbMicDevice>();
     }
     // One portal does for all of these. A PC gets it from a rule forcing PS3 mode, or RPCS3 asking for that
-    else if (is_toy_portal(subtype) && (mode == ModePs3 || mode == ModePs4 || mode == ModePs5 || mode == ModeWiiRb))
+    else if (is_toy_portal(subtype) && (is_ps3_mode(mode) || mode == ModePs4 || mode == ModePs5 || mode == ModeWiiRb))
     {
         instance = std::make_shared<ToyPortalDevice>();
     }
@@ -327,6 +328,10 @@ static std::shared_ptr<UsbDevice> make_usb_instance(ConsoleMode mode, SubType su
 
         case ModePs3:
             instance = std::make_shared<PS3GamepadDevice>(false);
+            break;
+
+        case ModePs2OnPs3:
+            instance = std::make_shared<PS3GamepadDevice>(false, subtype == SubType_GuitarHeroGuitar);
             break;
 
         case ModePs4:

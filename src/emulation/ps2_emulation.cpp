@@ -9,7 +9,7 @@
 #include "devices/ps2_emulation.hpp"
 #include "managers/device_manager.hpp"
 #include "utils.h"
-const uint8_t guitar_dpad_bindings[] = {0x80, 0x23, 0xaa, 0x20, 0x58, 0x1c, 0x4b, 0x1a, 0xec, 0x23, 0xa1, 0x20, 0x55, 0x1b, 0x49, 0x1a};
+#include "protocols/ps2_guitar_on_ps3.hpp"
 Ps2EmulationDeviceInstance::Ps2EmulationDeviceInstance(proto_PSXEmulationDevice device)
     : m_device(device)
 {
@@ -122,7 +122,7 @@ void Ps2EmulationDeviceInstance::process(bool full_poll, bool send_events)
     if (subtype == GuitarHeroGuitar)
     {
         PS2GuitarHeroGuitar_Data_t *report = (PS2GuitarHeroGuitar_Data_t *)m_buffer;
-        report->dpad = guitar_dpad_bindings[report->dpad & 0x0F];
+        report->dpad = ps2_guitar_dpad_bindings[report->dpad & 0x0F];
     }
     // The device can be rewired or removed while this instance still exists
     auto psx_dev = m_psx_dev.lock();

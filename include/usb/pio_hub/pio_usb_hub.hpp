@@ -1,6 +1,7 @@
 #pragma once
 #include <memory>
 #include <stdint.h>
+#include "config/console_modes.hpp"
 #include "enums.pb.h"
 #include "pio_usb_configuration.h"
 #include "usb/pio_hub/control_pipe.hpp"
@@ -27,7 +28,7 @@ public:
     // be shared
     static bool carries_mode(ConsoleMode mode)
     {
-        return mode == ModePs3 || mode == ModePs4 || mode == ModeSwitch || mode == ModeWiiRb || mode == ModeOgXbox;
+        return is_ps3_mode(mode) || mode == ModePs4 || mode == ModeSwitch || mode == ModeWiiRb || mode == ModeOgXbox;
     }
 
     // pullup_pin drives the 1.5k resistor on D+ that announces the hub, -1 if

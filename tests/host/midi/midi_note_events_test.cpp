@@ -21,7 +21,8 @@ protected:
 
 TEST_F(MidiNoteEvents, NoEventsYet)
 {
-    uint16_t sequence = 0, velocity = 0xFFFF;
+    uint32_t sequence = 0;
+    uint16_t velocity = 0xFFFF;
     EXPECT_FALSE(h.midi.consume_midi_note_event(0, 0x3C, sequence, velocity));
     EXPECT_FALSE(h.midi.peek_midi_note_event(0, 0x3C, sequence, velocity));
     EXPECT_EQ(sequence, 0);
@@ -31,7 +32,8 @@ TEST_F(MidiNoteEvents, NoEventsYet)
 TEST_F(MidiNoteEvents, VelocityIsScaledUpTo16Bits)
 {
     note_on(0, 0x3C, 0x7F);
-    uint16_t sequence = 0, velocity = 0;
+    uint32_t sequence = 0;
+    uint16_t velocity = 0;
     ASSERT_TRUE(h.midi.consume_midi_note_event(0, 0x3C, sequence, velocity));
     EXPECT_EQ(velocity, 0x7F << 9);
 }
@@ -44,7 +46,8 @@ TEST_F(MidiNoteEvents, ConsumeReturnsEachHitOldestFirst)
     note_on(0, 0x26, 0x20);
     h.feed({0x90, 0x26, 0x00});
     note_on(0, 0x26, 0x30);
-    uint16_t sequence = 0, velocity = 0;
+    uint32_t sequence = 0;
+    uint16_t velocity = 0;
     ASSERT_TRUE(h.midi.consume_midi_note_event(0, 0x26, sequence, velocity));
     EXPECT_EQ(velocity, 0x10 << 9);
     ASSERT_TRUE(h.midi.consume_midi_note_event(0, 0x26, sequence, velocity));
@@ -62,9 +65,10 @@ TEST_F(MidiNoteEvents, SequenceNumbersIncrease)
 {
     note_on(0, 0x26, 0x10);
     note_on(0, 0x26, 0x20);
-    uint16_t sequence = 0, velocity = 0;
+    uint32_t sequence = 0;
+    uint16_t velocity = 0;
     ASSERT_TRUE(h.midi.consume_midi_note_event(0, 0x26, sequence, velocity));
-    uint16_t first = sequence;
+    uint32_t first = sequence;
     ASSERT_TRUE(h.midi.consume_midi_note_event(0, 0x26, sequence, velocity));
     EXPECT_GT(sequence, first);
 }
@@ -73,7 +77,8 @@ TEST_F(MidiNoteEvents, EachReaderKeepsItsOwnPlace)
 {
     note_on(0, 0x26, 0x10);
     note_on(0, 0x26, 0x20);
-    uint16_t a = 0, b = 0, velocity = 0;
+    uint32_t a = 0, b = 0;
+    uint16_t velocity = 0;
     ASSERT_TRUE(h.midi.consume_midi_note_event(0, 0x26, a, velocity));
     ASSERT_TRUE(h.midi.consume_midi_note_event(0, 0x26, a, velocity));
     // consuming doesn't remove anything, b still sees both hits
@@ -89,7 +94,8 @@ TEST_F(MidiNoteEvents, EventsAreForOneChannelAndNote)
     note_on(0, 0x26, 0x10);
     note_on(1, 0x26, 0x20);
     note_on(0, 0x27, 0x30);
-    uint16_t sequence = 0, velocity = 0;
+    uint32_t sequence = 0;
+    uint16_t velocity = 0;
     ASSERT_TRUE(h.midi.consume_midi_note_event(1, 0x26, sequence, velocity));
     EXPECT_EQ(velocity, 0x20 << 9);
     EXPECT_FALSE(h.midi.consume_midi_note_event(1, 0x26, sequence, velocity));
@@ -104,7 +110,8 @@ TEST_F(MidiNoteEvents, EventsAreForOneChannelAndNote)
 TEST_F(MidiNoteEvents, OnlyNoteOnsAreQueued)
 {
     h.feed({0x80, 0x26, 0x40, 0x90, 0x26, 0x00, 0xB0, 0x26, 0x40, 0xA0, 0x26, 0x40});
-    uint16_t sequence = 0, velocity = 0;
+    uint32_t sequence = 0;
+    uint16_t velocity = 0;
     EXPECT_FALSE(h.midi.consume_midi_note_event(0, 0x26, sequence, velocity));
 }
 
@@ -113,13 +120,14 @@ TEST_F(MidiNoteEvents, PeekReturnsTheNewestHit)
     note_on(0, 0x26, 0x10);
     note_on(0, 0x26, 0x20);
     note_on(0, 0x27, 0x30);
-    uint16_t sequence = 0, velocity = 0;
+    uint32_t sequence = 0;
+    uint16_t velocity = 0;
     ASSERT_TRUE(h.midi.peek_midi_note_event(0, 0x26, sequence, velocity));
     EXPECT_EQ(velocity, 0x20 << 9);
     // nothing newer than that
     EXPECT_FALSE(h.midi.peek_midi_note_event(0, 0x26, sequence, velocity));
     // peeking doesn't affect consumers
-    uint16_t consumed = 0;
+    uint32_t consumed = 0;
     ASSERT_TRUE(h.midi.consume_midi_note_event(0, 0x26, consumed, velocity));
     EXPECT_EQ(velocity, 0x10 << 9);
 }
@@ -132,7 +140,8 @@ TEST_F(MidiNoteEvents, FullQueueDropsTheOldestEvent)
     {
         note_on(0, 0x26, static_cast<uint8_t>(i + 1));
     }
-    uint16_t sequence = 0, velocity = 0;
+    uint32_t sequence = 0;
+    uint16_t velocity = 0;
     for (size_t i = 1; i <= capacity; i++)
     {
         ASSERT_TRUE(h.midi.consume_midi_note_event(0, 0x26, sequence, velocity)) << i;
@@ -148,7 +157,8 @@ TEST_F(MidiNoteEvents, FullQueueForgetsHitsOnOtherNotes)
     {
         note_on(0, 0x26, 0x40);
     }
-    uint16_t sequence = 0, velocity = 0;
+    uint32_t sequence = 0;
+    uint16_t velocity = 0;
     EXPECT_FALSE(h.midi.consume_midi_note_event(0, 0x24, sequence, velocity));
     EXPECT_FALSE(h.midi.peek_midi_note_event(0, 0x24, sequence, velocity));
     // the note itself is still held
@@ -158,7 +168,8 @@ TEST_F(MidiNoteEvents, FullQueueForgetsHitsOnOtherNotes)
 TEST_F(MidiNoteEvents, QueueWrapsAroundRepeatedly)
 {
     // keep a reader up to date while the ring buffer goes round many times
-    uint16_t sequence = 0, velocity = 0;
+    uint32_t sequence = 0;
+    uint16_t velocity = 0;
     for (int i = 0; i < 1000; i++)
     {
         uint8_t hit = static_cast<uint8_t>(i % 127 + 1);
@@ -169,10 +180,30 @@ TEST_F(MidiNoteEvents, QueueWrapsAroundRepeatedly)
     }
 }
 
-TEST_F(MidiNoteEvents, SequenceNumbersWrapAround)
+TEST_F(MidiNoteEvents, NoteIsStillSeenAfterManyHitsOnOthers)
 {
-    // the 16 bit sequence wraps after 65536 hits; a reader that keeps up never notices
-    uint16_t sequence = 0, velocity = 0;
+    // a crash that sits out a long session while the snare is played, past where 16 bits would wrap
+    for (int others : {32767, 40000, 65536, 100000})
+    {
+        uint32_t sequence = h.midi.midi_note_event_sequence();
+        uint16_t velocity = 0;
+        h.feed({0x90});
+        for (int i = 0; i < others; i++)
+        {
+            h.feed({0x26, 0x40});
+        }
+        EXPECT_FALSE(h.midi.consume_midi_note_event(0, 0x31, sequence, velocity)) << others;
+        note_on(0, 0x31, 0x7F);
+        EXPECT_TRUE(h.midi.consume_midi_note_event(0, 0x31, sequence, velocity)) << others;
+        EXPECT_EQ(velocity, 0x7F << 9) << others;
+    }
+}
+
+TEST_F(MidiNoteEvents, ManyHitsInARow)
+{
+    // more hits than 16 bits can count
+    uint32_t sequence = 0;
+    uint16_t velocity = 0;
     h.feed({0x90});
     for (int i = 0; i < 70000; i++)
     {

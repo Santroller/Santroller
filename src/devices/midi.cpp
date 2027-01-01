@@ -146,12 +146,12 @@ void MidiDevice::update(bool full_poll, bool send_events)
         [this](uint8_t channel) { mark_channel_seen(channel); });
 }
 
-bool MidiDevice::consume_midi_note_event(uint8_t channel, uint8_t note, uint16_t &sequence, uint16_t &velocity)
+bool MidiDevice::consume_midi_note_event(uint8_t channel, uint8_t note, uint32_t &sequence, uint16_t &velocity)
 {
     return m_midi.consume_midi_note_event(channel, note, sequence, velocity);
 }
 
-bool MidiDevice::peek_midi_note_event(uint8_t channel, uint8_t note, uint16_t &sequence, uint16_t &velocity) const
+bool MidiDevice::peek_midi_note_event(uint8_t channel, uint8_t note, uint32_t &sequence, uint16_t &velocity) const
 {
     return m_midi.peek_midi_note_event(channel, note, sequence, velocity);
 }

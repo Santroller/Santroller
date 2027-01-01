@@ -59,8 +59,8 @@ private:
     proto_MidiNoteInput m_input;
     std::shared_ptr<MidiDevice> m_device;
     Profile *m_profile;
-    uint16_t m_last_event_sequence = 0;
-    uint16_t m_last_ui_event_sequence = 0;
+    uint32_t m_last_event_sequence = 0;
+    uint32_t m_last_ui_event_sequence = 0;
     uint32_t m_device_id;
     DeviceSlotKind m_slot_kind;
 };

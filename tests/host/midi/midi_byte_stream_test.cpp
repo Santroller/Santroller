@@ -12,7 +12,7 @@ class MidiByteStream : public ::testing::Test
 protected:
     MidiHarness h{false};
 
-    bool note_event(uint8_t channel, uint8_t note, uint16_t &sequence)
+    bool note_event(uint8_t channel, uint8_t note, uint32_t &sequence)
     {
         uint16_t velocity;
         return h.midi.consume_midi_note_event(channel, note, sequence, velocity);
@@ -143,7 +143,7 @@ TEST_F(MidiByteStream, SysexCancelsRunningStatus)
 {
     h.feed({0x90, 0x3C, 0x64, 0xF0, 0x01, 0xF7, 0x3E, 0x64});
     EXPECT_EQ(h.midi.read_midi_note(0, 0x3E), 0);
-    uint16_t sequence = 0;
+    uint32_t sequence = 0;
     EXPECT_FALSE(note_event(0, 0x3E, sequence));
 }
 

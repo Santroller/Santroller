@@ -109,13 +109,13 @@ public:
         }
     }
 
-    bool consume_midi_note_event(uint8_t channel, uint8_t note, uint16_t &sequence, uint16_t &velocity)
+    bool consume_midi_note_event(uint8_t channel, uint8_t note, uint32_t &sequence, uint16_t &velocity)
     {
         for (size_t index = 0; index < midiNoteEventCount; index++)
         {
             const MidiNoteEvent &event = midiNoteEvents[(midiNoteEventHead + index) % MIDI_NOTE_EVENT_CAPACITY];
             if (event.channel == channel && event.note == note &&
-                static_cast<int16_t>(event.sequence - sequence) > 0)
+                static_cast<int32_t>(event.sequence - sequence) > 0)
             {
                 sequence = event.sequence;
                 velocity = static_cast<uint16_t>(event.velocity) << 9;
@@ -124,13 +124,13 @@ public:
         }
         return false;
     }
-    bool peek_midi_note_event(uint8_t channel, uint8_t note, uint16_t &sequence, uint16_t &velocity) const
+    bool peek_midi_note_event(uint8_t channel, uint8_t note, uint32_t &sequence, uint16_t &velocity) const
     {
         for (size_t index = midiNoteEventCount; index > 0; --index)
         {
             const MidiNoteEvent &event = midiNoteEvents[(midiNoteEventHead + index - 1) % MIDI_NOTE_EVENT_CAPACITY];
             if (event.channel == channel && event.note == note &&
-                static_cast<int16_t>(event.sequence - sequence) > 0)
+                static_cast<int32_t>(event.sequence - sequence) > 0)
             {
                 sequence = event.sequence;
                 velocity = static_cast<uint16_t>(event.velocity) << 9;
@@ -161,13 +161,13 @@ public:
     }
 
     // For input detection: the note on events newer than sequence, oldest first, moving sequence up to each
-    uint16_t midi_note_event_sequence() const { return midiNoteEventSequence; }
-    bool next_midi_note_event(uint16_t &sequence, uint8_t &channel, uint8_t &note) const
+    uint32_t midi_note_event_sequence() const { return midiNoteEventSequence; }
+    bool next_midi_note_event(uint32_t &sequence, uint8_t &channel, uint8_t &note) const
     {
         for (size_t index = 0; index < midiNoteEventCount; index++)
         {
             const MidiNoteEvent &event = midiNoteEvents[(midiNoteEventHead + index) % MIDI_NOTE_EVENT_CAPACITY];
-            if (static_cast<int16_t>(event.sequence - sequence) > 0)
+            if (static_cast<int32_t>(event.sequence - sequence) > 0)
             {
                 sequence = event.sequence;
                 channel = event.channel;
@@ -262,7 +262,9 @@ public:
 private:
     struct MidiNoteEvent
     {
-        uint16_t sequence;
+        // 32 bit, as a note that isn't played for half the sequence's range would have its next hits look
+        // older than its last one, and be ignored. 16 bits only took 32768 hits on other notes
+        uint32_t sequence;
         uint8_t channel;
         uint8_t note;
         uint8_t velocity;
@@ -270,7 +272,7 @@ private:
     MidiNoteEvent midiNoteEvents[MIDI_NOTE_EVENT_CAPACITY];
     uint8_t midiNoteEventHead = 0;
     uint8_t midiNoteEventCount = 0;
-    uint16_t midiNoteEventSequence = 0;
+    uint32_t midiNoteEventSequence = 0;
     uint16_t midiPitchWheel[16];
     // how many notes are held, on any channel
     uint16_t heldNotes = 0;

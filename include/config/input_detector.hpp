@@ -73,7 +73,7 @@ private:
     uint32_t m_keys_held[8];
     // MIDI: how far through the device's note events and changes the detect has looked, and the
     // value each control moved so far started at
-    uint16_t m_midi_note_sequence;
+    uint32_t m_midi_note_sequence;
     uint16_t m_midi_control_sequence;
     uint16_t m_midi_pitch_bend_sequence;
     MidiStart m_midi_starts[MAX_MIDI_STARTS];

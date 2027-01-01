@@ -26,7 +26,8 @@ private:
     bool is_output() const { return is_output(m_device); }
     void send_output();
     proto_SerialMidiDevice m_device;
-    MidiStaticBuffers<32, 0, 32, 1> m_midi_buffers;
+    // 256 bytes is about 80ms of MIDI at full rate, so a busy main loop does not drop notes
+    MidiStaticBuffers<256, 0, 32, 1> m_midi_buffers;
     MidiState m_state;
     MidiOutput m_output;
     // Where it's up to in the passthrough ring of the instance it last read one from

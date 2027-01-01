@@ -88,7 +88,8 @@ TEST_P(MidiMessages, NoteOnWithZeroVelocityIsANoteOff)
     send({{0x91, 0x3C, 0x00}});
     EXPECT_EQ(h.midi.read_midi_note(1, 0x3C), 0);
     // and it isn't a new note event
-    uint16_t sequence = 0, velocity = 0;
+    uint32_t sequence = 0;
+    uint16_t velocity = 0;
     ASSERT_TRUE(h.midi.consume_midi_note_event(1, 0x3C, sequence, velocity));
     EXPECT_EQ(velocity, 0x64 << 9);
     EXPECT_FALSE(h.midi.consume_midi_note_event(1, 0x3C, sequence, velocity));
@@ -240,7 +241,8 @@ TEST_P(MidiMessages, LongSysexPayloadIsNotParsedAsChannelMessages)
     EXPECT_EQ(h.midi.read_midi_note(1, 0x10), 0);
     EXPECT_EQ(h.midi.read_midi_note(1, 0x3C), 0x64);
     EXPECT_EQ(h.midi.read_midi_note(1, 0x3E), 0x64);
-    uint16_t sequence = 0, velocity = 0;
+    uint32_t sequence = 0;
+    uint16_t velocity = 0;
     EXPECT_FALSE(h.midi.peek_midi_note_event(1, 0x10, sequence, velocity));
 }
 

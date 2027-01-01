@@ -9,7 +9,7 @@ TEST(MidiDetection, WalksNoteOnsAfterTheStartingSequence)
 {
     MidiHarness h{false};
     h.feed({0x90, 0x24, 0x40});
-    uint16_t sequence = h.midi.midi_note_event_sequence();
+    uint32_t sequence = h.midi.midi_note_event_sequence();
     uint8_t channel = 0, note = 0;
     EXPECT_FALSE(h.midi.next_midi_note_event(sequence, channel, note));
 
@@ -29,7 +29,7 @@ TEST(MidiDetection, WalksNoteOnsAfterTheStartingSequence)
 TEST(MidiDetection, NoteOnWithZeroVelocityIsNotAHit)
 {
     MidiHarness h{false};
-    uint16_t sequence = h.midi.midi_note_event_sequence();
+    uint32_t sequence = h.midi.midi_note_event_sequence();
     h.feed({0x90, 0x24, 0x00});
     uint8_t channel = 0, note = 0;
     EXPECT_FALSE(h.midi.next_midi_note_event(sequence, channel, note));

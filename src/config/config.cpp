@@ -14,6 +14,7 @@
 #include "config/input_decoder.hpp"
 #include "config/input_factory.hpp"
 #include "config/led_factory.hpp"
+#include "config/mapping_disabled.hpp"
 #include "config/mapping_factory.hpp"
 #include "config/profile_opts.hpp"
 #include "config/trigger_factory.hpp"
@@ -156,6 +157,8 @@ struct ConfigDecodeContext
     std::array<uint16_t, 7> slot_counts{};
     // The position of the next LED in the profile's config, which the tool knows it by
     uint32_t next_led_id = 0;
+    // The same for mappings
+    uint32_t next_mapping_id = 0;
     // Adding the global profile's mappings and LEDs to this profile. Its LEDs give way to the profile's own,
     // the first own_led_count of its LEDs
     bool merging_global = false;
@@ -417,6 +420,12 @@ bool load_mapping(pb_istream_t *stream, const pb_field_t *field, void **arg)
     {
         return true;
     }
+    // Counted even when it isn't loaded, so the mappings after it keep the ids the tool knows them by
+    const uint32_t mapping_id = context->next_mapping_id++;
+    if (mapping_disabled(*stream))
+    {
+        return true;
+    }
     auto profile = context->profile;
     // Static as this sits at the bottom of a deep nested decode on core0's 4k
     // stack, and the PIO USB SOF IRQ stacks on top of that. load_mapping never
@@ -466,7 +475,6 @@ bool load_mapping(pb_istream_t *stream, const pb_field_t *field, void **arg)
 
     std::unique_ptr<Input> input =
         make_input(proto_mapping.input, *context, stream);
-    size_t mapping_id = profile->mappings.size();
 
     auto mapping = MappingFactory::create_mapping(proto_mapping, profile,
                                                   std::move(input), mapping_id);

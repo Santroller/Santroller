@@ -184,6 +184,10 @@ std::unique_ptr<Mapping> MappingFactory::create_mapping(
         return std::make_unique<ProGuitarButtonMapping>(proto_mapping, std::move(input), mapping_id, profile);
 
     case proto_Output_proAxis_tag:
+        if (profile->subtype == PowerGigGuitar)
+        {
+            return std::make_unique<PowerGigGuitarStringMapping>(proto_mapping, std::move(input), mapping_id, profile);
+        }
         return std::make_unique<ProGuitarAxisMapping>(proto_mapping, std::move(input), mapping_id, profile);
 
     case proto_Output_djhButton_tag:

@@ -165,6 +165,17 @@ TEST_F(GamepadAxis, HidInstrumentSticksPressTheDpad)
     }
 }
 
+TEST_F(GamepadAxis, PowerGigJoystickIsTheRightStickOnPS3)
+{
+    profile = make_profile(PowerGigGuitar);
+    Report<PS3PowerGigGuitar_Data_t> report;
+    axis(Gamepad_RightStickX, UINT16_MAX)->update_ps3(report.buf());
+    axis(Gamepad_RightStickY, 0)->update_ps3(report.buf());
+    EXPECT_EQ(report->rightStickX, 0xFF);
+    EXPECT_EQ(report->rightStickY, 0xFF);
+    EXPECT_EQ(report.buf()[2], 0) << "the stick must not press the dpad";
+}
+
 TEST_F(GamepadAxis, Santroller2HostReadsXInputYAxesBack)
 {
     // With "invert Y axis" on, HIDGamepadDevice::process flips a gamepad's Y axes back to

@@ -425,6 +425,8 @@ message Mapping {
   optional RapidTrigger rapidTrigger = 70;
   // Buttons and axes: whether the debounce time holds releases, delays presses, or outputs an impulse
   optional DebounceMode debounceMode = 71;
+  // Turned off: kept in the config, but the firmware doesn't load it
+  optional bool disabled = 72;
 }
 
 // Each filter is off unless it is set. They run in the order listed, on the raw 0 - 65535 value.

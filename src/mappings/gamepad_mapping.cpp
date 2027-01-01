@@ -31,7 +31,8 @@ static int16_t invert_signed_axis(int16_t value)
 // areas (drum velocities, whammy and tilt, frets, turntable velocities...), GIP instruments aren't
 // gamepad shaped at all, PS3 instruments mostly use the right stick bytes (whammy, the GH slider,
 // the GH kit's MIDI byte), GHL keeps its strum bar and whammy in the sticks everywhere, and PS2
-// guitars keep the slider, whammy and their dpad there.
+// guitars keep the slider, whammy and their dpad there. A PowerGig guitar has a real joystick, which
+// is the right stick on PS3.
 static uint8_t conflicting_sticks(GamepadAxisMapping::StickOutput output, SubType subtype)
 {
     using StickOutput = GamepadAxisMapping::StickOutput;
@@ -67,7 +68,6 @@ static uint8_t conflicting_sticks(GamepadAxisMapping::StickOutput output, SubTyp
             return LEFT | RIGHT;
         case GuitarHeroGuitar:
         case RockBandGuitar:
-        case PowerGigGuitar:
         case GuitarHeroDrums:
         case DjHeroTurntable:
         case ProKeys:

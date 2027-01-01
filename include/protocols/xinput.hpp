@@ -52,6 +52,9 @@ enum
     XINPUT_ARCADE_PAD = 19,
     XINPUT_TURNTABLE = 23,
     XINPUT_PRO_GUITAR = 25,
+    // Activision Top Shot gun and fishing pole, named in the console's own instrument table
+    XINPUT_TOP_SHOT_GUN = 29,
+    XINPUT_FISHING_POLE = 30,
     XINPUT_DISNEY_INFINITY_AND_LEGO_DIMENSIONS = 33,
     // THQ uDraw GameTablet
     XINPUT_DRAWING_TABLET = 35,
@@ -72,6 +75,9 @@ inline SubType get_subtype_from_xinput(uint8_t subtype)
     {
     case XINPUT_ARCADE_PAD:
     case XINPUT_GAMEPAD:
+    // no mapping of their own until their reports have been captured
+    case XINPUT_TOP_SHOT_GUN:
+    case XINPUT_FISHING_POLE:
         return Gamepad;
     case XINPUT_WHEEL:
         return Wheel;

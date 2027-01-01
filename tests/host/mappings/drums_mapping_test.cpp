@@ -326,6 +326,41 @@ TEST_F(Drums, PowerGigPS3Pressure)
     hit<PowerGigDrumsAxisMapping>(rb_drum(RockBandDrums_BluePad), 0x8000)->update_ps3(report.buf());
     EXPECT_EQ(report->pressure_blue, 0x80);
     EXPECT_TRUE(report->left_blue);
+    // A capture of the real kit has the colour button and the pad flag set along with the pressure
+    EXPECT_TRUE(report->x);
+    EXPECT_TRUE(report->padFlag);
+}
+
+TEST_F(Drums, PowerGigPS3ColourButtons)
+{
+    profile->subtype = PowerGigDrum;
+    Report<PS3PowerGigDrums_Data_t> report;
+    hit<PowerGigDrumsAxisMapping>(rb_drum(RockBandDrums_YellowPad), UINT16_MAX)->update_ps3(report.buf());
+    // Byte 0 and 1 as captured on a yellow hit with pressure
+    EXPECT_EQ(report.buf()[0], 0x08);
+    EXPECT_EQ(report.buf()[1], 0x04);
+    hit<PowerGigDrumsAxisMapping>(rb_drum(RockBandDrums_RedPad), UINT16_MAX)->update_ps3(report.buf());
+    hit<PowerGigDrumsAxisMapping>(rb_drum(RockBandDrums_GreenPad), UINT16_MAX)->update_ps3(report.buf());
+    EXPECT_TRUE(report->b);
+    EXPECT_TRUE(report->a);
+    EXPECT_FALSE(report->x);
+}
+
+TEST_F(Drums, PowerGigPS3KickIsNotThePadFlag)
+{
+    profile->subtype = PowerGigDrum;
+    for (auto [pedal, bit] : {std::pair{RockBandDrums_Kick1Pedal, 0x10}, std::pair{RockBandDrums_Kick2Pedal, 0x20}})
+    {
+        proto_Mapping config = trigger_config();
+        config.mapping.which_mapping = proto_Output_rbDrumButton_tag;
+        config.mapping.mapping.rbDrumButton = pedal;
+        auto kick = drive<PowerGigDrumsButtonMapping>(config, profile);
+        kick.set_digital(true);
+        Report<PS3PowerGigDrums_Data_t> report;
+        kick->update_ps3(report.buf());
+        EXPECT_EQ(report.buf()[0], bit);
+        EXPECT_EQ(report.buf()[1], 0);
+    }
 }
 
 // Cymbal glitch fix: Rock Band can't take two cymbals at once, or the green pad and cymbal

@@ -818,7 +818,7 @@ void PS3GamepadDevice::set_report(uint8_t report_id, hid_report_type_t report_ty
                 break;
             case PowerGigGuitar:
             case PowerGigDrum:
-                if (buffer[0] == 0xe9 && buffer[0] == 0x4d)
+                if (buffer[0] == 0xe9 && buffer[2] == 0x4d)
                 {
                     m_enabled = true;
                     m_pg_id = 0;

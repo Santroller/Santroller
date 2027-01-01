@@ -10,6 +10,8 @@
 #define POWERGIG_GUITAR_DISCONNECTED 0x0000
 #define POWERGIG_GUITAR_RB_COMPAT_MODE 0x0200
 #define POWERGIG_GUITAR_PG_MODE 0x0300
+#define POWERGIG_GUITAR_MAX_FRET 12
+#define POWERGIG_GUITAR_STRING_PICKED 0x10
 #define POWERGIG_DRUM_DISCONNECTED 0x0400
 #define POWERGIG_DRUM_RB_COMPAT_MODE 0x0600
 #define POWERGIG_DRUM_PG_MODE 0x0700
@@ -691,14 +693,15 @@ typedef struct
 
     uint8_t leftStickX;
     uint8_t leftStickY;
-    uint8_t whammy;
-    uint8_t pickup;
+    // The joystick on the body. Rock Band's whammy and pickup are in the same place.
+    uint8_t rightStickX;
+    uint8_t rightStickY;
 
     uint8_t pressure_dpadRight; // these are REQUIRED here otherwise the dpad wont work
     uint8_t pressure_dpadLeft;  // these are REQUIRED here otherwise the dpad wont work
     uint8_t pressure_dpadUp;    // these are REQUIRED here otherwise the dpad wont work
     uint8_t pressure_dpadDown;  // these are REQUIRED here otherwise the dpad wont work
-    uint8_t string_frets[6];    // only 00 - 0C, sometimes the 10 is set and i dont know what that means yet
+    uint8_t string_frets[6];    // high E first: fret held (00 - 0C), | 0x10 while the string is picked
     uint8_t unused2[2];
     // note that compared to the rb and gh reports, the endianness is swapped on these like the DS3 reports
     uint16_t mode;       // 0x0000 - guitar not connected to dongle, 0x0200 - guitar in rb mode, 0x0300 - guitar in pg mode
@@ -712,14 +715,14 @@ typedef struct
     uint8_t b : 1; // circle, red
     uint8_t y : 1; // triangle, yellow
 
-    uint8_t leftShoulder : 1; // orange, l1
-    uint8_t tilt : 1;         // tilt, r1
-    uint8_t solo : 1;         // l2
-    uint8_t : 1;              // r2
+    uint8_t kick1 : 1; // kick1, l1, assumed to match Rock Band
+    uint8_t kick2 : 1; // kick2, r1, assumed to match Rock Band
+    uint8_t : 1;       // l2
+    uint8_t : 1;       // r2
 
     uint8_t back : 1; // select
     uint8_t start : 1;
-    uint8_t leftThumbClick : 1; // velocity present?
+    uint8_t padFlag : 1; // left stick click, l3, set when a hit has pressure
     uint8_t : 1;
 
     uint8_t guide : 1;   // ps

@@ -16,6 +16,8 @@ TEST(XInput, SubtypeValues)
     EXPECT_EQ(XINPUT_DRUMS, 0x08);
     EXPECT_EQ(XINPUT_GUITAR_BASS, 0x0B);
     EXPECT_EQ(XINPUT_ARCADE_PAD, 0x13);
+    EXPECT_EQ(XINPUT_TOP_SHOT_GUN, 0x1D);
+    EXPECT_EQ(XINPUT_FISHING_POLE, 0x1E);
 }
 
 TEST(XInput, SubtypesRoundTrip)
@@ -43,6 +45,8 @@ TEST(XInput, SubtypesXInputCantTellApart)
     EXPECT_EQ(get_xinput_subtype(LegoDimensions), XINPUT_DISNEY_INFINITY_AND_LEGO_DIMENSIONS);
     EXPECT_EQ(get_subtype_from_xinput(XINPUT_GUITAR_BASS), RockBandGuitar);
     EXPECT_EQ(get_subtype_from_xinput(XINPUT_ARCADE_PAD), Gamepad);
+    EXPECT_EQ(get_subtype_from_xinput(XINPUT_TOP_SHOT_GUN), Gamepad);
+    EXPECT_EQ(get_subtype_from_xinput(XINPUT_FISHING_POLE), Gamepad);
 }
 
 TEST(XInput, GamepadLikeSubtypesAreGamepads)

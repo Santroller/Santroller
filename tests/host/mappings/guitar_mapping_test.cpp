@@ -569,8 +569,17 @@ TEST_F(Guitar, PowerGigPS3)
     Report<PS3PowerGigGuitar_Data_t> report;
     at<PowerGigGuitarAxisMapping>(rb_axis(RockBandGuitar_Whammy), UINT16_MAX)->update_ps3(report.buf());
     at<PowerGigGuitarAxisMapping>(rb_axis(RockBandGuitar_Pickup), 0x8000)->update_ps3(report.buf());
-    EXPECT_EQ(report->whammy, 0xFF);
-    EXPECT_EQ(report->pickup, 0x80);
+    EXPECT_EQ(report->rightStickX, 0xFF);
+    EXPECT_EQ(report->rightStickY, 0x80);
+}
+
+TEST_F(Guitar, PowerGigPS3TiltIsAThreshold)
+{
+    Report<PS3PowerGigGuitar_Data_t> report;
+    at<PowerGigGuitarAxisMapping>(rb_axis(RockBandGuitar_Tilt), 0x8100)->update_ps3(report.buf());
+    EXPECT_FALSE(report->tilt);
+    at<PowerGigGuitarAxisMapping>(rb_axis(RockBandGuitar_Tilt), 0xFE00)->update_ps3(report.buf());
+    EXPECT_TRUE(report->tilt);
 }
 
 // DJ Hero turntable
@@ -675,6 +684,42 @@ TEST_F(Guitar, ProGuitarFretsAreFiveBit)
     EXPECT_EQ(report->lowEFret, 31);
     EXPECT_EQ(report->highEFret, 16);
     EXPECT_EQ(report->aFret, 0);
+}
+
+TEST_F(Guitar, PowerGigStringsRunFromHighEToLowE)
+{
+    // captured from a real guitar: the 7th fret on low E is 07 in byte 16, and on high E in byte 11
+    const ProGuitarAxisType strings[] = {ProGuitar_LowEFret, ProGuitar_AFret, ProGuitar_DFret,
+                                         ProGuitar_GFret, ProGuitar_BFret, ProGuitar_HighEFret};
+    for (int i = 0; i < 6; i++)
+    {
+        Report<PS3PowerGigGuitar_Data_t> report;
+        at<PowerGigGuitarStringMapping>(pro_axis(strings[i]), 7 << 11)->update_ps3(report.buf());
+        for (int offset = 11; offset <= 16; offset++)
+        {
+            EXPECT_EQ(report.buf()[offset], offset == 16 - i ? 7 : 0) << "string " << i << " byte " << offset;
+        }
+    }
+}
+
+TEST_F(Guitar, PowerGigStringsStopAtTheTwelfthFret)
+{
+    Report<PS3PowerGigGuitar_Data_t> report;
+    at<PowerGigGuitarStringMapping>(pro_axis(ProGuitar_LowEFret), UINT16_MAX)->update_ps3(report.buf());
+    EXPECT_EQ(report->string_frets[5], 12);
+}
+
+TEST_F(Guitar, PowerGigPickedStringsSetABitAlongsideTheFret)
+{
+    // captured from a real guitar playing the game: 12 is low E picked at the 2nd fret, 10 is an open string
+    Report<PS3PowerGigGuitar_Data_t> report;
+    at<PowerGigGuitarStringMapping>(pro_axis(ProGuitar_LowEFretVelocity), UINT16_MAX)->update_ps3(report.buf());
+    at<PowerGigGuitarStringMapping>(pro_axis(ProGuitar_LowEFret), 2 << 11)->update_ps3(report.buf());
+    at<PowerGigGuitarStringMapping>(pro_axis(ProGuitar_HighEFretVelocity), 0x8000)->update_ps3(report.buf());
+    at<PowerGigGuitarStringMapping>(pro_axis(ProGuitar_AFretVelocity), 0)->update_ps3(report.buf());
+    EXPECT_EQ(report->string_frets[5], 0x12);
+    EXPECT_EQ(report->string_frets[0], 0x10);
+    EXPECT_EQ(report->string_frets[4], 0);
 }
 
 TEST_F(Guitar, ProGuitarVelocitiesAreSevenBit)

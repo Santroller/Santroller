@@ -19,6 +19,22 @@ static ADS1115 *ready_handlers[NUM_BANK0_GPIOS] = {};
 #define ADS1115_PROBE_RETRY_MS 500
 // add 200us delay between commands otherwise the ADS1115 is overwhelmed
 #define ADS1115_RETRY_US 200
+// The +-4.096V range reads 0.125mV a step, so an input at the 3.3V supply only gets to 26400. Scaled so that
+// reads as full scale, like the Pico's own ADC. Fixed point, rounded up so 3.3V gets all the way there.
+#define ADS1115_3V3_READING 26400
+#define ADS1115_SCALE_SHIFT 14
+#define ADS1115_SCALE (((UINT16_MAX << ADS1115_SCALE_SHIFT) + ADS1115_3V3_READING - 1) / ADS1115_3V3_READING)
+
+static __force_inline uint16_t scale_reading(int16_t value)
+{
+    // single ended inputs near GND can read slightly negative, which would wrap to full scale
+    if (value <= 0)
+    {
+        return 0;
+    }
+    uint32_t scaled = ((uint32_t)value * ADS1115_SCALE) >> ADS1115_SCALE_SHIFT;
+    return scaled > UINT16_MAX ? UINT16_MAX : scaled;
+}
 
 void __not_in_flash_func(ADS1115::schedule_us)(uint32_t delay_us)
 {
@@ -126,9 +142,7 @@ void __not_in_flash_func(ADS1115::process_data)(uint8_t addr, bool running, bool
             return;
         case ADS1115_POLL:
         {
-            // single ended inputs near GND can read slightly negative, which would wrap to full scale
-            int16_t value = (int16_t)((bufferRx[0] << 8) | bufferRx[1]);
-            inputs[current] = value < 0 ? 0 : value << 1;
+            inputs[current] = scale_reading((int16_t)((bufferRx[0] << 8) | bufferRx[1]));
             current++;
             if (current > 3)
             {

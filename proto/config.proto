@@ -417,6 +417,10 @@ message SellerConfig {
   required bytes logo = 1;
   required string name = 2;
   optional bytes favicon = 3;
+  // Where customers go for help: a web page, or an email address. Only the tool uses it
+  optional string helpLink = 4;
+  // What the button for helpLink says, if not the usual text
+  optional string helpText = 5;
 }
 // Written by the tool as the first field of a config with seller branding, whose GuiConfig entry it
 // puts last in the main config. A tool can then read the rest first, skipping the branding with

@@ -421,6 +421,8 @@ message SellerConfig {
   optional string helpLink = 4;
   // What the button for helpLink says, if not the usual text
   optional string helpText = 5;
+  // The tool's buttons and highlights, as #rrggbb
+  optional string primaryColor = 6;
 }
 // Written by the tool as the first field of a config with seller branding, whose GuiConfig entry it
 // puts last in the main config. A tool can then read the rest first, skipping the branding with
